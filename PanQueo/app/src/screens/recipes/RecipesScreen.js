@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Button } from '../../components/ui';
@@ -13,6 +13,8 @@ import {
 } from '../../lib/theme';
 import { useRecetas } from '../../lib/hooks/useRecetas';
 import { useCurrency } from '../../lib/currency';
+import apiClient from '../../lib/api/client';
+import { ENDPOINTS } from '../../lib/api/endpoints';
 import { RecetaDetalleModal } from './RecetaDetalleModal';
 import { CalculadoraModal } from './CalculadoraModal';
 
@@ -43,6 +45,32 @@ export const RecipesScreen = () => {
     setShowCalculadora(true);
   };
 
+  const editarProducto = (receta) => {
+    navigation.navigate('NuevaReceta', { receta });
+  };
+
+  const eliminarProducto = (receta) => {
+    Alert.alert(
+      'Eliminar producto',
+      `¿Eliminar "${receta.nombre_receta}"? Esta acción no se puede deshacer.`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await apiClient.delete(ENDPOINTS.RECETA_BY_ID(receta.id_receta));
+              refetch();
+            } catch (err) {
+              Alert.alert('Error', err.message || 'No se pudo eliminar el producto');
+            }
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <ScreenWrapper>
       <ScrollView
@@ -59,8 +87,8 @@ export const RecipesScreen = () => {
               <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
             </TouchableOpacity>
             <View>
-              <Text style={styles.title}>Recetas</Text>
-              <Text style={styles.subtitle}>Catálogo de fórmulas y costos</Text>
+              <Text style={styles.title}>Productos</Text>
+              <Text style={styles.subtitle}>Catálogo de productos y costos</Text>
             </View>
           </View>
           <View style={styles.headerActions}>
@@ -73,7 +101,7 @@ export const RecipesScreen = () => {
               <Text style={styles.calcBtnText}>Calculadora</Text>
             </TouchableOpacity>
             <Button
-              title="+ Nueva"
+              title="+ Producto"
               variant="primary"
               onPress={() => navigation.navigate('NuevaReceta')}
             />
@@ -87,10 +115,10 @@ export const RecipesScreen = () => {
         {!loading && recetas.length === 0 && (
           <View style={styles.emptyCard}>
             <MaterialIcons name="bakery-dining" size={48} color={colors.outline} />
-            <Text style={styles.emptyTitle}>Sin recetas registradas</Text>
-            <Text style={styles.emptyDesc}>Crea una receta con sus ingredientes para calcular costos.</Text>
+            <Text style={styles.emptyTitle}>Sin productos registrados</Text>
+            <Text style={styles.emptyDesc}>Crea un producto con sus ingredientes y su costo.</Text>
             <Button
-              title="Registrar Primera Receta"
+              title="Registrar Primer Producto"
               variant="primary"
               onPress={() => navigation.navigate('NuevaReceta')}
               style={{ marginTop: spacing.md }}
@@ -103,12 +131,11 @@ export const RecipesScreen = () => {
             const numIngs =
               recipe.RecetaIngredientes?.length || recipe.Ingredientes?.length || 0;
             return (
-              <TouchableOpacity
-                key={recipe.id_receta}
-                activeOpacity={0.7}
-                onPress={() => handleOpenReceta(recipe.id_receta)}
-              >
-                <Card style={styles.recipeCard}>
+              <Card key={recipe.id_receta} style={styles.recipeCard}>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => handleOpenReceta(recipe.id_receta)}
+                >
                   <View style={styles.cardHeader}>
                     <View style={styles.iconBox}>
                       <MaterialIcons name="cake" size={24} color={colors.primary} />
@@ -121,23 +148,42 @@ export const RecipesScreen = () => {
                     </View>
                     <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
                   </View>
+                </TouchableOpacity>
 
-                  <View style={styles.recipeMeta}>
-                    <Badge
-                      label={`${numIngs} ingredientes`}
-                      variant={numIngs > 0 ? 'default' : 'critical'}
-                    />
-                    <Badge
-                      label={recipe.rendimiento || '1 porción'}
-                      variant="success"
-                    />
-                    <Badge
-                      label={format(recipe.precio_sugerido || 0)}
-                      variant="warning"
-                    />
-                  </View>
-                </Card>
-              </TouchableOpacity>
+                <View style={styles.recipeMeta}>
+                  <Badge
+                    label={`${numIngs} ingredientes`}
+                    variant={numIngs > 0 ? 'default' : 'critical'}
+                  />
+                  <Badge
+                    label={recipe.rendimiento || '1 porción'}
+                    variant="success"
+                  />
+                  <Badge
+                    label={format(recipe.precio_sugerido || 0)}
+                    variant="warning"
+                  />
+                </View>
+
+                <View style={styles.cardActions}>
+                  <TouchableOpacity
+                    style={styles.actionEdit}
+                    onPress={() => editarProducto(recipe)}
+                    activeOpacity={0.7}
+                  >
+                    <MaterialIcons name="edit" size={16} color={colors.primary} />
+                    <Text style={styles.actionEditText}>Editar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={styles.actionDelete}
+                    onPress={() => eliminarProducto(recipe)}
+                    activeOpacity={0.7}
+                  >
+                    <MaterialIcons name="delete" size={16} color={colors.error} />
+                    <Text style={styles.actionDeleteText}>Eliminar</Text>
+                  </TouchableOpacity>
+                </View>
+              </Card>
             );
           })}
       </ScrollView>
@@ -211,6 +257,35 @@ const styles = StyleSheet.create({
   recipeName: { ...typography.productTitle, color: colors.onSurface },
   recipeDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
   recipeMeta: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  cardActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+    paddingTop: spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceVariant,
+  },
+  actionEdit: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.md,
+    backgroundColor: `${colors.primaryContainer}20`,
+  },
+  actionEditText: { ...typography.labelCaption, color: colors.primary, fontWeight: '700' },
+  actionDelete: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: borderRadius.md,
+    backgroundColor: `${colors.error}14`,
+  },
+  actionDeleteText: { ...typography.labelCaption, color: colors.error, fontWeight: '700' },
   loadingText: { textAlign: 'center', padding: 20, color: colors.onSurfaceVariant },
   emptyCard: {
     alignItems: 'center',

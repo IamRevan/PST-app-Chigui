@@ -1349,16 +1349,16 @@ async function openAuthedModule(name) {
 
   try {
     if (name === 'recetas') {
-      if (title) title.textContent = 'Recetas y Producción';
-      if (sub) sub.textContent = 'Catálogo de recetas con sus requerimientos de ingredientes.';
+      if (title) title.textContent = 'Productos';
+      if (sub) sub.textContent = 'Catálogo de productos con sus ingredientes y costo neto.';
       const res = await apiFetch('/recetas?limit=50');
       const recetas = Array.isArray(res?.data) ? res.data : (res?.data?.recetas || res?.data?.items || []);
       const nuevaBtn = `
         <button onclick="openNuevaReceta()" style="width:100%;margin-bottom:12px;padding:11px;border:0;border-radius:12px;background:#785900;color:#fff;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
-          <span class="material-symbols-outlined" style="font-size:18px;">add</span> Nueva Receta
+          <span class="material-symbols-outlined" style="font-size:18px;">add</span> Nuevo Producto
         </button>`;
       if (recetas.length === 0) {
-        body.innerHTML = nuevaBtn + getEmptyHTML('No hay recetas registradas todavía.');
+        body.innerHTML = nuevaBtn + getEmptyHTML('No hay productos registrados todavía.');
         return;
       }
       body.innerHTML = nuevaBtn + recetas.map(r => `
@@ -1368,9 +1368,11 @@ async function openAuthedModule(name) {
           </div>
           <div style="flex:1;min-width:0;">
             <div style="font-weight:600;font-size:13px;">${escapeHtml(r.nombre_receta)}</div>
-            <div style="font-size:11px;color:var(--pq-on-surface-muted);">${escapeHtml(r.instrucciones || '')}</div>
+            <div style="font-size:11px;color:var(--pq-on-surface-muted);">${r.precio_sugerido != null ? `Costo: ${fmtMoneyHTML(r.precio_sugerido)} · ` : ''}${escapeHtml(r.instrucciones || '')}</div>
           </div>
           <button class="material-symbols-outlined" style="border:0;background:none;color:#785900;cursor:pointer;" onclick="openRecetaDetalle(${r.id_receta})" title="Ver detalle / costo">visibility</button>
+          <button class="material-symbols-outlined" style="border:0;background:none;color:#785900;cursor:pointer;" onclick="openNuevaReceta(${r.id_receta})" title="Editar">edit</button>
+          <button class="material-symbols-outlined" style="border:0;background:none;color:#ba1a1a;cursor:pointer;" onclick="eliminarReceta(${r.id_receta})" title="Eliminar">delete</button>
         </div>
       `).join('');
     } else if (name === 'compras') {
@@ -1414,21 +1416,52 @@ async function openAuthedModule(name) {
   }
 }
 
-// ---------- NUEVA RECETA (alta en "Recetas y Producción") ----------
-const PQ_NUEVA_RECETA = { ingredientes: [] };
+// ---------- PRODUCTO (alta/edición en "Productos") ----------
+const PQ_NUEVA_RECETA = { id: null, ingredientes: [] };
 
-function openNuevaReceta() {
-  // Cierra el sheet de "Recetas y Producción" para que solo quede el formulario.
+async function openNuevaReceta(id = null) {
+  // Cierra el sheet de "Productos" para que solo quede el formulario.
   closeSheets();
+  PQ_NUEVA_RECETA.id = id ? Number(id) : null;
   PQ_NUEVA_RECETA.ingredientes = [];
+
   const nombre = document.getElementById('nr-nombre');
   const instrucciones = document.getElementById('nr-instrucciones');
   const cantidad = document.getElementById('nr-cantidad');
   const rendimiento = document.getElementById('nr-rendimiento');
+  const precio = document.getElementById('nr-precio');
+
+  const titulo = document.getElementById('nr-titulo');
+  if (titulo) titulo.textContent = id ? 'Editar Producto' : 'Nuevo Producto';
+  const botonGuardar = document.getElementById('nr-guardar');
+  if (botonGuardar) botonGuardar.textContent = id ? 'Guardar Cambios' : 'Guardar Producto';
+
   if (nombre) nombre.value = '';
   if (instrucciones) instrucciones.value = '';
   if (cantidad) cantidad.value = '';
   if (rendimiento) rendimiento.value = '1';
+  if (precio) precio.value = '';
+
+  if (PQ_NUEVA_RECETA.id) {
+    try {
+      const res = await apiFetch(`/recetas/${PQ_NUEVA_RECETA.id}`);
+      const r = res?.data || {};
+      if (nombre) nombre.value = r.nombre_receta || '';
+      if (instrucciones) instrucciones.value = r.instrucciones || '';
+      if (rendimiento) rendimiento.value = r.rendimiento || '1';
+      if (precio) precio.value = r.precio_sugerido != null ? r.precio_sugerido : '';
+      const ings = Array.isArray(r.RecetaIngredientes)
+        ? r.RecetaIngredientes
+        : (Array.isArray(r.Ingredientes) ? r.Ingredientes : []);
+      PQ_NUEVA_RECETA.ingredientes = ings.map((ri) => ({
+        id_ingrediente: ri.id_ingrediente,
+        nombre_ing: ri.Ingrediente?.nombre_ing || ri.nombre_ing || `Ingrediente #${ri.id_ingrediente}`,
+        unidad_medida: ri.Ingrediente?.unidad_medida || ri.unidad_medida || '',
+        cantidad_requerida: parseFloat(ri.cantidad_requerida || 0),
+      }));
+    } catch (e) { /* continúa con formulario vacío */ }
+  }
+
   nrRenderIngredientes();
   cargarIngredientesParaReceta();
   openView('view-nueva-receta');
@@ -1505,31 +1538,88 @@ async function saveNuevaReceta() {
   const nombre = document.getElementById('nr-nombre')?.value.trim();
   const instrucciones = document.getElementById('nr-instrucciones')?.value.trim();
   const rendimiento = document.getElementById('nr-rendimiento')?.value.trim() || '1';
+  const precio = parseFloat(document.getElementById('nr-precio')?.value);
 
-  if (!nombre) { showToast('El nombre de la receta es obligatorio', 'error'); return; }
+  if (!nombre) { showToast('El nombre del producto es obligatorio', 'error'); return; }
   if (PQ_NUEVA_RECETA.ingredientes.length === 0) {
     showToast('Agrega al menos un ingrediente', 'error');
     return;
   }
 
+  const payload = {
+    nombre_receta: nombre,
+    instrucciones,
+    rendimiento,
+    precio_sugerido: Number.isFinite(precio) ? precio : null,
+    ingredientes: PQ_NUEVA_RECETA.ingredientes.map((i) => ({
+      id_ingrediente: i.id_ingrediente,
+      cantidad_requerida: i.cantidad_requerida,
+    })),
+  };
+
   try {
-    await apiFetch('/recetas', {
-      method: 'POST',
-      body: JSON.stringify({
-        nombre_receta: nombre,
-        instrucciones,
-        rendimiento,
-        ingredientes: PQ_NUEVA_RECETA.ingredientes.map((i) => ({
-          id_ingrediente: i.id_ingrediente,
-          cantidad_requerida: i.cantidad_requerida,
-        })),
-      }),
-    });
+    if (PQ_NUEVA_RECETA.id) {
+      await apiFetch(`/recetas/${PQ_NUEVA_RECETA.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+    } else {
+      await apiFetch('/recetas', { method: 'POST', body: JSON.stringify(payload) });
+    }
     closeView('view-nueva-receta');
-    showToast('Receta guardada ✓', 'ok');
+    showToast(PQ_NUEVA_RECETA.id ? 'Producto actualizado ✓' : 'Producto guardado ✓', 'ok');
     openAuthedModule('recetas');
   } catch (err) {
-    showToast(err.message || 'Error al guardar la receta', 'error');
+    showToast(err.message || 'Error al guardar el producto', 'error');
+  }
+}
+
+// Calcula el costo neto sumando (cantidad × precio del lote más reciente) por ingrediente.
+async function calcularCostoProducto() {
+  try {
+    const res = await apiFetch('/inventario/lotes?limit=500');
+    const lotes = Array.isArray(res?.data) ? res.data : [];
+
+    const ultimoPorIng = new Map();
+    for (const l of lotes) {
+      const precio = parseFloat(l.precio_compra_unitario);
+      if (!Number.isFinite(precio) || precio <= 0) continue;
+      const actual = ultimoPorIng.get(l.id_ingrediente);
+      if (!actual || new Date(l.fecha_ingreso) > new Date(actual.fecha_ingreso)) {
+        ultimoPorIng.set(l.id_ingrediente, l);
+      }
+    }
+
+    let costo = 0;
+    let sinPrecio = false;
+    for (const i of PQ_NUEVA_RECETA.ingredientes) {
+      const lote = ultimoPorIng.get(i.id_ingrediente);
+      if (lote) {
+        costo += (parseFloat(i.cantidad_requerida) || 0) * parseFloat(lote.precio_compra_unitario);
+      } else {
+        sinPrecio = true;
+      }
+    }
+
+    const campo = document.getElementById('nr-precio');
+    if (campo) campo.value = costo > 0 ? costo.toFixed(2) : '';
+    if (sinPrecio) {
+      showToast('Se calcularon los que tienen precio; registra precios en los lotes para el resto.', 'error');
+    } else if (costo > 0) {
+      showToast('Costo calculado desde los ingredientes ✓', 'ok');
+    } else {
+      showToast('No se pudo calcular: registra precios de compra en los lotes.', 'error');
+    }
+  } catch (err) {
+    showToast('No se pudo calcular el costo', 'error');
+  }
+}
+
+async function eliminarReceta(id) {
+  if (!confirm('¿Eliminar este producto? Esta acción no se puede deshacer.')) return;
+  try {
+    await apiFetch(`/recetas/${id}`, { method: 'DELETE' });
+    showToast('Producto eliminado ✓', 'ok');
+    openAuthedModule('recetas');
+  } catch (err) {
+    showToast(err.message || 'Error al eliminar el producto', 'error');
   }
 }
 
@@ -1809,21 +1899,23 @@ async function openRecetaDetalle(id) {
 }
 
 // ---------- REPORTES (producción / mermas / trazabilidad FEFO) ----------
-let PQ_REP = { tab: 'produccion', produccion: null, mermas: null, trazabilidad: null, balance: null };
+let PQ_REP = { tab: 'produccion', produccion: null, mermas: null, trazabilidad: null, balance: null, historial: null };
 
 async function openAuthedModuleReportes() {
   const body = document.getElementById('pq-rep-body');
   body.innerHTML = getLoadingHTML();
-  const [prod, merm, traz, bal] = await Promise.allSettled([
+  const [prod, merm, traz, bal, hist] = await Promise.allSettled([
     apiFetch('/reportes/produccion'),
     apiFetch('/reportes/mermas'),
     apiFetch('/reportes/trazabilidad?limit=50'),
     apiFetch('/reportes/balance-pedidos'),
+    apiFetch('/pedidos?estado_entrega=Entregado&limit=200'),
   ]);
   PQ_REP.produccion = prod.status === 'fulfilled' ? (prod.value?.data || prod.value) : null;
   PQ_REP.mermas = merm.status === 'fulfilled' ? (merm.value?.data || merm.value) : null;
   PQ_REP.trazabilidad = traz.status === 'fulfilled' ? (traz.value?.data || traz.value) : null;
   PQ_REP.balance = bal.status === 'fulfilled' ? (bal.value?.data || bal.value) : null;
+  PQ_REP.historial = hist.status === 'fulfilled' ? (hist.value?.data?.pedidos || []) : [];
   body.innerHTML = '';
   renderReporteTab('produccion');
 }
@@ -1904,6 +1996,28 @@ function renderReporteTab(tab) {
           </div>
           ${r.fefo ? '' : `<div style="font-size:10px;color:#ff8a80;margin-top:3px;">No FEFO: se omitieron lotes más antiguos (#${r.lotes_mas_antiguos_omitidos.map(l => l.id_lote || l).join(', ')})</div>`}
         </div>`).join('')}
+    `;
+  } else if (tab === 'historial') {
+    const pedidos = Array.isArray(PQ_REP.historial) ? PQ_REP.historial : [];
+    const valorEntregado = pedidos.reduce((s, p) => s + (parseFloat(p.costo_total) || 0), 0);
+    body.innerHTML = `
+      <div style="display:flex;gap:8px;margin-bottom:12px;">
+        ${box('Pedidos entregados', pedidos.length)}
+        ${box('Valor entregado', fmtMoneyHTML(valorEntregado))}
+      </div>
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin:4px 0 8px;">Historial de pedidos</div>
+      ${pedidos.length === 0 ? getEmptyHTML('Aún no hay pedidos entregados.') : pedidos.map(p => {
+        const cliente = p.Cliente ? `${p.Cliente.nombre} ${p.Cliente.apellido || ''}`.trim() : 'Cliente general';
+        const fecha = p.fecha_entrega ? String(p.fecha_entrega).slice(0, 10) : (p.createdAt ? String(p.createdAt).slice(0, 10) : '—');
+        return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--pq-surface-1);margin-bottom:5px;font-size:12px;">
+          <div style="min-width:0;">
+            <div style="font-weight:600;">Pedido #${p.id_pedido} · ${cliente}</div>
+            <div style="font-size:11px;color:var(--pq-on-surface-muted);">Entrega ${fecha} · Pago ${p.estado_pago || '—'}</div>
+          </div>
+          <div style="font-weight:700;white-space:nowrap;">${fmtMoneyHTML(p.costo_total)}</div>
+        </div>`;
+      }).join('')}
     `;
   } else {
     const d = PQ_REP.balance;
@@ -2144,7 +2258,8 @@ async function renderDashboard() {
     const stockBajo = alertRes?.data?.stockBajo?.length ?? null;
 
     const setKpi = (id, val) => { const el = document.getElementById(id); if (el) el.innerHTML = val; };
-    setKpi('kpi-pedidos', pedidos.length);
+    // "Pedidos Pendientes" = órdenes aún no entregadas (se excluyen los Entregado, que van al historial).
+    setKpi('kpi-pedidos', pedidos.filter(p => p.estado_entrega !== 'Entregado').length);
     setKpi('kpi-stock', stockBajo === null ? '—' : stockBajo);
     setKpi('kpi-porcobrar', fmtMoneyHTML(porCobrar));
     setKpi('kpi-entrega', entregaHoy);
@@ -2487,10 +2602,9 @@ async function renderOrders() {
     let url = '/pedidos?limit=50';
     if (activeOrderFilter !== 'all') {
       const filterMap = {
-        'pending': 'Pendiente',
+        'pending': 'Por Preparar',
         'production': 'En Cocina',
-        'done': 'Listo',
-        'delivered': 'Entregado'
+        'done': 'Listo'
       };
       if (filterMap[activeOrderFilter]) {
         url += `&estado_entrega=${encodeURIComponent(filterMap[activeOrderFilter])}`;
@@ -2499,6 +2613,8 @@ async function renderOrders() {
 
     const res = await apiFetch(url);
     let orders = res.data && res.data.pedidos ? res.data.pedidos : [];
+    // Órdenes: solo pendientes (sin entregados, que van al historial de Reportes).
+    orders = orders.filter(o => o.estado_entrega !== 'Entregado');
 
     const searchVal = document.getElementById('orders-search') ? document.getElementById('orders-search').value.trim().toLowerCase() : '';
     if (searchVal) {
@@ -2510,7 +2626,7 @@ async function renderOrders() {
     }
 
     if (orders.length === 0) {
-      container.innerHTML = getEmptyHTML('No hay órdenes registradas.');
+      container.innerHTML = getEmptyHTML('No hay órdenes pendientes.');
       return;
     }
 
@@ -2692,33 +2808,27 @@ async function cargarRecetasPedido() {
     const res = await apiFetch('/recetas?limit=50');
     const recetas = Array.isArray(res?.data) ? res.data : [];
     if (recetas.length === 0) {
-      container.innerHTML = getEmptyHTML('No hay recetas registradas. Crea una en "Recetas y Producción".');
+      container.innerHTML = getEmptyHTML('No hay productos registrados. Crea uno en "Productos".');
       return;
     }
-    // precio sugerido real de cada receta (calculadora del asistente)
-    const precios = await Promise.all(recetas.map(r =>
-      apiFetch(`/recetas/${r.id_receta}/simular-costo`).then(pc => pc?.data?.precioSugerido?.USD ?? null).catch(() => null)
-    ));
-
     // fecha de entrega por defecto: mañana
     const manana = fechaLocalYMD(new Date(Date.now() + 86400000));
     const dateEl = document.getElementById('new-order-date');
     if (dateEl && !dateEl.value) dateEl.value = manana;
 
     PQ_PEDIDO.lineas = {};
-    container.innerHTML = recetas.map((r, i) => {
-      const precio = precios[i] ?? (r.precio_sugerido != null ? parseFloat(r.precio_sugerido) : null);
+    container.innerHTML = recetas.map((r) => {
+      // Precio de referencia del producto (costo neto, calculado o manual).
+      const precio = r.precio_sugerido != null ? parseFloat(r.precio_sugerido) : null;
       return `
-      <div class="product-card bg-surface-container-lowest rounded-xl p-3 card-shadow flex gap-3 items-center" data-receta="${r.id_receta}">
+      <div class="product-card bg-surface-container-lowest rounded-xl p-3 card-shadow flex gap-3 items-center" data-receta="${r.id_receta}" data-precio="${precio != null ? precio : ''}">
         <div class="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-surface-container flex items-center justify-center"><span class="material-symbols-outlined text-4xl text-primary">cake</span></div>
         <div class="flex-grow" style="min-width:0;">
           <h3 class="font-title-sm text-sm text-on-surface">${r.nombre_receta}</h3>
           <div class="flex items-center gap-1 mt-0.5">
             <span class="px-2 py-0.5 bg-surface-container rounded-full text-[11px] text-on-surface-variant ${r.RecetaIngredientes?.length === 0 ? 'text-error bg-error-container' : ''}" ${r.RecetaIngredientes?.length === 0 ? 'title="Receta sin ingredientes: no podrá pasar a En Cocina"' : ''}>${r.RecetaIngredientes?.length === 0 ? '⚠ sin ingredientes' : `${r.RecetaIngredientes.length} ingred.`}</span>
-            <span class="font-label-bold text-primary text-sm">${precio != null ? fmtMoneyHTML(precio) : 'precio libre'}</span>
+            <span class="font-label-bold text-primary text-sm">${precio != null ? fmtMoneyHTML(precio) : 'sin precio'}</span>
           </div>
-          <input class="w-24 mt-1 bg-surface-container-low rounded px-2 py-0.5 text-xs border border-outline-variant" type="number" min="0" step="0.01" value="${precio != null ? precio : ''}" placeholder="0.00"
-            id="lineaprecio-${r.id_receta}" oninput="lineaPrecioViva(${r.id_receta})" title="Precio unitario (editable)">
         </div>
         <div class="flex flex-col items-center bg-surface-container-low rounded-xl p-1">
           <button class="stepper-btn material-symbols-outlined text-primary text-sm" onclick="pedirLinea(${r.id_receta}, 1)">add_circle</button>
@@ -2738,26 +2848,14 @@ function pedirLinea(id, delta) {
   const line = PQ_PEDIDO.lineas[id] || { cantidad: 0 };
   let c = (line.cantidad || 0) + delta;
   if (c < 0) c = 0;
-  const receta = document.querySelector(`#new-order-recetas [data-receta="${id}"] h3`);
+  const card = document.querySelector(`#new-order-recetas [data-receta="${id}"]`);
   PQ_PEDIDO.lineas[id] = {
-    nombre: receta ? receta.textContent : `Receta ${id}`,
+    nombre: card?.querySelector('h3')?.textContent || `Receta ${id}`,
     cantidad: c,
-    precio: parseFloat(document.getElementById(`lineaprecio-${id}`)?.value) || 0,
+    precio: parseFloat(card?.dataset.precio) || 0,
   };
   const el = document.getElementById(`lineacant-${id}`);
   if (el) el.textContent = c;
-  updPedidoFooter();
-}
-
-// sincroniza el precio editado sin tocar la cantidad
-function lineaPrecioViva(id) {
-  const precio = parseFloat(document.getElementById(`lineaprecio-${id}`)?.value) || 0;
-  if (PQ_PEDIDO.lineas[id]) {
-    PQ_PEDIDO.lineas[id].precio = precio;
-  } else {
-    const receta = document.querySelector(`#new-order-recetas [data-receta="${id}"] h3`);
-    PQ_PEDIDO.lineas[id] = { nombre: receta ? receta.textContent : `Receta ${id}`, cantidad: 0, precio };
-  }
   updPedidoFooter();
 }
 

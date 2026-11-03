@@ -61,17 +61,6 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
     );
   };
 
-  const updatePrecio = (id, precioTexto) => {
-    const val = parseFloat(precioTexto);
-    setSelected((prev) =>
-      prev.map((p) =>
-        p.id_receta === id
-          ? { ...p, precio_unitario: Number.isFinite(val) ? val : 0 }
-          : p,
-      ),
-    );
-  };
-
   const total = selected.reduce(
     (sum, p) =>
       sum + (parseFloat(p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido) || 0) * p.cantidad,
@@ -199,14 +188,9 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
 
                     <View style={styles.priceRow}>
                       <Text style={styles.priceLabel}>P. Unit ($):</Text>
-                      <TextInput
-                        style={styles.priceInput}
-                        keyboardType="numeric"
-                        defaultValue={String(isSelected.precio_unitario || receta.precio_sugerido || "")}
-                        onChangeText={(txt) => updatePrecio(receta.id_receta, txt)}
-                        placeholder="0.00"
-                        placeholderTextColor={colors.outline}
-                      />
+                      <Text style={styles.priceValue}>
+                        {format(isSelected.precio_unitario || receta.precio_sugerido || 0)}
+                      </Text>
                     </View>
                   </View>
                 ) : (
@@ -333,18 +317,7 @@ const styles = StyleSheet.create({
   stepperValue: { ...typography.labelBold, minWidth: 20, textAlign: "center", fontSize: 14 },
   priceRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   priceLabel: { ...typography.metadata, fontSize: 11, color: colors.onSurfaceVariant },
-  priceInput: {
-    width: 60,
-    height: 28,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.sm,
-    backgroundColor: colors.surfaceContainerLow,
-    paddingHorizontal: 4,
-    fontSize: 12,
-    textAlign: "right",
-    color: colors.onSurface,
-  },
+  priceValue: { ...typography.labelBold, fontSize: 13, color: colors.primary },
   addBtn: {
     width: 36,
     height: 36,

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -20,16 +20,39 @@ import { useInventario } from "../../lib/hooks/useInventario";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 
-export const NuevaRecetaScreen = ({ navigation }) => {
+export const NuevaRecetaScreen = ({ navigation, route }) => {
+  const recetaEditar = route?.params?.receta || null;
+  const esEdicion = Boolean(recetaEditar?.id_receta);
+
   const { data: ingredientesDisponibles, loading } = useInventario();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [portions, setPortions] = useState("");
+  const [precio, setPrecio] = useState("");
   const [ingredients, setIngredients] = useState([]);
   const [selectedIngredient, setSelectedIngredient] = useState(null);
   const [quantity, setQuantity] = useState("");
   const [showIngredientPicker, setShowIngredientPicker] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Precarga los datos al editar un producto existente.
+  useEffect(() => {
+    if (recetaEditar) {
+      setName(recetaEditar.nombre_receta || "");
+      setDescription(recetaEditar.instrucciones || "");
+      setPortions(String(recetaEditar.rendimiento || ""));
+      setPrecio(
+        recetaEditar.precio_sugerido != null ? String(recetaEditar.precio_sugerido) : ""
+      );
+      const ings = (recetaEditar.RecetaIngredientes || []).map((ri) => ({
+        id_ingrediente: ri.id_ingrediente,
+        nombre_ing: ri.Ingrediente?.nombre_ing || `Ingrediente #${ri.id_ingrediente}`,
+        unidad_medida: ri.Ingrediente?.unidad_medida || "",
+        quantity: parseFloat(ri.cantidad_requerida || 0),
+      }));
+      setIngredients(ings);
+    }
+  }, [recetaEditar]);
 
   const addIngredient = () => {
     if (!selectedIngredient || !quantity) return;
@@ -44,6 +67,49 @@ export const NuevaRecetaScreen = ({ navigation }) => {
 
   const removeIngredient = (id) => {
     setIngredients(ingredients.filter((i) => i.id_ingrediente !== id));
+  };
+
+  // Calcula el costo neto sumando (cantidad × precio del lote más reciente).
+  const calcularCosto = async () => {
+    try {
+      const res = await apiClient.get(ENDPOINTS.LOTES, { params: { limit: 500 } });
+      const lotes = res.data?.data || [];
+
+      const ultimoPorIng = new Map();
+      for (const l of lotes) {
+        const p = parseFloat(l.precio_compra_unitario);
+        if (!Number.isFinite(p) || p <= 0) continue;
+        const actual = ultimoPorIng.get(l.id_ingrediente);
+        if (!actual || new Date(l.fecha_ingreso) > new Date(actual.fecha_ingreso)) {
+          ultimoPorIng.set(l.id_ingrediente, l);
+        }
+      }
+
+      let costo = 0;
+      let sinPrecio = false;
+      for (const i of ingredients) {
+        const lote = ultimoPorIng.get(i.id_ingrediente);
+        if (lote) {
+          costo += (parseFloat(i.quantity) || 0) * parseFloat(lote.precio_compra_unitario);
+        } else {
+          sinPrecio = true;
+        }
+      }
+
+      setPrecio(costo > 0 ? costo.toFixed(2) : "");
+      if (sinPrecio) {
+        Alert.alert(
+          "Costo calculado parcialmente",
+          "Se calcularon los ingredientes con precio. Registra precios de compra en los lotes para el resto."
+        );
+      } else if (costo > 0) {
+        Alert.alert("Costo calculado", "El costo neto se calculó desde los ingredientes.");
+      } else {
+        Alert.alert("Sin datos", "Registra precios de compra en los lotes para calcular el costo.");
+      }
+    } catch (err) {
+      Alert.alert("Error", "No se pudo calcular el costo.");
+    }
   };
 
   const handleSave = async () => {
@@ -61,18 +127,26 @@ export const NuevaRecetaScreen = ({ navigation }) => {
         nombre_receta: name.trim(),
         instrucciones: description.trim(),
         rendimiento: portions || "1",
+        precio_sugerido: parseFloat(precio) || null,
         ingredientes: ingredients.map((i) => ({
           id_ingrediente: i.id_ingrediente,
           cantidad_requerida: i.quantity,
         })),
       };
 
-      await apiClient.post(ENDPOINTS.RECETAS, payload);
-      Alert.alert("Receta guardada", `"${name}" se ha creado exitosamente`, [
-        { text: "OK", onPress: () => navigation.goBack() },
-      ]);
+      if (esEdicion) {
+        await apiClient.put(ENDPOINTS.RECETA_BY_ID(recetaEditar.id_receta), payload);
+      } else {
+        await apiClient.post(ENDPOINTS.RECETAS, payload);
+      }
+
+      Alert.alert(
+        esEdicion ? "Producto actualizado" : "Producto guardado",
+        `"${name}" se ${esEdicion ? "actualizó" : "creó"} exitosamente`,
+        [{ text: "OK", onPress: () => navigation.goBack() }],
+      );
     } catch (err) {
-      Alert.alert("Error", err.message || "Hubo un error al guardar la receta");
+      Alert.alert("Error", err.message || "Hubo un error al guardar el producto");
     } finally {
       setSaving(false);
     }
@@ -83,6 +157,7 @@ export const NuevaRecetaScreen = ({ navigation }) => {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.headerRow}>
           <TouchableOpacity
@@ -92,12 +167,12 @@ export const NuevaRecetaScreen = ({ navigation }) => {
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
-          <Text style={styles.title}>Nueva Receta</Text>
+          <Text style={styles.title}>{esEdicion ? "Editar Producto" : "Nuevo Producto"}</Text>
           <View style={{ width: 44 }} />
         </View>
 
         <Input
-          label="Nombre de la receta"
+          label="Nombre del producto"
           value={name}
           onChangeText={setName}
           placeholder="Ej: Pan de Jamón Tradicional"
@@ -140,7 +215,7 @@ export const NuevaRecetaScreen = ({ navigation }) => {
             {loading ? (
               <Text style={{ color: colors.onSurfaceVariant, padding: spacing.sm }}>Cargando ingredientes...</Text>
             ) : (
-              <ScrollView style={styles.pickerList} nestedScrollEnabled>
+              <ScrollView style={styles.pickerList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
                 {ingredientesDisponibles
                   ?.filter(
                     (i) =>
@@ -201,7 +276,7 @@ export const NuevaRecetaScreen = ({ navigation }) => {
           />
         )}
 
-        <Text style={styles.sectionTitle}>Rendimiento Base</Text>
+        <Text style={styles.sectionTitle}>Rendimiento base</Text>
         <Input
           label="Porciones estimadas por tanda"
           value={portions}
@@ -209,6 +284,28 @@ export const NuevaRecetaScreen = ({ navigation }) => {
           placeholder="Ej: 12"
           keyboardType="numeric"
         />
+
+        <Text style={styles.sectionTitle}>Costo neto del producto ($)</Text>
+        <View style={styles.precioRow}>
+          <View style={{ flex: 1 }}>
+            <Input
+              label="Costo neto"
+              value={precio}
+              onChangeText={setPrecio}
+              placeholder="0.00"
+              keyboardType="decimal-pad"
+            />
+          </View>
+          <Button
+            title="Calcular"
+            variant="outline"
+            onPress={calcularCosto}
+            style={styles.calcularBtn}
+          />
+        </View>
+        <Text style={styles.precioHint}>
+          Es el costo con el que se registrará el pedido. Puedes calcularlo desde los ingredientes o escribirlo manualmente.
+        </Text>
 
         <View style={styles.saveRow}>
           <Button
@@ -220,7 +317,7 @@ export const NuevaRecetaScreen = ({ navigation }) => {
           />
           <View style={{ width: spacing.sm }} />
           <Button
-            title={saving ? "Guardando..." : "Guardar Receta"}
+            title={saving ? "Guardando..." : "Guardar Producto"}
             variant="primary"
             onPress={handleSave}
             disabled={saving}
@@ -302,5 +399,17 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
   },
   addBtn: { height: 52 },
+  precioRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: spacing.base,
+  },
+  calcularBtn: { height: 52, marginBottom: 2 },
+  precioHint: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: -spacing.xs,
+  },
   saveRow: { flexDirection: "row", marginTop: spacing.md },
 });

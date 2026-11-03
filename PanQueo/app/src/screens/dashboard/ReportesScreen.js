@@ -23,6 +23,7 @@ import {
   useReportesTrazabilidad,
   useReportesBalance,
 } from "../../lib/hooks/useReportes";
+import { usePedidosEntregados } from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
 
 const TABS = [
@@ -30,6 +31,7 @@ const TABS = [
   { key: "mermas", label: "Mermas", icon: "warning-amber" },
   { key: "trazabilidad", label: "Trazabilidad FEFO", icon: "history" },
   { key: "balance", label: "Balance", icon: "account-balance-wallet" },
+  { key: "historial", label: "Historial", icon: "receipt-long" },
 ];
 
 export const ReportesScreen = ({ navigation }) => {
@@ -39,6 +41,7 @@ export const ReportesScreen = ({ navigation }) => {
   const { data: rawMermas, loading: loadingMermas } = useReportesMermas();
   const { data: rawTraz, loading: loadingTraz } = useReportesTrazabilidad();
   const { data: rawBalance, loading: loadingBalance } = useReportesBalance();
+  const { data: rawHistorial, loading: loadingHistorial } = usePedidosEntregados();
 
   const { format, formatDual } = useCurrency();
 
@@ -46,6 +49,9 @@ export const ReportesScreen = ({ navigation }) => {
   const mermas = rawMermas || {};
   const trazabilidad = rawTraz || {};
   const balance = rawBalance || {};
+  const historial = Array.isArray(rawHistorial)
+    ? rawHistorial
+    : (rawHistorial?.pedidos || []);
 
   const recetasProd = Object.entries(produccion.producidosPorReceta || {}).sort(
     (a, b) => b[1] - a[1],
@@ -294,6 +300,58 @@ export const ReportesScreen = ({ navigation }) => {
             </View>
           </View>
         )}
+
+        {/* TAB 5: HISTORIAL DE PEDIDOS */}
+        {activeTab === "historial" && (
+          <View style={styles.tabBody}>
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiValue}>{historial.length}</Text>
+                <Text style={styles.kpiLabel}>Pedidos Entregados</Text>
+                <Text style={styles.kpiSub}>Historial completo</Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiValue}>
+                  {formatDual(
+                    historial.reduce(
+                      (s, p) => s + (parseFloat(p.costo_total || 0) || 0),
+                      0,
+                    ),
+                  )}
+                </Text>
+                <Text style={styles.kpiLabel}>Valor Entregado</Text>
+                <Text style={styles.kpiSub}>Suma de pedidos</Text>
+              </View>
+            </View>
+
+            <Text style={styles.sectionTitle}>Historial de Pedidos</Text>
+            {loadingHistorial ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : historial.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="receipt-long" size={36} color={colors.outline} />
+                <Text style={styles.emptyText}>Aún no hay pedidos entregados.</Text>
+              </View>
+            ) : (
+              historial.map((p) => (
+                <View key={p.id_pedido} style={styles.histItemCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.histItemTitle}>
+                      Pedido #{p.id_pedido} · {p.Cliente?.nombre || "Cliente general"}{" "}
+                      {p.Cliente?.apellido || ""}
+                    </Text>
+                    <Text style={styles.histItemMeta}>
+                      Entrega:{" "}
+                      {p.fecha_entrega ? String(p.fecha_entrega).slice(0, 10) : "—"} · Pago:{" "}
+                      {p.estado_pago || "—"}
+                    </Text>
+                  </View>
+                  <Text style={styles.histItemTotal}>{formatDual(p.costo_total || 0)}</Text>
+                </View>
+              ))
+            )}
+          </View>
+        )}
       </ScrollView>
     </ScreenWrapper>
   );
@@ -445,4 +503,18 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
+  histItemCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+    padding: 10,
+    backgroundColor: colors.surfaceContainerLowest,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.surfaceVariant,
+  },
+  histItemTitle: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
+  histItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11, marginTop: 2 },
+  histItemTotal: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
 });

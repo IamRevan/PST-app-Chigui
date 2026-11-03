@@ -29,6 +29,7 @@ export const ENDPOINTS = {
 
   // Orders
   PEDIDOS: "/api/pedidos",
+  PEDIDOS_ENTREGADOS: "/api/pedidos?estado_entrega=Entregado&limit=200",
   PEDIDO_BY_ID: (id) => `/api/pedidos/${id}`,
   PEDIDO_ESTADO: (id) => `/api/pedidos/${id}/estado`,
 

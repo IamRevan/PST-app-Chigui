@@ -20,14 +20,13 @@ import {
 import { usePedidos } from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
 
-const FILTERS = ["Todos", "Pendientes", "En Cocina", "Listos", "Entregados"];
+const FILTERS = ["Todos", "Pendientes", "En Cocina", "Listos"];
 
 const FILTER_MAP = {
   Todos: null,
   Pendientes: "Por Preparar",
   "En Cocina": "En Cocina",
   Listos: "Listo",
-  Entregados: "Entregado",
 };
 
 const STATUS_MAP = {
@@ -69,6 +68,8 @@ export const OrdersScreen = ({ navigation }) => {
   const { data: rawOrders, loading, refetch } = usePedidos();
   const { format, formatDual } = useCurrency();
   const orders = Array.isArray(rawOrders) ? rawOrders : (rawOrders?.pedidos || []);
+  // Solo pendientes: se excluyen los entregados (van al historial de Reportes).
+  const ordersPendientes = orders.filter((p) => p.estado_entrega !== "Entregado");
 
   // Refresca al volver a la pantalla (nuevo pedido, cambio de estado, etc.)
   useFocusEffect(
@@ -77,7 +78,7 @@ export const OrdersScreen = ({ navigation }) => {
     }, [refetch]),
   );
 
-  const filtered = orders.filter((p) => {
+  const filtered = ordersPendientes.filter((p) => {
     if (activeFilter === "Todos") return true;
     return p.estado_entrega === FILTER_MAP[activeFilter];
   });
@@ -91,7 +92,7 @@ export const OrdersScreen = ({ navigation }) => {
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>Órdenes y Pedidos</Text>
-            <Text style={styles.subtitle}>{orders.length} pedidos registrados</Text>
+            <Text style={styles.subtitle}>{ordersPendientes.length} pedidos pendientes</Text>
           </View>
           <Button
             title="+ Nuevo Pedido"
@@ -207,7 +208,7 @@ export const OrdersScreen = ({ navigation }) => {
           <View style={styles.emptyCard}>
             <MaterialIcons name="receipt-long" size={40} color={colors.outline} />
             <Text style={styles.emptyText}>
-              No hay pedidos{" "}
+              No hay pedidos pendientes{" "}
               {activeFilter !== "Todos" ? `en "${activeFilter.toLowerCase()}"` : ""}
             </Text>
           </View>

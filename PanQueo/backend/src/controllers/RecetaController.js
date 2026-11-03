@@ -1,4 +1,4 @@
-const { Receta, RecetaIngrediente, Ingrediente } = require('../models');
+const { Receta, RecetaIngrediente, Ingrediente, DetallePedido } = require('../models');
 const AsistenteService = require('../services/AsistenteService');
 const sequelize = require('../config/database');
 
@@ -116,5 +116,39 @@ exports.verificarStock = async (req, res) => {
     res.json({ status: 'success', data: resultado });
   } catch (error) {
     res.status(500).json({ status: 'error', message: 'Error al verificar stock' });
+  }
+};
+
+// DELETE /recetas/:id — elimina un producto si no está asociado a pedidos.
+exports.eliminar = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const receta = await Receta.findByPk(req.params.id, { transaction });
+    if (!receta) {
+      await transaction.rollback();
+      return res.status(404).json({ status: 'error', message: 'Producto no encontrado' });
+    }
+
+    const usadaEnPedidos = await DetallePedido.count({
+      where: { id_receta: receta.id_receta },
+      transaction,
+    });
+    if (usadaEnPedidos > 0) {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'No se puede eliminar: este producto está asociado a pedidos.',
+      });
+    }
+
+    await RecetaIngrediente.destroy({ where: { id_receta: receta.id_receta }, transaction });
+    await receta.destroy({ transaction });
+
+    await transaction.commit();
+    res.json({ status: 'success', message: 'Producto eliminado' });
+  } catch (error) {
+    console.error('Error eliminar receta:', error);
+    await transaction.rollback();
+    res.status(500).json({ status: 'error', message: 'Error al eliminar el producto' });
   }
 };

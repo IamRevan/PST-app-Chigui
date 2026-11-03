@@ -57,6 +57,10 @@ export const DashboardScreen = ({ navigation }) => {
   ).length;
 
   const stockBajo = stockBajoList.length || 0;
+  // "Pedidos Pendientes" = órdenes aún no entregadas (los Entregado van al historial de Reportes).
+  const pedidosPendientes = pedidos.filter(
+    (p) => p.estado_entrega !== "Entregado",
+  ).length;
   const porCobrar = pedidos
     .filter((p) => p.estado_pago !== "Pagado")
     .reduce(
@@ -67,8 +71,8 @@ export const DashboardScreen = ({ navigation }) => {
 
   const METRICS = [
     {
-      label: "Pedidos Registrados",
-      value: String(pedidos.length),
+      label: "Pedidos Pendientes",
+      value: String(pedidosPendientes),
       bg: colors.metricBg1,
       border: colors.metricBorder1,
       textColor: colors.metricText1,
