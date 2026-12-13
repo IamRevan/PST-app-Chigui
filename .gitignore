@@ -164,7 +164,7 @@ sesion-panqueo.json
 .opencode/
 .skills/
 tools/
-scripts/
+/scripts/
 opencode.json
 AGENTS.md
 GEMINI.md

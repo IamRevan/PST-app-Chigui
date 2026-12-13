@@ -32,7 +32,8 @@ import { ListaComprasScreen } from '../screens/inventory/ListaComprasScreen';
 import { PedidoExitosoScreen } from '../screens/success/PedidoExitosoScreen';
 import { LoteExitosoScreen } from '../screens/success/LoteExitosoScreen';
 
-const Stack = createNativeStackNavigator();
+const RootStack = createNativeStackNavigator();
+const MainNativeStack = createNativeStackNavigator();
 const Tabs = createBottomTabs([
   { name: 'Dashboard', component: DashboardScreen },
   { name: 'Inventario', component: InventoryScreen },
@@ -48,26 +49,26 @@ const AuthStackComponent = createAuthStack([
 ]);
 
 const MainStack = () => (
-  <Stack.Navigator screenOptions={{ headerShown: false }}>
-    <Stack.Screen name="Tabs" component={Tabs} />
-    <Stack.Screen name="Recipes" component={RecipesScreen} />
-    <Stack.Screen name="NuevaReceta" component={NuevaRecetaScreen} />
-    <Stack.Screen name="HistorialProducto" component={HistorialProductoScreen} />
-    <Stack.Screen name="Notificaciones" component={NotificacionesScreen} />
-    <Stack.Screen name="NuevoPedido" component={NuevoPedidoScreen} />
-    <Stack.Screen name="DetallePedido" component={DetallePedidoScreen} />
-    <Stack.Screen name="AlertasVencimiento" component={AlertasVencimientoScreen} />
-    <Stack.Screen name="HistorialCliente" component={HistorialClienteScreen} />
-    <Stack.Screen name="DetalleProducto" component={DetalleProductoScreen} />
-    <Stack.Screen name="Configuracion" component={ConfiguracionScreen} />
-    <Stack.Screen name="Seguridad" component={SeguridadScreen} />
-    <Stack.Screen name="Usuarios" component={UsuariosScreen} />
-    <Stack.Screen name="AcercaDe" component={AcercaDeScreen} />
-    <Stack.Screen name="Reportes" component={ReportesScreen} />
-    <Stack.Screen name="ListaCompras" component={ListaComprasScreen} />
-    <Stack.Screen name="PedidoExitoso" component={PedidoExitosoScreen} />
-    <Stack.Screen name="LoteExitoso" component={LoteExitosoScreen} />
-  </Stack.Navigator>
+  <MainNativeStack.Navigator screenOptions={{ headerShown: false }}>
+    <MainNativeStack.Screen name="Tabs" component={Tabs} />
+    <MainNativeStack.Screen name="Recipes" component={RecipesScreen} />
+    <MainNativeStack.Screen name="NuevaReceta" component={NuevaRecetaScreen} />
+    <MainNativeStack.Screen name="HistorialProducto" component={HistorialProductoScreen} />
+    <MainNativeStack.Screen name="Notificaciones" component={NotificacionesScreen} />
+    <MainNativeStack.Screen name="NuevoPedido" component={NuevoPedidoScreen} />
+    <MainNativeStack.Screen name="DetallePedido" component={DetallePedidoScreen} />
+    <MainNativeStack.Screen name="AlertasVencimiento" component={AlertasVencimientoScreen} />
+    <MainNativeStack.Screen name="HistorialCliente" component={HistorialClienteScreen} />
+    <MainNativeStack.Screen name="DetalleProducto" component={DetalleProductoScreen} />
+    <MainNativeStack.Screen name="Configuracion" component={ConfiguracionScreen} />
+    <MainNativeStack.Screen name="Seguridad" component={SeguridadScreen} />
+    <MainNativeStack.Screen name="Usuarios" component={UsuariosScreen} />
+    <MainNativeStack.Screen name="AcercaDe" component={AcercaDeScreen} />
+    <MainNativeStack.Screen name="Reportes" component={ReportesScreen} />
+    <MainNativeStack.Screen name="ListaCompras" component={ListaComprasScreen} />
+    <MainNativeStack.Screen name="PedidoExitoso" component={PedidoExitosoScreen} />
+    <MainNativeStack.Screen name="LoteExitoso" component={LoteExitosoScreen} />
+  </MainNativeStack.Navigator>
 );
 
 export const AppNavigator = () => {
@@ -77,13 +78,13 @@ export const AppNavigator = () => {
 
   return (
     <NavigationContainer>
-      <Stack.Navigator screenOptions={{ headerShown: false }}>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
-          <Stack.Screen name="Main" component={MainStack} />
+          <RootStack.Screen name="Main" component={MainStack} />
         ) : (
-          <Stack.Screen name="Auth" component={AuthStackComponent} />
+          <RootStack.Screen name="Auth" component={AuthStackComponent} />
         )}
-      </Stack.Navigator>
+      </RootStack.Navigator>
     </NavigationContainer>
   );
 };

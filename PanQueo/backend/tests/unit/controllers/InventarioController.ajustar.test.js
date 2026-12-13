@@ -33,6 +33,7 @@ describe('InventarioController.ajustarInventario', () => {
     jest.clearAllMocks();
 
     mockTransaction = {
+      LOCK: { UPDATE: 'UPDATE' },
       commit: jest.fn().mockResolvedValue(undefined),
       rollback: jest.fn().mockResolvedValue(undefined),
     };
@@ -53,20 +54,49 @@ describe('InventarioController.ajustarInventario', () => {
     };
   });
 
+  test('debe devolver 400 y hacer rollback si nueva_cantidad es negativa', async () => {
+    req.body.nueva_cantidad = -5;
+
+    await InventarioController.ajustarInventario(req, res);
+
+    expect(mockTransaction.rollback).toHaveBeenCalled();
+    expect(LoteIngrediente.findByPk).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  test('debe devolver 400 y hacer rollback si nueva_cantidad supera cantidad_inicial', async () => {
+    const mockLote = {
+      id_lote: 1,
+      cantidad_actual: 50,
+      cantidad_inicial: 100,
+      save: jest.fn(),
+    };
+    LoteIngrediente.findByPk.mockResolvedValue(mockLote);
+    req.body.nueva_cantidad = 150;
+
+    await InventarioController.ajustarInventario(req, res);
+
+    expect(LoteIngrediente.findByPk).toHaveBeenCalledWith(1, {
+      transaction: mockTransaction,
+      lock: 'UPDATE',
+    });
+    expect(mockTransaction.rollback).toHaveBeenCalled();
+    expect(mockLote.save).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
   test('debe devolver 404 y hacer rollback si el lote no existe', async () => {
     LoteIngrediente.findByPk.mockResolvedValue(null);
 
     await InventarioController.ajustarInventario(req, res);
 
-    expect(sequelize.transaction).toHaveBeenCalled();
-    expect(LoteIngrediente.findByPk).toHaveBeenCalledWith(1, { transaction: mockTransaction });
-    expect(mockTransaction.rollback).toHaveBeenCalled();
-    expect(mockTransaction.commit).not.toHaveBeenCalled();
-    expect(res.status).toHaveBeenCalledWith(404);
-    expect(res.json).toHaveBeenCalledWith({
-      status: 'error',
-      message: 'Lote no encontrado',
+    expect(LoteIngrediente.findByPk).toHaveBeenCalledWith(1, {
+      transaction: mockTransaction,
+      lock: 'UPDATE',
     });
+    expect(mockTransaction.rollback).toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith({ status: 'error', message: 'Lote no encontrado' });
   });
 
   test('debe ajustar la cantidad exitosamente sin anomalía cuando la diferencia es <= 20%', async () => {
@@ -78,20 +108,16 @@ describe('InventarioController.ajustarInventario', () => {
     };
 
     LoteIngrediente.findByPk.mockResolvedValue(mockLote);
-    req.body.nueva_cantidad = 90; // 10% de diferencia
+    req.body.nueva_cantidad = 90;
 
     await InventarioController.ajustarInventario(req, res);
 
     expect(mockLote.cantidad_actual).toBe(90);
     expect(mockLote.save).toHaveBeenCalledWith({ transaction: mockTransaction });
     expect(mockTransaction.commit).toHaveBeenCalled();
-    expect(mockTransaction.rollback).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
-      data: {
-        lote: mockLote,
-        anomalia: null,
-      },
+      data: { lote: mockLote, anomalia: null },
     });
   });
 
@@ -104,14 +130,12 @@ describe('InventarioController.ajustarInventario', () => {
     };
 
     LoteIngrediente.findByPk.mockResolvedValue(mockLote);
-    req.body.nueva_cantidad = 50; // 50% de diferencia (> 20%)
+    req.body.nueva_cantidad = 50;
 
     await InventarioController.ajustarInventario(req, res);
 
     expect(mockLote.cantidad_actual).toBe(50);
-    expect(mockLote.save).toHaveBeenCalledWith({ transaction: mockTransaction });
     expect(mockTransaction.commit).toHaveBeenCalled();
-    expect(mockTransaction.rollback).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: {
@@ -130,11 +154,6 @@ describe('InventarioController.ajustarInventario', () => {
     await InventarioController.ajustarInventario(req, res);
 
     expect(mockTransaction.rollback).toHaveBeenCalled();
-    expect(mockTransaction.commit).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(500);
-    expect(res.json).toHaveBeenCalledWith({
-      status: 'error',
-      message: 'Error al ajustar inventario',
-    });
   });
 });

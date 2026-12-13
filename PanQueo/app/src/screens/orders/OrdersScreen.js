@@ -5,11 +5,12 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Card, Badge, Button } from "../../components/ui";
+import { Badge, Button } from "../../components/ui";
 import {
   colors,
   typography,
@@ -31,45 +32,55 @@ const FILTER_MAP = {
 
 const STATUS_MAP = {
   Pendiente: {
-    border: "#FF9800",
+    border: colors.pendiente,
     bg: colors.pendienteBg,
     text: colors.pendiente,
   },
   Abonado: {
-    border: "#2196F3",
+    border: colors.enCocina,
     bg: colors.enCocinaBg,
     text: colors.enCocina,
   },
-  Pagado: { border: "#4CAF50", bg: "#E8F5E9", text: "#2E7D32" },
+  Pagado: { border: colors.listo, bg: colors.listoBg, text: colors.listo },
   "Por Preparar": {
-    border: "#FF9800",
+    border: colors.pendiente,
     bg: colors.pendienteBg,
     text: colors.pendiente,
   },
   "En Cocina": {
-    border: "#2196F3",
+    border: colors.enCocina,
     bg: colors.enCocinaBg,
     text: colors.enCocina,
   },
   Listo: {
-    border: colors.tertiary,
-    bg: `${colors.tertiaryContainer}33`,
-    text: colors.tertiary,
+    border: colors.listo,
+    bg: colors.listoBg,
+    text: colors.listo,
   },
   Entregado: {
-    border: "#9E9E9E",
-    bg: "#F5F5F5",
-    text: "#757575",
+    border: colors.entregado,
+    bg: colors.entregadoBg,
+    text: colors.entregado,
   },
 };
 
 export const OrdersScreen = ({ navigation }) => {
   const [activeFilter, setActiveFilter] = useState("Todos");
+  const [refreshing, setRefreshing] = useState(false);
   const { data: rawOrders, loading, refetch } = usePedidos();
-  const { format, formatDual } = useCurrency();
+  const { format } = useCurrency();
   const orders = Array.isArray(rawOrders) ? rawOrders : (rawOrders?.pedidos || []);
   // Solo pendientes: se excluyen los entregados (van al historial de Reportes).
   const ordersPendientes = orders.filter((p) => p.estado_entrega !== "Entregado");
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
 
   // Refresca al volver a la pantalla (nuevo pedido, cambio de estado, etc.)
   useFocusEffect(
@@ -84,10 +95,18 @@ export const OrdersScreen = ({ navigation }) => {
   });
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper edges={[]}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.header}>
           <View>
@@ -115,6 +134,8 @@ export const OrdersScreen = ({ navigation }) => {
               ]}
               onPress={() => setActiveFilter(f)}
               activeOpacity={0.7}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: activeFilter === f }}
             >
               <Text
                 style={[

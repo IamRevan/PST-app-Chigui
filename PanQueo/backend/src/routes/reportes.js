@@ -1,12 +1,12 @@
 const { Router } = require('express');
 const ReporteController = require('../controllers/ReporteController');
-const { authenticate } = require('../middleware/auth');
+const { authenticate, authorize } = require('../middleware/auth');
 
 const router = Router();
 
-router.get('/produccion', authenticate, ReporteController.produccion);
-router.get('/mermas', authenticate, ReporteController.mermas);
-router.get('/trazabilidad', authenticate, ReporteController.trazabilidad);
-router.get('/balance-pedidos', authenticate, ReporteController.balancePedidos);
+router.get('/produccion', authenticate, authorize('admin', 'desarrollador', 'cocinero'), ReporteController.produccion);
+router.get('/mermas', authenticate, authorize('admin', 'desarrollador', 'cocinero'), ReporteController.mermas);
+router.get('/trazabilidad', authenticate, authorize('admin', 'desarrollador', 'cocinero'), ReporteController.trazabilidad);
+router.get('/balance-pedidos', authenticate, authorize('admin', 'desarrollador'), ReporteController.balancePedidos);
 
 module.exports = router;

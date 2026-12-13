@@ -5,7 +5,6 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
@@ -21,15 +20,21 @@ import { AjusteInventarioModal } from "./AjusteInventarioModal";
 import { useLotesByIngrediente } from "../../lib/hooks/useLotes";
 import { useIngredienteById } from "../../lib/hooks/useInventario";
 import { useCurrency } from "../../lib/currency";
+import { hoyLocalISO } from "../../lib/utils/constants";
 
 export const DetalleProductoScreen = ({ navigation, route }) => {
   const ingredienteId = route?.params?.ingredienteId;
   const [showAjusteModal, setShowAjusteModal] = useState(false);
   const [selectedLote, setSelectedLote] = useState(null);
 
-  const { data: ingrediente, loading: loadingIngrediente } = useIngredienteById(ingredienteId);
+  const {
+    data: ingrediente,
+    loading: loadingIngrediente,
+    refetch: refetchIngrediente,
+  } = useIngredienteById(ingredienteId);
   const { data: lotes, loading: loadingLotes, refetch: refetchLotes } = useLotesByIngrediente(ingredienteId);
   const { formatDual } = useCurrency();
+  const hoyISO = hoyLocalISO();
 
   const handleAjuste = (lote = null) => {
     setSelectedLote(lote);
@@ -47,6 +52,8 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -140,7 +147,8 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
             {!loadingLotes &&
               lotes &&
               lotes.map((lot, i) => {
-                const isExpired = new Date(lot.fecha_venc) < new Date();
+                const fechaVencISO = String(lot.fecha_venc || "").slice(0, 10);
+                const isExpired = Boolean(fechaVencISO) && fechaVencISO < hoyISO;
                 const cant = parseFloat(lot.cantidad_actual || 0);
                 return (
                   <TouchableOpacity
@@ -195,7 +203,9 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
         onClose={() => setShowAjusteModal(false)}
         ingrediente={ingrediente}
         lote={selectedLote}
+        lotes={Array.isArray(lotes) ? lotes : []}
         onSuccess={(data) => {
+          refetchIngrediente();
           refetchLotes();
           navigation.navigate("LoteExitoso", data);
         }}

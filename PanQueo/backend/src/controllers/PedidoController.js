@@ -2,6 +2,29 @@ const { Pedido, Cliente, Receta, DetallePedido } = require('../models');
 const FIFOService = require('../services/FIFOService');
 const sequelize = require('../config/database');
 
+const ESTADOS_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
+const ESTADOS_PAGO = ['Pendiente', 'Abonado', 'Pagado'];
+const TRANSICIONES_VALIDAS = {
+  'Por Preparar': 'En Cocina',
+  'En Cocina': 'Listo',
+  Listo: 'Entregado',
+};
+const ROLES_VALIDOS = new Set(['admin', 'desarrollador', 'cocinero', 'vendedor']);
+
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const redondear2 = (n) => Math.round(n * 100) / 100;
+
+const normalizarFechaISO = (valor) => {
+  if (!valor) return null;
+  const str = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const d = new Date(`${str}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : str;
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+};
+
 exports.listar = async (req, res) => {
   try {
     const { estado_entrega, estado_pago, page = 1, limit = 20 } = req.query;
@@ -10,12 +33,15 @@ exports.listar = async (req, res) => {
     if (estado_entrega) where.estado_entrega = estado_entrega;
     if (estado_pago) where.estado_pago = estado_pago;
 
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 20));
+
     const pedidos = await Pedido.findAndCountAll({
       where,
       include: [{ model: Cliente, attributes: ['nombre', 'apellido', 'cedula'] }],
-      limit: parseInt(limit),
-      offset: (page - 1) * limit,
-      order: [['fecha_pedido', 'DESC']],
+      limit: limitNum,
+      offset: (pageNum - 1) * limitNum,
+      order: [['fecha_pedido', 'DESC'], ['id_pedido', 'DESC']],
     });
 
     res.json({ status: 'success', data: { pedidos: pedidos.rows, total: pedidos.count } });
@@ -42,22 +68,69 @@ exports.obtener = async (req, res) => {
   }
 };
 
+exports.validarStock = async (req, res) => {
+  try {
+    const items = Array.isArray(req.body?.items)
+      ? req.body.items
+      : (Array.isArray(req.body?.detalles) ? req.body.detalles : null);
+
+    if (!items || items.length === 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Debe enviar un arreglo de items con id_receta y cantidad',
+      });
+    }
+
+    for (const item of items) {
+      const idReceta = Number(item?.id_receta);
+      const cantidad = parseFloat(item?.cantidad);
+      if (!Number.isInteger(idReceta) || idReceta <= 0 || !Number.isFinite(cantidad) || cantidad <= 0) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Cada item debe tener un id_receta válido y una cantidad mayor a cero',
+        });
+      }
+    }
+
+    const resultado = await FIFOService.verificarStockMultiReceta(items);
+    res.json({ status: 'success', data: resultado });
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Error al validar stock del pedido' });
+  }
+};
+
 exports.crear = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const {
       id_cliente, fecha_entrega, detalles, costo_total,
-      estado_entrega, estado_pago, monto_abonado, es_delivery, direccion_delivery, observaciones,
+      estado_pago, monto_abonado, es_delivery, direccion_delivery, observaciones,
     } = req.body;
 
-    // --- Validación mínima (evita pedidos vacíos / huérfanos) ---
     if (!id_cliente) {
       await transaction.rollback();
       return res.status(400).json({ status: 'error', message: 'El ID del cliente es requerido' });
     }
-    if (!fecha_entrega) {
+
+    const hoy = hoyVET();
+    const fechaEntregaISO = normalizarFechaISO(fecha_entrega);
+    if (!fechaEntregaISO) {
       await transaction.rollback();
-      return res.status(400).json({ status: 'error', message: 'La fecha de entrega es requerida' });
+      return res.status(400).json({ status: 'error', message: 'La fecha de entrega es requerida y debe ser válida' });
+    }
+    if (fechaEntregaISO < hoy) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'La fecha de entrega no puede ser anterior a hoy' });
+    }
+
+    if (es_delivery && (!direccion_delivery || !String(direccion_delivery).trim())) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'La dirección de delivery es requerida' });
+    }
+
+    if (estado_pago !== undefined && !ESTADOS_PAGO.includes(estado_pago)) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'Estado de pago inválido' });
     }
 
     const cliente = await Cliente.findByPk(id_cliente, { transaction });
@@ -72,7 +145,6 @@ exports.crear = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'El pedido debe incluir al menos una receta' });
     }
 
-    // Validar existencia de recetas y cantidad válida
     const idsRecetas = [...new Set(items.map((d) => d.id_receta))];
     if (idsRecetas.some((id) => !id)) {
       await transaction.rollback();
@@ -83,50 +155,90 @@ exports.crear = async (req, res) => {
       await transaction.rollback();
       return res.status(400).json({ status: 'error', message: 'Una o más recetas no existen' });
     }
+
+    let tienePreciosEnDetalles = false;
     for (const item of items) {
       const cantidad = parseFloat(item.cantidad);
       if (!Number.isFinite(cantidad) || cantidad <= 0) {
         await transaction.rollback();
         return res.status(400).json({ status: 'error', message: 'Cada detalle debe tener una cantidad mayor a cero' });
       }
+      if (item.precio_unitario != null) {
+        const precio = parseFloat(item.precio_unitario);
+        if (!Number.isFinite(precio) || precio < 0) {
+          await transaction.rollback();
+          return res.status(400).json({ status: 'error', message: 'El precio unitario de cada detalle debe ser mayor o igual a cero' });
+        }
+        tienePreciosEnDetalles = true;
+      }
     }
 
-    // costo_total: calculado en el servidor si no viene (qty × precio por detalle)
-    const costoCalculado = items.reduce(
-      (sum, d) => sum + parseFloat(d.cantidad) * (parseFloat(d.precio_unitario) || 0),
-      0
+    // Fuente de verdad: si los detalles traen precios, el servidor calcula el total (evita manipulación del body)
+    const costoCalculado = redondear2(
+      items.reduce((sum, d) => sum + parseFloat(d.cantidad) * (parseFloat(d.precio_unitario) || 0), 0)
     );
-    const costoFinal = costo_total != null && Number.isFinite(parseFloat(costo_total))
-      ? parseFloat(costo_total)
-      : Math.round(costoCalculado * 100) / 100;
+    const costoBody = costo_total != null ? parseFloat(costo_total) : NaN;
+    const costoFinal = tienePreciosEnDetalles
+      ? costoCalculado
+      : (Number.isFinite(costoBody) ? redondear2(costoBody) : costoCalculado);
 
     if (!Number.isFinite(costoFinal) || costoFinal < 0) {
       await transaction.rollback();
       return res.status(400).json({ status: 'error', message: 'El costo total del pedido es inválido' });
     }
 
-    // Compatibilidad: id_receta único solo cuando el pedido es de una sola receta
+    // Validar y reconciliar estado_pago / monto_abonado
+    let abonoFinal = 0;
+    let pagoFinal = estado_pago || 'Pendiente';
+
+    if (monto_abonado != null) {
+      const abonoNum = parseFloat(monto_abonado);
+      if (!Number.isFinite(abonoNum) || abonoNum < 0) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: 'Monto de abono inválido' });
+      }
+      if (abonoNum > costoFinal) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: 'El abono no puede superar el costo total del pedido' });
+      }
+      abonoFinal = redondear2(abonoNum);
+    }
+
+    if (pagoFinal === 'Pagado') {
+      abonoFinal = costoFinal;
+    } else if (monto_abonado != null) {
+      if (costoFinal > 0 && abonoFinal >= costoFinal) {
+        pagoFinal = 'Pagado';
+        abonoFinal = costoFinal;
+      } else if (abonoFinal > 0) {
+        pagoFinal = 'Abonado';
+      } else {
+        pagoFinal = 'Pendiente';
+        abonoFinal = 0;
+      }
+    } else if (pagoFinal === 'Abonado') {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'Debe indicar un monto abonado mayor a cero para estado Abonado' });
+    } else {
+      abonoFinal = 0;
+      pagoFinal = 'Pendiente';
+    }
+
     const idRecetaUnica = idsRecetas.length === 1 ? idsRecetas[0] : null;
 
-    // Coherencia de pago: si el pedido nace "Pagado", el abono debe igualar el total.
-    const pagoFinal = estado_pago || 'Pendiente';
-    const abonoRecibido = monto_abonado != null ? parseFloat(monto_abonado) : NaN;
-    let abonoFinal = Number.isFinite(abonoRecibido) && abonoRecibido > 0
-      ? abonoRecibido
-      : (pagoFinal === 'Pagado' ? costoFinal : 0);
-    abonoFinal = Math.min(Math.max(0, abonoFinal), costoFinal);
-
+    // Siempre nace en 'Por Preparar' para impedir bypass del consumo FIFO
     const pedido = await Pedido.create(
       {
         id_cliente,
         id_receta: idRecetaUnica,
-        fecha_entrega,
+        fecha_pedido: hoy,
+        fecha_entrega: fechaEntregaISO,
         costo_total: costoFinal,
-        estado_entrega: estado_entrega || 'Por Preparar',
+        estado_entrega: 'Por Preparar',
         estado_pago: pagoFinal,
         monto_abonado: abonoFinal,
-        es_delivery: es_delivery || false,
-        direccion_delivery: direccion_delivery || null,
+        es_delivery: Boolean(es_delivery),
+        direccion_delivery: es_delivery ? String(direccion_delivery).trim() : null,
         observaciones: observaciones || null,
       },
       { transaction }
@@ -161,52 +273,159 @@ exports.cambiarEstado = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const { estado_entrega, estado_pago, monto_abonado } = req.body;
-    const pedido = await Pedido.findByPk(req.params.id, { transaction });
+    const rol = req.usuario?.rol;
+
+    if (!ROLES_VALIDOS.has(rol)) {
+      await transaction.rollback();
+      return res.status(403).json({ status: 'error', code: 'NO_AUTORIZADO', message: 'No autorizado' });
+    }
+
+    if (estado_entrega !== undefined && !ESTADOS_ENTREGA.includes(estado_entrega)) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'Estado de entrega inválido' });
+    }
+    if (estado_pago !== undefined && !ESTADOS_PAGO.includes(estado_pago)) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'Estado de pago inválido' });
+    }
+
+    const pedido = await Pedido.findByPk(req.params.id, {
+      transaction,
+      lock: transaction.LOCK?.UPDATE,
+    });
 
     if (!pedido) {
       await transaction.rollback();
       return res.status(404).json({ status: 'error', message: 'Pedido no encontrado' });
     }
 
-    if (estado_entrega === 'En Cocina') {
-      // Idempotencia: si ya se descontó el inventario (FIFO), no repetir el consumo
-      if (pedido.estado_entrega === 'En Cocina') {
+    const cambiaPago = estado_pago !== undefined || monto_abonado !== undefined;
+    const cambiaEntrega = estado_entrega !== undefined && estado_entrega !== pedido.estado_entrega;
+
+    // RBAC por rol operativo sobre transiciones y pagos
+    if (rol === 'vendedor') {
+      if (estado_entrega !== undefined) {
+        const esEntregaValidaVendedor = pedido.estado_entrega === 'Listo' && estado_entrega === 'Entregado';
+        if (cambiaEntrega && !esEntregaValidaVendedor) {
+          await transaction.rollback();
+          return res.status(403).json({
+            status: 'error',
+            code: 'NO_AUTORIZADO',
+            message: 'Un vendedor solo puede actualizar pagos o marcar pedidos Listos como Entregados',
+          });
+        }
+        if (!cambiaEntrega && !cambiaPago && estado_entrega !== 'Entregado') {
+          await transaction.rollback();
+          return res.status(403).json({
+            status: 'error',
+            code: 'NO_AUTORIZADO',
+            message: 'Un vendedor solo puede actualizar pagos o marcar pedidos Listos como Entregados',
+          });
+        }
+      }
+    } else if (rol === 'cocinero') {
+      if (cambiaPago) {
         await transaction.rollback();
-        return res.status(400).json({
+        return res.status(403).json({
           status: 'error',
-          message: 'El pedido ya se encuentra "En Cocina": los ingredientes ya fueron descontados (FIFO).',
+          code: 'NO_AUTORIZADO',
+          message: 'Un cocinero no está autorizado para modificar el estado de pago',
         });
       }
-      try {
-        await FIFOService.consumirIngredientes(pedido.id_pedido, { transaction });
-      } catch (fifoError) {
-        await transaction.rollback();
-        return res.status(400).json({ status: 'error', message: fifoError.message });
+      if (estado_entrega !== undefined) {
+        const esTransicionCocina =
+          (pedido.estado_entrega === 'Por Preparar' && estado_entrega === 'En Cocina') ||
+          (pedido.estado_entrega === 'En Cocina' && estado_entrega === 'Listo');
+        if (!esTransicionCocina) {
+          await transaction.rollback();
+          return res.status(403).json({
+            status: 'error',
+            code: 'NO_AUTORIZADO',
+            message: 'Un cocinero solo puede avanzar pedidos de Por Preparar a En Cocina y de En Cocina a Listo',
+          });
+        }
       }
     }
 
-    if (estado_entrega) pedido.estado_entrega = estado_entrega;
+    // Máquina de estados estricta: Por Preparar -> En Cocina -> Listo -> Entregado
+    if (estado_entrega === 'En Cocina' && pedido.estado_entrega === 'En Cocina') {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'El pedido ya se encuentra "En Cocina": los ingredientes ya fueron descontados (FIFO).',
+      });
+    }
 
-    // El abono se interpreta como MONTO TOTAL abonado (no incremental), que es lo
-    // que envían web y móvil al "Marcar Pagado". El estado de pago se deriva del
-    // abono para mantener la coherencia con el CHECK monto_abonado <= costo_total.
+    if (cambiaEntrega) {
+      if (TRANSICIONES_VALIDAS[pedido.estado_entrega] !== estado_entrega) {
+        await transaction.rollback();
+        return res.status(400).json({
+          status: 'error',
+          message: `Transición de estado inválida: "${pedido.estado_entrega}" -> "${estado_entrega}"`,
+        });
+      }
+
+      if (estado_entrega === 'En Cocina') {
+        try {
+          await FIFOService.consumirIngredientes(pedido.id_pedido, {
+            transaction,
+            pedido,
+            skipPedidoSave: true,
+          });
+        } catch (fifoError) {
+          await transaction.rollback();
+          return res.status(400).json({ status: 'error', message: fifoError.message });
+        }
+      }
+
+      pedido.estado_entrega = estado_entrega;
+    }
+
+    // Coherencia estricta de pagos
+    const costoTotal = redondear2(parseFloat(pedido.costo_total) || 0);
+
     if (monto_abonado != null) {
       const abono = parseFloat(monto_abonado);
       if (!Number.isFinite(abono) || abono < 0) {
         await transaction.rollback();
         return res.status(400).json({ status: 'error', message: 'Monto de abono inválido' });
       }
-      if (abono > parseFloat(pedido.costo_total)) {
+      if (abono > costoTotal) {
         await transaction.rollback();
         return res.status(400).json({ status: 'error', message: 'El abono no puede superar el costo total del pedido' });
       }
-      pedido.monto_abonado = abono;
-      if (abono >= parseFloat(pedido.costo_total)) pedido.estado_pago = 'Pagado';
-      else if (abono > 0) pedido.estado_pago = 'Abonado';
-      else pedido.estado_pago = 'Pendiente';
+
+      if (estado_pago === 'Pagado') {
+        pedido.estado_pago = 'Pagado';
+        pedido.monto_abonado = costoTotal;
+      } else {
+        pedido.monto_abonado = redondear2(abono);
+        if (costoTotal > 0 && pedido.monto_abonado >= costoTotal) {
+          pedido.estado_pago = 'Pagado';
+          pedido.monto_abonado = costoTotal;
+        } else if (pedido.monto_abonado > 0) {
+          pedido.estado_pago = 'Abonado';
+        } else {
+          pedido.estado_pago = 'Pendiente';
+        }
+      }
     } else if (estado_pago) {
-      pedido.estado_pago = estado_pago;
-      if (estado_pago === 'Pagado') pedido.monto_abonado = pedido.costo_total;
+      if (estado_pago === 'Pagado') {
+        pedido.estado_pago = 'Pagado';
+        pedido.monto_abonado = costoTotal;
+      } else if (estado_pago === 'Pendiente') {
+        pedido.estado_pago = 'Pendiente';
+        pedido.monto_abonado = 0;
+      } else if (estado_pago === 'Abonado') {
+        if (parseFloat(pedido.monto_abonado) <= 0) {
+          await transaction.rollback();
+          return res.status(400).json({
+            status: 'error',
+            message: 'Debe indicar un monto abonado mayor a cero para estado Abonado',
+          });
+        }
+        pedido.estado_pago = 'Abonado';
+      }
     }
 
     await pedido.save({ transaction });

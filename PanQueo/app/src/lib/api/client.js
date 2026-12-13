@@ -15,11 +15,24 @@ const apiClient = axios.create({
 
 apiClient.interceptors.request.use(
   async (config) => {
-    // Soporte para URL configurada dinámicamente por el usuario en Configuración
-    const customUrl = await getItem(STORAGE_KEYS.API_URL);
-    const base = (customUrl && typeof customUrl === "string" && customUrl.trim())
-      ? customUrl.trim().replace(/\/+$/, "")
-      : API_BASE_URL.replace(/\/+$/, "");
+    // Si la petición pasó un baseURL explícito (ej. "Probar conexión") o pidió omitir
+    // la URL guardada, se respeta sin sobrescribirlo desde AsyncStorage.
+    const defaultBase = API_BASE_URL.replace(/\/+$/, "");
+    const explicitBase =
+      config.baseURL && config.baseURL.replace(/\/+$/, "") !== defaultBase
+        ? config.baseURL.trim().replace(/\/+$/, "")
+        : null;
+
+    let base;
+    if (config.skipStoredBaseUrl || explicitBase) {
+      base = (config.baseURL || API_BASE_URL).trim().replace(/\/+$/, "");
+    } else {
+      const customUrl = await getItem(STORAGE_KEYS.API_URL);
+      base =
+        customUrl && typeof customUrl === "string" && customUrl.trim()
+          ? customUrl.trim().replace(/\/+$/, "")
+          : defaultBase;
+    }
 
     config.baseURL = base;
 
@@ -57,6 +70,9 @@ apiClient.interceptors.response.use(
       message,
       status: error.response?.status,
       data: error.response?.data,
+      response: error.response,
+      url: error.config?.url,
+      isNetworkError: !error.response,
     });
   },
 );

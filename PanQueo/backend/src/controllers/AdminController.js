@@ -1,8 +1,26 @@
 const { Op } = require('sequelize');
-const { Usuario } = require('../models');
+const { sequelize, Usuario } = require('../models');
 const { registrarEvento } = require('../services/AuditService');
+const SessionService = require('../services/SessionService');
 
 const ROLES_VALIDOS = ['admin', 'desarrollador', 'cocinero', 'vendedor'];
+
+class ErrorControlado extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const conTransaccion = async (fn) => {
+  if (sequelize && typeof sequelize.transaction === 'function') {
+    return sequelize.transaction(fn);
+  }
+  return fn(null);
+};
+
+const opcionesLock = (t) => (t ? { transaction: t, lock: t.LOCK?.UPDATE } : {});
 
 const serializarAdmin = (usuario) => ({
   id: usuario.id_usuario,
@@ -28,10 +46,13 @@ const idDe = (valor) => {
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
-const esUltimoAdmin = async (idExcluido = null) => {
+const esUltimoAdmin = async (idExcluido = null, t = null) => {
   const where = { rol: 'admin', activo: true };
   if (idExcluido) where.id_usuario = { [Op.ne]: idExcluido };
-  const adminsActivos = await Usuario.count({ where });
+  const adminsActivos = await Usuario.count({
+    where,
+    ...(t ? { transaction: t } : {}),
+  });
   return adminsActivos === 0;
 };
 
@@ -57,20 +78,23 @@ exports.cambiarRol = async (req, res) => {
       return error(res, 400, 'ROL_INVALIDO', `El rol debe ser uno de: ${ROLES_VALIDOS.join(', ')}.`);
     }
 
-    const objetivo = await Usuario.findByPk(id);
-    if (!objetivo) return error(res, 404, 'NO_ENCONTRADO', 'Usuario no encontrado.');
+    const { objetivo, rolAnterior } = await conTransaccion(async (t) => {
+      const usuario = await Usuario.findByPk(id, opcionesLock(t));
+      if (!usuario) throw new ErrorControlado(404, 'NO_ENCONTRADO', 'Usuario no encontrado.');
 
-    if (objetivo.id_usuario === req.usuario.id_usuario) {
-      return error(res, 400, 'ROL_PROPIO', 'No puedes cambiarte el rol a ti mismo.');
-    }
+      if (usuario.id_usuario === req.usuario.id_usuario) {
+        throw new ErrorControlado(400, 'ROL_PROPIO', 'No puedes cambiarte el rol a ti mismo.');
+      }
 
-    // Evita quedarse sin ningún administrador activo.
-    if (objetivo.rol === 'admin' && rol !== 'admin' && (await esUltimoAdmin(objetivo.id_usuario))) {
-      return error(res, 409, 'ULTIMO_ADMIN', 'No puedes quitar el rol del último administrador activo.');
-    }
+      // Evita quedarse sin ningún administrador activo.
+      if (usuario.rol === 'admin' && rol !== 'admin' && (await esUltimoAdmin(usuario.id_usuario, t))) {
+        throw new ErrorControlado(409, 'ULTIMO_ADMIN', 'No puedes quitar el rol del último administrador activo.');
+      }
 
-    const rolAnterior = objetivo.rol;
-    await objetivo.update({ rol });
+      const anterior = usuario.rol;
+      await usuario.update({ rol }, t ? { transaction: t } : undefined);
+      return { objetivo: usuario, rolAnterior: anterior };
+    });
 
     await registrarEvento({
       req,
@@ -78,11 +102,14 @@ exports.cambiarRol = async (req, res) => {
       email: objetivo.email,
       tipo: 'rol_cambiado',
       exito: true,
-      detalle: { de: rolAnterior, a: rol },
+      detalle: { actor_id: req.usuario.id_usuario, de: rolAnterior, a: rol },
     });
 
     return res.json({ status: 'success', data: serializarAdmin(objetivo), message: `Rol actualizado a "${rol}".` });
   } catch (err) {
+    if (err instanceof ErrorControlado) {
+      return error(res, err.status, err.code, err.message);
+    }
     console.error('[admin] cambiarRol:', err);
     return error(res, 500, 'ERROR_INTERNO', 'Error al cambiar el rol');
   }
@@ -99,18 +126,29 @@ exports.cambiarEstado = async (req, res) => {
       return error(res, 400, 'ESTADO_INVALIDO', 'El campo "activo" debe ser true o false.');
     }
 
-    const objetivo = await Usuario.findByPk(id);
-    if (!objetivo) return error(res, 404, 'NO_ENCONTRADO', 'Usuario no encontrado.');
+    const objetivo = await conTransaccion(async (t) => {
+      const usuario = await Usuario.findByPk(id, opcionesLock(t));
+      if (!usuario) throw new ErrorControlado(404, 'NO_ENCONTRADO', 'Usuario no encontrado.');
 
-    if (objetivo.id_usuario === req.usuario.id_usuario) {
-      return error(res, 400, 'CUENTA_PROPIA', 'No puedes desactivar tu propia cuenta.');
-    }
+      if (usuario.id_usuario === req.usuario.id_usuario) {
+        throw new ErrorControlado(400, 'CUENTA_PROPIA', 'No puedes desactivar tu propia cuenta.');
+      }
 
-    if (objetivo.rol === 'admin' && !activo && (await esUltimoAdmin(objetivo.id_usuario))) {
-      return error(res, 409, 'ULTIMO_ADMIN', 'No puedes desactivar al último administrador activo.');
-    }
+      if (usuario.rol === 'admin' && !activo && (await esUltimoAdmin(usuario.id_usuario, t))) {
+        throw new ErrorControlado(409, 'ULTIMO_ADMIN', 'No puedes desactivar al último administrador activo.');
+      }
 
-    await objetivo.update({ activo });
+      await usuario.update({ activo }, t ? { transaction: t } : undefined);
+      if (!activo) {
+        await SessionService.revocarTodasLasSesiones(
+          usuario.id_usuario,
+          'usuario_desactivado',
+          null,
+          t ? { transaction: t } : undefined
+        );
+      }
+      return usuario;
+    });
 
     await registrarEvento({
       req,
@@ -118,6 +156,7 @@ exports.cambiarEstado = async (req, res) => {
       email: objetivo.email,
       tipo: activo ? 'usuario_activado' : 'usuario_desactivado',
       exito: true,
+      detalle: { actor_id: req.usuario.id_usuario, activo },
     });
 
     return res.json({
@@ -126,6 +165,9 @@ exports.cambiarEstado = async (req, res) => {
       message: activo ? 'Cuenta activada.' : 'Cuenta desactivada.',
     });
   } catch (err) {
+    if (err instanceof ErrorControlado) {
+      return error(res, err.status, err.code, err.message);
+    }
     console.error('[admin] cambiarEstado:', err);
     return error(res, 500, 'ERROR_INTERNO', 'Error al cambiar el estado');
   }

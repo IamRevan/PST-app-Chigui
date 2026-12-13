@@ -8,6 +8,7 @@ export const useReportesProduccion = (fechaInicio = null, fechaFin = null) => {
   }
   return useData(endpoint, "@panqueo/cache_rep_prod", {
     initialData: { totalProducido: 0, producidosPorReceta: {}, pedidos: [] },
+    transform: (d) => d,
   });
 };
 

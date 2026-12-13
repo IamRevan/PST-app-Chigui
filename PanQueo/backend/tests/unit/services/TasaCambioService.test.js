@@ -11,7 +11,15 @@ jest.mock('../../../src/services/BCVService', () => ({
 
 const { HistorialTasaCambio } = require('../../../src/models');
 const { obtenerTasasBCV } = require('../../../src/services/BCVService');
-const { sincronizarDesdeBCV } = require('../../../src/services/TasaCambioService');
+const { sincronizarDesdeBCV, hoyVET } = require('../../../src/services/TasaCambioService');
+
+describe('TasaCambioService.hoyVET', () => {
+  test('calcula la fecha local en America/Caracas (UTC-4)', () => {
+    // 2026-10-29 01:30 UTC son las 21:30 del 2026-10-28 en Caracas
+    expect(hoyVET(new Date('2026-10-29T01:30:00Z'))).toBe('2026-10-28');
+    expect(hoyVET(new Date('2026-10-29T05:00:00Z'))).toBe('2026-10-29');
+  });
+});
 
 describe('TasaCambioService.sincronizarDesdeBCV', () => {
   beforeEach(() => {
@@ -92,9 +100,40 @@ describe('TasaCambioService.sincronizarDesdeBCV', () => {
     expect(fila.sincronizado_en).toBeInstanceOf(Date);
   });
 
-  test('propaga el error si el BCV no entrega tasa USD', async () => {
+  test('propaga el error si el BCV no entrega tasa USD válida (> 0)', async () => {
     obtenerTasasBCV.mockResolvedValue({ usd: null, eur: 990, fechaValor: null, fuente: 'BCV' });
-
     await expect(sincronizarDesdeBCV()).rejects.toThrow(/USD/);
+
+    obtenerTasasBCV.mockResolvedValue({ usd: 0, eur: 990, fechaValor: '2026-10-28', fuente: 'BCV' });
+    await expect(sincronizarDesdeBCV()).rejects.toThrow(/USD/);
+  });
+
+  test('no sobrescribe una tasa manual del mismo día salvo que sobrescribirManual sea true', async () => {
+    obtenerTasasBCV.mockResolvedValue({
+      usd: 890,
+      eur: 990,
+      fechaValor: '2026-10-28',
+      fuente: 'BCV',
+      respaldo: false,
+    });
+
+    const filaManual = {
+      valor_bs_por_usd: '900.0000',
+      valor_bs_por_eur: '1000.0000',
+      fecha_registro: '2026-10-28',
+      fuente_referencia: 'Manual',
+      save: jest.fn().mockResolvedValue(true),
+    };
+    HistorialTasaCambio.findOne.mockResolvedValue(filaManual);
+
+    const sinForzar = await sincronizarDesdeBCV({ forzar: true });
+    expect(sinForzar.actualizada).toBe(false);
+    expect(sinForzar.omitidaPorManual).toBe(true);
+    expect(filaManual.save).not.toHaveBeenCalled();
+
+    const forzado = await sincronizarDesdeBCV({ forzar: true, sobrescribirManual: true });
+    expect(forzado.actualizada).toBe(true);
+    expect(filaManual.valor_bs_por_usd).toBe(890);
+    expect(filaManual.save).toHaveBeenCalled();
   });
 });

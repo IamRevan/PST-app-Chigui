@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config/config');
 const { Usuario, Sesion } = require('../models');
-const { hashToken } = require('../services/TokenService');
+const { coincideHash } = require('../services/TokenService');
 
 const METODOS_SEGUROS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -47,7 +47,7 @@ const authenticate = async (req, res, next) => {
     // CSRF double-submit solo para autenticación por cookie (web).
     if (extraido.via === 'cookie' && !METODOS_SEGUROS.has(req.method)) {
       const csrfRecibido = req.get('x-csrf-token');
-      if (!csrfRecibido || hashToken(csrfRecibido) !== sesion.csrf_hash) {
+      if (!csrfRecibido || !coincideHash(csrfRecibido, sesion.csrf_hash)) {
         return errorAuth(res, 403, 'CSRF_INVALIDO', 'La solicitud no pudo verificarse. Recarga e intenta de nuevo.');
       }
     }

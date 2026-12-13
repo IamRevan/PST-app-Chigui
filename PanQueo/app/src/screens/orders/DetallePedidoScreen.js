@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -12,35 +12,36 @@ import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Button, Loading, ErrorMessage } from '../../components/ui';
 import { CenterModal } from '../../components/ui/Modal';
 import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
-import { usePedidoById, usePedidos } from '../../lib/hooks/usePedidos';
+import { usePedidoById } from '../../lib/hooks/usePedidos';
 import { useCurrency } from '../../lib/currency';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 
 const SEGUIMIENTO_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
-const ESTADOS_PAGO = ['Pendiente', 'Abonado', 'Pagado'];
 
 export const DetallePedidoScreen = ({ route, navigation }) => {
   const pedidoId = route?.params?.pedidoId;
   const { data: pedido, loading, error, refetch } = usePedidoById(pedidoId);
-  const { refetch: refetchPedidos } = usePedidos();
-  const { format, formatDual } = useCurrency();
+  const { formatDual } = useCurrency();
 
-  const [estadoPago, setEstadoPago] = useState(null);
-  const [estadoEntrega, setEstadoEntrega] = useState(null);
   const [saving, setSaving] = useState(false);
   const [stockError, setStockError] = useState(null);
-
-  useEffect(() => {
-    if (pedido) {
-      setEstadoPago(pedido.estado_pago || 'Pendiente');
-      setEstadoEntrega(pedido.estado_entrega || 'Por Preparar');
-    }
-  }, [pedido]);
 
   if (!pedidoId) {
     return (
       <ScreenWrapper>
+        <View style={styles.earlyHeader}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.backBtn}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+          >
+            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+          </TouchableOpacity>
+          <Text style={styles.orderId}>Detalle de Pedido</Text>
+        </View>
         <Text style={styles.emptyText}>Selecciona un pedido para ver el detalle</Text>
       </ScreenWrapper>
     );
@@ -57,6 +58,18 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   if (error || !pedido) {
     return (
       <ScreenWrapper>
+        <View style={styles.earlyHeader}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.backBtn}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+          >
+            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+          </TouchableOpacity>
+          <Text style={styles.orderId}>Detalle de Pedido</Text>
+        </View>
         <ErrorMessage message={error || 'Pedido no encontrado'} />
       </ScreenWrapper>
     );
@@ -85,7 +98,6 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         estado_entrega: targetEstado,
       });
       await refetch();
-      await refetchPedidos();
       Alert.alert(
         'Pedido Actualizado',
         targetEstado === 'En Cocina'
@@ -112,7 +124,6 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         monto_abonado: total,
       });
       await refetch();
-      await refetchPedidos();
       Alert.alert('Cobro Registrado', 'El pedido ha sido marcado como totalmente Pagado.');
     } catch (err) {
       Alert.alert('Error', err.message || 'No se pudo actualizar el pago');
@@ -130,6 +141,8 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -192,7 +205,10 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               <Text style={styles.clientMeta}>CI: {pedido.Cliente.cedula}</Text>
             ) : null}
             {pedido.Cliente?.telefono ? (
-              <Text style={styles.clientMeta}>📞 {pedido.Cliente.telefono}</Text>
+              <View style={styles.phoneRow}>
+                <MaterialIcons name="phone" size={14} color={colors.primary} />
+                <Text style={styles.clientMeta}>{pedido.Cliente.telefono}</Text>
+              </View>
             ) : null}
             {pedido.es_delivery ? (
               <View style={styles.deliveryBadge}>
@@ -280,13 +296,16 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
       <CenterModal
         visible={!!stockError}
         onClose={() => setStockError(null)}
-        title="⚠️ Stock Insuficiente (FIFO)"
+        title="Stock Insuficiente (FIFO)"
       >
-        <Text style={styles.stockErrorDesc}>
-          {stockError?.nombre
-            ? `No es posible pasar a "En Cocina" porque falta stock del ingrediente:\n\n• ${stockError.nombre}\nRequerido: ${stockError.requerido}\nDisponible: ${stockError.disponible}`
-            : stockError?.raw || 'Stock insuficiente para procesar la receta por FIFO.'}
-        </Text>
+        <View style={styles.stockErrorRow}>
+          <MaterialIcons name="warning-amber" size={24} color={colors.error} />
+          <Text style={styles.stockErrorDesc}>
+            {stockError?.nombre
+              ? `No es posible pasar a "En Cocina" porque falta stock del ingrediente:\n\n• ${stockError.nombre}\nRequerido: ${stockError.requerido}\nDisponible: ${stockError.disponible}`
+              : stockError?.raw || 'Stock insuficiente para procesar la receta por FIFO.'}
+          </Text>
+        </View>
         <Button
           title="Entendido"
           variant="primary"
@@ -434,5 +453,14 @@ const styles = StyleSheet.create({
   },
   notesTitle: { ...typography.labelBold, color: colors.onSurfaceVariant, fontSize: 11 },
   notesText: { ...typography.bodySm, color: colors.onSurface, fontSize: 12 },
-  stockErrorDesc: { ...typography.bodySm, color: colors.onSurface, lineHeight: 20 },
+  earlyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.gutter,
+    paddingTop: spacing.xs,
+  },
+  phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
+  stockErrorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  stockErrorDesc: { ...typography.bodySm, color: colors.onSurface, lineHeight: 20, flex: 1 },
 });

@@ -14,11 +14,7 @@
     "seed": "npx sequelize-cli db:seed:all",
     "seed:undo": "npx sequelize-cli db:seed:undo:all",
     "setup": "node scripts/setup-db.js",
-    "db:reset": "node scripts/setup-db.js --reset",
-    "db:backup": "node scripts/backup-db.js",
-    "db:restore": "node scripts/backup-db.js --restore",
-    "db:create-app-role": "node scripts/create-app-role.js",
-    "mail:test": "node scripts/test-email.js"
+    "db:reset": "node scripts/setup-db.js --reset"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
@@ -38,7 +34,6 @@
   "devDependencies": {
     "jest": "^30.5.2",
     "nodemon": "^3.1.0",
-    "sequelize-cli": "^6.6.0",
-    "sqlite3": "^5.1.7"
+    "sequelize-cli": "^6.6.0"
   }
 }

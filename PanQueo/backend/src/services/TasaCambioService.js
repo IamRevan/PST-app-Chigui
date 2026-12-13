@@ -10,7 +10,19 @@ const { obtenerTasasBCV } = require('./BCVService');
 
 const FUENTE_AUTO = 'BCV (auto)';
 
-const hoyISO = () => new Date().toISOString().slice(0, 10);
+/** Fecha local en Venezuela (America/Caracas, UTC-4) en formato YYYY-MM-DD. */
+const hoyVET = (fecha = new Date()) => {
+  const partes = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Caracas',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(fecha);
+  const mapa = Object.fromEntries(partes.map((p) => [p.type, p.value]));
+  return `${mapa.year}-${mapa.month}-${mapa.day}`;
+};
+
+const esFuenteManual = (fuente) => Boolean(fuente) && !/bcv/i.test(String(fuente));
 
 const aNumero = (valor) => {
   const numero = parseFloat(valor);
@@ -32,37 +44,16 @@ const obtenerTasaVigente = () =>
     ],
   });
 
-/**
- * Sincroniza las tasas con el BCV.
- * @param {{ forzar?: boolean }} opciones  forzar = evita la caché en memoria.
- * @returns {Promise<{ tasa: object, actualizada: boolean, fuente: string, fechaValor: string, respaldo: boolean }>}
- */
-const sincronizarDesdeBCV = async ({ forzar = false } = {}) => {
-  const tasas = await obtenerTasasBCV({ forzar });
-  const fechaValor = tasas.fechaValor || hoyISO();
-
-  const usd = aCuatroDecimales(tasas.usd);
-  if (usd === null) {
-    throw new Error('El BCV no devolvió una tasa USD válida');
-  }
-  const eur = aCuatroDecimales(tasas.eur);
-  const ahora = new Date();
-
-  const existente = await HistorialTasaCambio.findOne({
-    where: { fecha_valor: fechaValor },
-    order: [['id_tasa', 'DESC']],
-  });
-
-  if (!existente) {
-    const tasa = await HistorialTasaCambio.create({
-      fecha_registro: fechaValor,
-      fecha_valor: fechaValor,
-      valor_bs_por_usd: usd,
-      valor_bs_por_eur: eur,
-      fuente_referencia: FUENTE_AUTO,
-      sincronizado_en: ahora,
-    });
-    return { tasa, actualizada: true, fuente: tasas.fuente, fechaValor, respaldo: !!tasas.respaldo };
+const actualizarFilaBCV = async (existente, { usd, eur, fechaValor, ahora, tasas, sobrescribirManual }) => {
+  if (esFuenteManual(existente.fuente_referencia) && !sobrescribirManual) {
+    return {
+      tasa: existente,
+      actualizada: false,
+      fuente: existente.fuente_referencia,
+      fechaValor,
+      respaldo: !!tasas.respaldo,
+      omitidaPorManual: true,
+    };
   }
 
   const usdPrevio = aNumero(existente.valor_bs_por_usd);
@@ -81,8 +72,56 @@ const sincronizarDesdeBCV = async ({ forzar = false } = {}) => {
   return { tasa: existente, actualizada: cambia, fuente: tasas.fuente, fechaValor, respaldo: !!tasas.respaldo };
 };
 
+/**
+ * Sincroniza las tasas con el BCV.
+ * @param {{ forzar?: boolean, sobrescribirManual?: boolean }} opciones
+ * @returns {Promise<{ tasa: object, actualizada: boolean, fuente: string, fechaValor: string, respaldo: boolean }>}
+ */
+const sincronizarDesdeBCV = async ({ forzar = false, sobrescribirManual = false } = {}) => {
+  const tasas = await obtenerTasasBCV({ forzar });
+  const fechaValor = tasas.fechaValor || hoyVET();
+
+  const usd = aCuatroDecimales(tasas.usd);
+  if (usd === null || usd <= 0) {
+    throw new Error('El BCV no devolvió una tasa USD válida');
+  }
+  const eurCrudo = aCuatroDecimales(tasas.eur);
+  const eur = eurCrudo !== null && eurCrudo > 0 ? eurCrudo : null;
+  const ahora = new Date();
+
+  const existente = await HistorialTasaCambio.findOne({
+    where: { fecha_valor: fechaValor },
+    order: [['id_tasa', 'DESC']],
+  });
+
+  if (!existente) {
+    try {
+      const tasa = await HistorialTasaCambio.create({
+        fecha_registro: fechaValor,
+        fecha_valor: fechaValor,
+        valor_bs_por_usd: usd,
+        valor_bs_por_eur: eur,
+        fuente_referencia: FUENTE_AUTO,
+        sincronizado_en: ahora,
+      });
+      return { tasa, actualizada: true, fuente: tasas.fuente, fechaValor, respaldo: !!tasas.respaldo };
+    } catch (error) {
+      if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
+      const concurrente = await HistorialTasaCambio.findOne({
+        where: { fecha_valor: fechaValor },
+        order: [['id_tasa', 'DESC']],
+      });
+      if (!concurrente) throw error;
+      return actualizarFilaBCV(concurrente, { usd, eur, fechaValor, ahora, tasas, sobrescribirManual });
+    }
+  }
+
+  return actualizarFilaBCV(existente, { usd, eur, fechaValor, ahora, tasas, sobrescribirManual });
+};
+
 module.exports = {
   sincronizarDesdeBCV,
   obtenerTasaVigente,
+  hoyVET,
   FUENTE_AUTO,
 };

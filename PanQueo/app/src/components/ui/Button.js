@@ -27,6 +27,9 @@ export const Button = ({
       onPress={onPress}
       disabled={disabled || loading}
       activeOpacity={0.9}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
     >
       {icon && <Text style={styles.icon}>{icon}</Text>}
       <Text style={[styles.text, { color: disabled ? colors.onSurfaceVariant : txt }]}>

@@ -11,6 +11,21 @@ export const APP_NAME = "PanQueo";
  * 4. Fallback: extra.apiUrl o localhost:3000.
  */
 export const getDefaultApiUrl = () => {
+  const configuredUrl = Constants.expoConfig?.extra?.apiUrl;
+
+  if (!__DEV__) {
+    if (
+      typeof configuredUrl === "string" &&
+      /^https?:\/\//i.test(configuredUrl.trim()) &&
+      !/^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\.|10\.)/i.test(
+        configuredUrl.trim(),
+      )
+    ) {
+      return configuredUrl.trim().replace(/\/+$/, "");
+    }
+    return "https://api.panqueo.com";
+  }
+
   if (Platform.OS === "web") {
     if (typeof window !== "undefined" && window.location?.hostname) {
       return `http://${window.location.hostname}:3000`;
@@ -35,9 +50,32 @@ export const getDefaultApiUrl = () => {
   }
 
   return (
-    Constants.expoConfig?.extra?.apiUrl ||
-    (__DEV__ ? "http://localhost:3000" : "https://api.panqueo.com")
+    (typeof configuredUrl === "string" && configuredUrl.trim()) ||
+    "http://localhost:3000"
   );
+};
+
+/**
+ * Devuelve la fecha local (Venezuela UTC-4 / reloj del dispositivo) en formato YYYY-MM-DD
+ * evitando el desfase de +1 día que produce toISOString() en horas de la noche.
+ */
+export const hoyLocalISO = (offsetDays = 0) => {
+  const d = new Date();
+  if (offsetDays) d.setDate(d.getDate() + offsetDays);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+
+/**
+ * Parsea una fecha YYYY-MM-DD en zona horaria local (fin del día) para comparaciones
+ * de vencimiento sin desfase UTC.
+ */
+export const parseFechaLocal = (fechaStr) => {
+  if (!fechaStr) return null;
+  const clean = String(fechaStr).slice(0, 10);
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(clean);
+  if (!match) return new Date(fechaStr);
+  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 23, 59, 59, 999);
 };
 
 export const API_BASE_URL = getDefaultApiUrl();

@@ -38,9 +38,32 @@ describe('Database Configuration Security', () => {
       expect(config.test.password).toBe('secret_password_123');
       expect(config.production.password).toBe('secret_password_123');
     });
+
+    test('should enforce SSL certificate verification by default in production', () => {
+      delete process.env.DB_SSL_REJECT_UNAUTHORIZED;
+      const config = require('../../../src/config/sequelizeConfig');
+      expect(config.production.dialectOptions.ssl).toEqual({
+        require: true,
+        rejectUnauthorized: true,
+      });
+
+      jest.resetModules();
+      process.env.DB_SSL_REJECT_UNAUTHORIZED = 'false';
+      const configRelaxed = require('../../../src/config/sequelizeConfig');
+      expect(configRelaxed.production.dialectOptions.ssl).toEqual({
+        require: true,
+        rejectUnauthorized: false,
+      });
+    });
   });
 
   describe('database.js', () => {
+    test('should always use postgres dialect even if DB_DIALECT=sqlite', () => {
+      process.env.DB_DIALECT = 'sqlite';
+      const sequelize = require('../../../src/config/database');
+      expect(sequelize.getDialect()).toBe('postgres');
+    });
+
     test('should not fall back to "postgres" for password when DB_PASSWORD is unset', () => {
       delete process.env.DB_PASSWORD;
 
@@ -56,6 +79,17 @@ describe('Database Configuration Security', () => {
       const sequelize = require('../../../src/config/database');
 
       expect(sequelize.config.password).toBe('secret_password_123');
+    });
+
+    test('should enable SSL with rejectUnauthorized=true by default in production', () => {
+      process.env.NODE_ENV = 'production';
+      delete process.env.DB_SSL_REJECT_UNAUTHORIZED;
+
+      const sequelize = require('../../../src/config/database');
+      expect(sequelize.options.dialectOptions.ssl).toEqual({
+        require: true,
+        rejectUnauthorized: true,
+      });
     });
   });
 });

@@ -1,52 +1,33 @@
-const { Sequelize, DataTypes } = require('sequelize');
+process.env.NODE_ENV = 'test';
 
-const mockSequelize = new Sequelize('sqlite::memory:', { logging: false });
-
-const mockIngrediente = mockSequelize.define('Ingrediente', {
-  id_ingrediente: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  nombre_ing: { type: DataTypes.STRING, allowNull: false },
-  stock_minimo: { type: DataTypes.DECIMAL(10, 2), defaultValue: 0 },
-  unidad_medida: { type: DataTypes.STRING, defaultValue: 'kg' },
-}, { tableName: 'ingredientes', underscored: true });
-
-const mockRecetaIngrediente = mockSequelize.define('RecetaIngrediente', {
-  id_receta_ing: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  id_receta: { type: DataTypes.INTEGER, allowNull: false },
-  id_ingrediente: { type: DataTypes.INTEGER, allowNull: false },
-  cantidad_requerida: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
-}, { tableName: 'receta_ingredientes', underscored: true });
-
-const mockLoteIngrediente = mockSequelize.define('LoteIngrediente', {
-  id_lote: { type: DataTypes.INTEGER, primaryKey: true, autoIncrement: true },
-  id_ingrediente: { type: DataTypes.INTEGER, allowNull: false },
-  cantidad_actual: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
-  cantidad_inicial: { type: DataTypes.DECIMAL(10, 2), allowNull: false },
-  fecha_ingreso: { type: DataTypes.DATEONLY, defaultValue: '2025-01-01' },
-  fecha_venc: { type: DataTypes.DATEONLY, defaultValue: '2026-01-01' },
-}, { tableName: 'lotes_ingredientes', underscored: true });
-
-mockRecetaIngrediente.belongsTo(mockIngrediente, { foreignKey: 'id_ingrediente' });
-mockIngrediente.hasMany(mockRecetaIngrediente, { foreignKey: 'id_ingrediente' });
-mockLoteIngrediente.belongsTo(mockIngrediente, { foreignKey: 'id_ingrediente' });
-mockIngrediente.hasMany(mockLoteIngrediente, { foreignKey: 'id_ingrediente' });
-
-jest.mock('../../../src/models', () => ({
-  sequelize: mockSequelize,
-  Ingrediente: mockIngrediente,
-  RecetaIngrediente: mockRecetaIngrediente,
-  LoteIngrediente: mockLoteIngrediente,
-  Pedido: {},
-}));
-
+const {
+  sequelize, Ingrediente, Receta, RecetaIngrediente, LoteIngrediente,
+} = require('../../../src/models');
 const FIFOService = require('../../../src/services/FIFOService');
 
-describe('FIFOService.verificarStockSuficiente', () => {
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const diasDesdeHoy = (delta) => {
+  const d = new Date(`${hoyVET()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
+const limpiarTablas = async () => {
+  const tablas = Object.values(sequelize.models).map((m) => `"${m.getTableName()}"`).join(', ');
+  await sequelize.query(`TRUNCATE TABLE ${tablas} RESTART IDENTITY CASCADE;`);
+};
+
+describe('FIFOService.verificarStockSuficiente y verificarStockMultiReceta (PostgreSQL)', () => {
+  beforeAll(async () => {
+    await sequelize.authenticate();
+  });
+
   beforeEach(async () => {
-    await mockSequelize.sync({ force: true });
+    await limpiarTablas();
   });
 
   afterAll(async () => {
-    await mockSequelize.close();
+    await sequelize.close();
   });
 
   test('debe retornar suficiente: true y detalles vacíos si la receta no tiene ingredientes', async () => {
@@ -57,54 +38,83 @@ describe('FIFOService.verificarStockSuficiente', () => {
     });
   });
 
-  test('debe calcular correctamente el stock disponible agrupado por ingrediente', async () => {
-    const ing1 = await mockIngrediente.create({ nombre_ing: 'Harina' });
-    const ing2 = await mockIngrediente.create({ nombre_ing: 'Azúcar' });
+  test('debe calcular correctamente el stock útil agrupado por ingrediente (excluyendo vencidos)', async () => {
+    const receta = await Receta.create({ nombre_receta: 'Pan Casero' });
+    const ing1 = await Ingrediente.create({ nombre_ing: 'Harina', unidad_medida: 'kg' });
+    const ing2 = await Ingrediente.create({ nombre_ing: 'Azúcar', unidad_medida: 'kg' });
 
-    await mockRecetaIngrediente.create({ id_receta: 1, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 10.0 });
-    await mockRecetaIngrediente.create({ id_receta: 1, id_ingrediente: ing2.id_ingrediente, cantidad_requerida: 5.0 });
+    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 10.0 });
+    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing2.id_ingrediente, cantidad_requerida: 5.0 });
 
-    // Lotes Harina (15 en total)
-    await mockLoteIngrediente.create({ id_ingrediente: ing1.id_ingrediente, cantidad_actual: 10.0, cantidad_inicial: 10.0 });
-    await mockLoteIngrediente.create({ id_ingrediente: ing1.id_ingrediente, cantidad_actual: 5.0, cantidad_inicial: 5.0 });
+    await LoteIngrediente.create({
+      id_ingrediente: ing1.id_ingrediente, cantidad_actual: 10.0, cantidad_inicial: 10.0,
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(30),
+    });
+    await LoteIngrediente.create({
+      id_ingrediente: ing1.id_ingrediente, cantidad_actual: 5.0, cantidad_inicial: 5.0,
+      fecha_ingreso: diasDesdeHoy(-3), fecha_venc: diasDesdeHoy(60),
+    });
+    // Lote vencido de Azúcar (10.0) no debe contarse; solo 2.0 vigentes
+    await LoteIngrediente.create({
+      id_ingrediente: ing2.id_ingrediente, cantidad_actual: 10.0, cantidad_inicial: 10.0,
+      fecha_ingreso: diasDesdeHoy(-30), fecha_venc: diasDesdeHoy(-1),
+    });
+    await LoteIngrediente.create({
+      id_ingrediente: ing2.id_ingrediente, cantidad_actual: 2.0, cantidad_inicial: 2.0,
+      fecha_ingreso: diasDesdeHoy(-2), fecha_venc: diasDesdeHoy(40),
+    });
 
-    // Lotes Azúcar (2 en total - insuficiente)
-    await mockLoteIngrediente.create({ id_ingrediente: ing2.id_ingrediente, cantidad_actual: 2.0, cantidad_inicial: 2.0 });
-
-    const res = await FIFOService.verificarStockSuficiente(1);
+    const res = await FIFOService.verificarStockSuficiente(receta.id_receta);
 
     expect(res.suficiente).toBe(false);
     expect(res.detalles).toHaveLength(2);
-
-    expect(typeof res.detalles[0].requerido).toBe('number');
-    expect(typeof res.detalles[0].disponible).toBe('number');
-
-    expect(res.detalles[0]).toEqual({
-      ingrediente: 'Harina',
-      requerido: 10.0,
-      disponible: 15.0,
-      suficiente: true,
-    });
-
-    expect(res.detalles[1]).toEqual({
-      ingrediente: 'Azúcar',
-      requerido: 5.0,
-      disponible: 2.0,
-      suficiente: false,
-    });
+    expect(res.detalles).toEqual(expect.arrayContaining([
+      { ingrediente: 'Harina', requerido: 10.0, disponible: 15.0, suficiente: true },
+      { ingrediente: 'Azúcar', requerido: 5.0, disponible: 2.0, suficiente: false },
+    ]));
   });
 
   test('debe evaluar disponible en 0 si un ingrediente de la receta no tiene lotes', async () => {
-    const ing1 = await mockIngrediente.create({ nombre_ing: 'Sal' });
-    await mockRecetaIngrediente.create({ id_receta: 2, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 1.0 });
+    const receta = await Receta.create({ nombre_receta: 'Pan Salado' });
+    const ing1 = await Ingrediente.create({ nombre_ing: 'Sal', unidad_medida: 'kg' });
+    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 1.0 });
 
-    const res = await FIFOService.verificarStockSuficiente(2);
+    const res = await FIFOService.verificarStockSuficiente(receta.id_receta);
 
     expect(res.suficiente).toBe(false);
     expect(res.detalles[0]).toEqual({
       ingrediente: 'Sal',
       requerido: 1.0,
       disponible: 0,
+      suficiente: false,
+    });
+  });
+
+  test('verificarStockMultiReceta acumula ingredientes compartidos entre múltiples recetas', async () => {
+    const harina = await Ingrediente.create({ nombre_ing: 'Harina', unidad_medida: 'Kg' });
+    const r1 = await Receta.create({ nombre_receta: 'Torta Vainilla' });
+    const r2 = await Receta.create({ nombre_receta: 'Cupcakes' });
+
+    await RecetaIngrediente.create({ id_receta: r1.id_receta, id_ingrediente: harina.id_ingrediente, cantidad_requerida: 3 });
+    await RecetaIngrediente.create({ id_receta: r2.id_receta, id_ingrediente: harina.id_ingrediente, cantidad_requerida: 2 });
+
+    // Stock útil: 8 Kg (cubre cada receta por separado, pero 2*3 + 2*2 = 10 Kg > 8 Kg!)
+    await LoteIngrediente.create({
+      id_ingrediente: harina.id_ingrediente, cantidad_actual: 8, cantidad_inicial: 8,
+      fecha_ingreso: diasDesdeHoy(-2), fecha_venc: diasDesdeHoy(30),
+    });
+
+    const res = await FIFOService.verificarStockMultiReceta([
+      { id_receta: r1.id_receta, cantidad: 2 },
+      { id_receta: r2.id_receta, cantidad: 2 },
+    ]);
+
+    expect(res.suficiente).toBe(false);
+    expect(res.detalles).toHaveLength(1);
+    expect(res.detalles[0]).toMatchObject({
+      ingrediente: 'Harina',
+      requerido: 10,
+      disponible: 8,
       suficiente: false,
     });
   });

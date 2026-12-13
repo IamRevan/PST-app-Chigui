@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button } from '../../components/ui';
 import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
@@ -13,10 +14,14 @@ export const LoteExitosoScreen = ({ navigation, route }) => {
 
   return (
     <ScreenWrapper>
-      <View style={styles.container}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.successIcon}>
           <View style={styles.iconCircle}>
-            <Text style={styles.iconEmoji}>✅</Text>
+            <MaterialIcons name="check-circle" size={52} color={colors.onTertiaryContainer} />
           </View>
         </View>
 
@@ -32,7 +37,11 @@ export const LoteExitosoScreen = ({ navigation, route }) => {
         <View style={styles.summaryCard}>
           <View style={styles.productRow}>
             <View style={styles.productIcon}>
-              <Text style={styles.productEmoji}>{esAjuste ? '📦' : '➕'}</Text>
+              <MaterialIcons
+                name={esAjuste ? 'inventory-2' : 'add-box'}
+                size={30}
+                color={colors.primary}
+              />
             </View>
             <View style={styles.productInfo}>
               <Text style={styles.productName}>{nombre}</Text>
@@ -44,7 +53,11 @@ export const LoteExitosoScreen = ({ navigation, route }) => {
             <View>
               <Text style={styles.detailLabel}>Tipo</Text>
               <View style={styles.detailChip}>
-                <Text style={styles.detailChipIcon}>{esAjuste ? '✏️' : '➕'}</Text>
+                <MaterialIcons
+                  name={esAjuste ? 'edit' : 'add-circle-outline'}
+                  size={16}
+                  color={colors.tertiary}
+                />
                 <Text style={styles.detailChipText}>{esAjuste ? 'Ajuste' : 'Entrada'}</Text>
               </View>
             </View>
@@ -61,7 +74,7 @@ export const LoteExitosoScreen = ({ navigation, route }) => {
           </View>
           {motivo ? (
             <View style={styles.logNotice}>
-              <Text style={styles.logIcon}>📝</Text>
+              <MaterialIcons name="notes" size={16} color={colors.onSurfaceVariant} />
               <Text style={styles.logText}>{motivo}</Text>
             </View>
           ) : null}
@@ -75,13 +88,14 @@ export const LoteExitosoScreen = ({ navigation, route }) => {
           />
           <Button title="Volver" variant="outline" onPress={() => navigation.goBack()} />
         </View>
-      </View>
+      </ScrollView>
     </ScreenWrapper>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.gutter, gap: spacing.md },
+  scroll: { flex: 1 },
+  container: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.gutter, paddingVertical: spacing.xl, gap: spacing.md },
   successIcon: { marginBottom: spacing.md },
   iconCircle: {
     width: 96,
@@ -92,7 +106,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadows.md,
   },
-  iconEmoji: { fontSize: 48 },
   title: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
   subtitle: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
   summaryCard: {
@@ -107,20 +120,17 @@ const styles = StyleSheet.create({
   },
   productRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
   productIcon: { width: 64, height: 64, borderRadius: borderRadius.lg, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' },
-  productEmoji: { fontSize: 32 },
   productInfo: { flex: 1 },
   productName: { ...typography.titleSm, color: colors.onSurface },
-  productSku: { ...typography.bodySm, color: colors.onSurfaceVariant, fontWeight: '600' },
+  productSku: { ...typography.bodySm, color: colors.onSurfaceVariant },
   divider: { height: 1, backgroundColor: `${colors.outlineVariant}4D` },
   detailsRow: { flexDirection: 'row', gap: spacing.md },
   detailLabel: { ...typography.bodySm, color: colors.onSurfaceVariant },
   detailChip: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: spacing.xs },
-  detailChipIcon: { fontSize: 14, color: colors.tertiary, fontWeight: '700' },
   detailChipText: { ...typography.labelBold, color: colors.tertiary },
   stockBadge: { backgroundColor: colors.primaryContainer, paddingHorizontal: spacing.base, paddingVertical: spacing.xs, borderRadius: borderRadius.md, marginTop: spacing.xs, alignSelf: 'flex-start' },
   stockText: { ...typography.labelBold, color: colors.onPrimaryContainer },
   logNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xs },
-  logIcon: { fontSize: 16 },
   logText: { ...typography.bodySm, color: colors.onSurfaceVariant, flex: 1 },
   actions: { width: '100%', gap: spacing.sm, marginTop: spacing.md },
 });

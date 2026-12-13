@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
@@ -13,23 +13,42 @@ export const AjusteInventarioModal = ({
   onSuccess,
   initialLote = null,
   lote = null,
+  lotes = [],
   ingrediente = null,
 }) => {
-  const activeLote = lote || initialLote;
+  const fixedLote = lote || initialLote;
+  const [selectedLote, setSelectedLote] = useState(fixedLote);
   const [nuevaCant, setNuevaCant] = useState("");
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
 
+  const activeLote = fixedLote || selectedLote;
+
   useEffect(() => {
-    if (activeLote) {
-      setNuevaCant(String(activeLote.cantidad_actual || ""));
+    if (!visible) return;
+    setError(null);
+    if (fixedLote) {
+      setSelectedLote(fixedLote);
+      setNuevaCant(String(fixedLote.cantidad_actual ?? ""));
+      return;
     }
-  }, [activeLote]);
+    const lista = Array.isArray(lotes) ? lotes : [];
+    const primeroActivo =
+      lista.find((l) => parseFloat(l.cantidad_actual || 0) > 0) || lista[0] || null;
+    setSelectedLote(primeroActivo);
+    setNuevaCant(primeroActivo ? String(primeroActivo.cantidad_actual ?? "") : "");
+  }, [visible, fixedLote, lotes]);
+
+  const handleSelectLote = (item) => {
+    setSelectedLote(item);
+    setNuevaCant(String(item.cantidad_actual ?? ""));
+    setError(null);
+  };
 
   const handleSubmit = async () => {
     if (!activeLote) {
-      setError("Debes seleccionar un lote específico para ajustar su cantidad física.");
+      setError("No hay lotes disponibles para ajustar en este ingrediente.");
       return;
     }
     const cantNum = parseFloat(nuevaCant);
@@ -74,24 +93,64 @@ export const AjusteInventarioModal = ({
       onClose={onClose}
       title="Ajuste de Inventario Físico"
     >
-      <View style={styles.content}>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
         <ErrorMessage message={error} />
+
+        {!fixedLote && Array.isArray(lotes) && lotes.length > 0 && (
+          <View style={styles.selectorWrap}>
+            <Text style={styles.selectorTitle}>Selecciona el lote a ajustar</Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.loteChipsRow}
+            >
+              {lotes.map((item) => {
+                const isActive =
+                  activeLote &&
+                  (activeLote.id_lote || activeLote.id) === (item.id_lote || item.id);
+                return (
+                  <TouchableOpacity
+                    key={item.id_lote || item.id}
+                    style={[styles.loteChip, isActive && styles.loteChipActive]}
+                    onPress={() => handleSelectLote(item)}
+                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: Boolean(isActive) }}
+                  >
+                    <Text style={[styles.loteChipId, isActive && styles.loteChipIdActive]}>
+                      Lote #{item.id_lote || item.id}
+                    </Text>
+                    <Text style={[styles.loteChipMeta, isActive && styles.loteChipIdActive]}>
+                      {parseFloat(item.cantidad_actual || 0)} {ingrediente?.unidad_medida || "uds"} ·{" "}
+                      {String(item.fecha_venc || "").slice(0, 10)}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        )}
 
         {activeLote ? (
           <View style={styles.loteInfo}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <MaterialIcons name="inventory" size={18} color={colors.primary} />
               <Text style={styles.loteTitle}>
-                Lote #{activeLote.id_lote || activeLote.id} {ingrediente?.nombre_ing ? `· ${ingrediente.nombre_ing}` : ""}
+                Lote #{activeLote.id_lote || activeLote.id}{" "}
+                {ingrediente?.nombre_ing ? `· ${ingrediente.nombre_ing}` : ""}
               </Text>
             </View>
             <Text style={styles.loteSubtitle}>
-              Stock registrado en sistema: {activeLote.cantidad_actual} {ingrediente?.unidad_medida || "uds"}
+              Stock registrado en sistema: {activeLote.cantidad_actual}{" "}
+              {ingrediente?.unidad_medida || "uds"}
             </Text>
           </View>
         ) : (
           <Text style={styles.noLoteWarning}>
-            Selecciona un lote de la lista para registrar el ajuste físico.
+            Este ingrediente aún no tiene lotes registrados para ajustar.
           </Text>
         )}
 
@@ -102,7 +161,7 @@ export const AjusteInventarioModal = ({
             setNuevaCant(v);
             setError(null);
           }}
-          keyboardType="numeric"
+          keyboardType="decimal-pad"
           placeholder="0.00"
         />
 
@@ -120,13 +179,33 @@ export const AjusteInventarioModal = ({
           disabled={saving || !activeLote}
           style={styles.submitBtn}
         />
-      </View>
+      </ScrollView>
     </SheetModal>
   );
 };
 
 const styles = StyleSheet.create({
   content: { paddingBottom: spacing.lg, gap: spacing.sm },
+  selectorWrap: { gap: spacing.xs },
+  selectorTitle: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
+  loteChipsRow: { gap: spacing.xs, paddingVertical: 2 },
+  loteChip: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    minHeight: 44,
+    justifyContent: "center",
+  },
+  loteChipActive: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primary,
+  },
+  loteChipId: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
+  loteChipMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
+  loteChipIdActive: { color: colors.onPrimaryContainer },
   loteInfo: {
     backgroundColor: `${colors.primaryContainer}20`,
     padding: spacing.md,

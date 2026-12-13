@@ -1,6 +1,6 @@
 const FinanzasController = require('../../../src/controllers/FinanzasController');
 const { HistorialTasaCambio } = require('../../../src/models');
-const { sincronizarDesdeBCV } = require('../../../src/services/TasaCambioService');
+const { sincronizarDesdeBCV, obtenerTasaVigente, hoyVET } = require('../../../src/services/TasaCambioService');
 
 jest.mock('../../../src/models', () => ({
   HistorialTasaCambio: {
@@ -12,6 +12,8 @@ jest.mock('../../../src/models', () => ({
 
 jest.mock('../../../src/services/TasaCambioService', () => ({
   sincronizarDesdeBCV: jest.fn(),
+  obtenerTasaVigente: jest.fn(),
+  hoyVET: jest.fn(() => '2026-10-28'),
 }));
 
 const ORDEN_VIGENTE = [
@@ -32,8 +34,8 @@ describe('FinanzasController - tasaActual', () => {
     jest.clearAllMocks();
   });
 
-  test('devuelve USD y EUR de la tasa vigente ya normalizados', async () => {
-    HistorialTasaCambio.findOne.mockResolvedValue({
+  test('devuelve USD y EUR de la tasa vigente delegando a TasaCambioService.obtenerTasaVigente', async () => {
+    obtenerTasaVigente.mockResolvedValue({
       id_tasa: 7,
       valor_bs_por_usd: '888.1183',
       valor_bs_por_eur: '989.7190',
@@ -46,7 +48,7 @@ describe('FinanzasController - tasaActual', () => {
 
     await FinanzasController.tasaActual(req, res);
 
-    expect(HistorialTasaCambio.findOne).toHaveBeenCalledWith({ order: ORDEN_VIGENTE });
+    expect(obtenerTasaVigente).toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: expect.objectContaining({
@@ -59,7 +61,7 @@ describe('FinanzasController - tasaActual', () => {
   });
 
   test('devuelve objeto por defecto cuando no hay ninguna tasa registrada', async () => {
-    HistorialTasaCambio.findOne.mockResolvedValue(null);
+    obtenerTasaVigente.mockResolvedValue(null);
 
     await FinanzasController.tasaActual(req, res);
 
@@ -70,7 +72,7 @@ describe('FinanzasController - tasaActual', () => {
   });
 
   test('devuelve 500 cuando falla la consulta', async () => {
-    HistorialTasaCambio.findOne.mockRejectedValue(new Error('Database error'));
+    obtenerTasaVigente.mockRejectedValue(new Error('Database error'));
 
     await FinanzasController.tasaActual(req, res);
 
@@ -82,7 +84,7 @@ describe('FinanzasController - tasaActual', () => {
   });
 });
 
-describe('FinanzasController - registrarTasa (manual)', () => {
+describe('FinanzasController - registrarTasa (manual / upsert)', () => {
   let req;
   let res;
 
@@ -93,9 +95,11 @@ describe('FinanzasController - registrarTasa (manual)', () => {
       status: jest.fn().mockReturnThis(),
     };
     jest.clearAllMocks();
+    hoyVET.mockReturnValue('2026-10-28');
+    HistorialTasaCambio.findOne.mockResolvedValue(null);
   });
 
-  test('registra USD y EUR manualmente y marca la fuente', async () => {
+  test('registra USD y EUR manualmente cuando no existe tasa para hoy VET', async () => {
     req.body = { valor_bs_por_usd: 888.5, valor_bs_por_eur: 990.25, fuente_referencia: 'Manual' };
     HistorialTasaCambio.create.mockImplementation(async (datos) => ({ id_tasa: 2, ...datos }));
 
@@ -106,6 +110,7 @@ describe('FinanzasController - registrarTasa (manual)', () => {
         valor_bs_por_usd: 888.5,
         valor_bs_por_eur: 990.25,
         fuente_referencia: 'Manual',
+        fecha_valor: '2026-10-28',
         sincronizado_en: null,
       }),
     );
@@ -113,6 +118,39 @@ describe('FinanzasController - registrarTasa (manual)', () => {
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: expect.objectContaining({ valor_bs_por_usd: 888.5, valor_bs_por_eur: 990.25, automatico: false }),
+    });
+  });
+
+  test('actualiza (upsert) la fila existente del día VET en lugar de duplicarla', async () => {
+    const existente = {
+      id_tasa: 5,
+      valor_bs_por_usd: '880.0000',
+      valor_bs_por_eur: '980.0000',
+      fecha_registro: '2026-10-28',
+      fecha_valor: '2026-10-28',
+      fuente_referencia: 'BCV (auto)',
+      sincronizado_en: new Date(),
+      update: jest.fn().mockImplementation(function (cambios) {
+        Object.assign(this, cambios);
+        return Promise.resolve(this);
+      }),
+    };
+    HistorialTasaCambio.findOne.mockResolvedValue(existente);
+    req.body = { valor_bs_por_usd: 895.5, valor_bs_por_eur: 1005.25 };
+
+    await FinanzasController.registrarTasa(req, res);
+
+    expect(HistorialTasaCambio.create).not.toHaveBeenCalled();
+    expect(existente.update).toHaveBeenCalledWith(expect.objectContaining({
+      valor_bs_por_usd: 895.5,
+      valor_bs_por_eur: 1005.25,
+      fuente_referencia: 'Manual',
+      sincronizado_en: null,
+    }));
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: expect.objectContaining({ valor_bs_por_usd: 895.5, valor_bs_por_eur: 1005.25, automatico: false }),
     });
   });
 
@@ -200,15 +238,15 @@ describe('FinanzasController - sincronizarTasa (automático BCV)', () => {
     });
   });
 
-  test('devuelve 502 si el BCV no se puede consultar', async () => {
-    sincronizarDesdeBCV.mockRejectedValue(new Error('Tiempo de espera agotado consultando el BCV'));
+  test('devuelve 502 sanitizado sin filtrar error interno crudo si el BCV falla', async () => {
+    sincronizarDesdeBCV.mockRejectedValue(new Error('ECONNRESET internal socket details'));
 
     await FinanzasController.sincronizarTasa({ body: {} }, res);
 
     expect(res.status).toHaveBeenCalledWith(502);
     expect(res.json).toHaveBeenCalledWith({
       status: 'error',
-      message: 'Tiempo de espera agotado consultando el BCV',
+      message: 'No se pudo sincronizar con el BCV. Intenta de nuevo más tarde.',
     });
   });
 });

@@ -7,6 +7,8 @@ import {
   TouchableOpacity,
   TextInput,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
@@ -24,8 +26,6 @@ export const ConfiguracionScreen = ({ navigation }) => {
   const [apiUrl, setApiUrl] = useState('');
   const [testingConnection, setTestingConnection] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState(null); // 'ok' | 'error' | null
-  const [notifPush, setNotifPush] = useState(true);
-  const [isDarkMode, setIsDarkMode] = useState(false);
   const [showCurrencyModal, setShowCurrencyModal] = useState(false);
 
   const {
@@ -78,8 +78,6 @@ export const ConfiguracionScreen = ({ navigation }) => {
     (async () => {
       const savedUrl = await getItem(STORAGE_KEYS.API_URL);
       setApiUrl(savedUrl || getDefaultApiUrl());
-      const savedTheme = await getItem(STORAGE_KEYS.THEME_MODE);
-      setIsDarkMode(savedTheme === 'dark');
     })();
   }, []);
 
@@ -90,6 +88,7 @@ export const ConfiguracionScreen = ({ navigation }) => {
       const cleanUrl = (apiUrl || getDefaultApiUrl()).trim().replace(/\/+$/, '');
       const res = await apiClient.get(ENDPOINTS.HEALTH, {
         baseURL: cleanUrl,
+        skipStoredBaseUrl: true,
         timeout: 5000,
       });
       if (res.data?.status === 'success' || res.status === 200) {
@@ -122,7 +121,6 @@ export const ConfiguracionScreen = ({ navigation }) => {
           tasaEurInput.trim() || null,
         );
       }
-      await setItem(STORAGE_KEYS.THEME_MODE, isDarkMode ? 'dark' : 'light');
       setShowSuccess(true);
     } catch (err) {
       Alert.alert('Error', err.message || 'No se pudo guardar la configuración');
@@ -137,12 +135,22 @@ export const ConfiguracionScreen = ({ navigation }) => {
 
   return (
     <ScreenWrapper>
-      <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -290,48 +298,17 @@ export const ConfiguracionScreen = ({ navigation }) => {
             </Text>
           </View>
 
-          {/* Preferencias de UI */}
+          {/* Estado de Apariencia y Alertas (sin controles simulados) */}
           <View style={[styles.sectionHeader, { marginTop: spacing.md }]}>
             <MaterialIcons name="tune" size={20} color={colors.primary} />
-            <Text style={styles.sectionTitle}>Experiencia de Usuario</Text>
+            <Text style={styles.sectionTitle}>Apariencia y Alertas</Text>
           </View>
 
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleInfo}>
-              <Text style={styles.toggleLabel}>Notificaciones de Stock y Pedidos</Text>
-              <Text style={styles.toggleDesc}>Alertas preventivas de vencimiento y cambios de estado</Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.switchTrack, notifPush && styles.switchTrackActive]}
-              onPress={() => setNotifPush(!notifPush)}
-            >
-              <View style={[styles.switchThumb, notifPush && styles.switchThumbActive]} />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.toggleRow}>
-            <View style={styles.toggleInfo}>
-              <Text style={styles.toggleLabel}>Tema Visual</Text>
-              <Text style={styles.toggleDesc}>
-                {isDarkMode ? 'Tema Oscuro (Artesanal)' : 'Tema Claro (Crema y Vainilla)'}
-              </Text>
-            </View>
-            <View style={styles.modeSwitch}>
-              <TouchableOpacity
-                style={[styles.modeBtn, !isDarkMode && styles.modeBtnActive]}
-                onPress={() => setIsDarkMode(false)}
-              >
-                <MaterialIcons name="light-mode" size={16} color={!isDarkMode ? colors.onPrimaryContainer : colors.outline} />
-                <Text style={[styles.modeBtnLabel, !isDarkMode && styles.modeBtnLabelActive]}>Claro</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.modeBtn, isDarkMode && styles.modeBtnActive]}
-                onPress={() => setIsDarkMode(true)}
-              >
-                <MaterialIcons name="dark-mode" size={16} color={isDarkMode ? colors.onPrimaryContainer : colors.outline} />
-                <Text style={[styles.modeBtnLabel, isDarkMode && styles.modeBtnLabelActive]}>Oscuro</Text>
-              </TouchableOpacity>
-            </View>
+          <View style={styles.infoNoteBox}>
+            <MaterialIcons name="light-mode" size={18} color={colors.primary} />
+            <Text style={styles.infoNoteText}>
+              Tema claro PanQueo activo. Las alertas de stock bajo y vencimientos están disponibles en Notificaciones y en Inventario.
+            </Text>
           </View>
 
           <Button
@@ -344,6 +321,7 @@ export const ConfiguracionScreen = ({ navigation }) => {
 
         <Text style={styles.footnote}>PanQueo v1.0.0 · Inversiones Dulsal Johanel C.A.</Text>
       </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Modal selector de moneda */}
       <SheetModal visible={showCurrencyModal} onClose={() => setShowCurrencyModal(false)} title="Seleccionar Moneda">
@@ -375,8 +353,11 @@ export const ConfiguracionScreen = ({ navigation }) => {
         ))}
       </SheetModal>
 
-      <CenterModal visible={showSuccess} onClose={() => setShowSuccess(false)} title="✓ Configuración Aplicada">
-        <Text style={styles.successDesc}>Tus preferencias y parámetros de red se han guardado con éxito.</Text>
+      <CenterModal visible={showSuccess} onClose={() => setShowSuccess(false)} title="Configuración Aplicada">
+        <View style={styles.successRow}>
+          <MaterialIcons name="check-circle" size={24} color={colors.tertiary} />
+          <Text style={styles.successDesc}>Tus parámetros de red y tasas se han guardado con éxito.</Text>
+        </View>
         <Button title="Entendido" variant="primary" onPress={() => setShowSuccess(false)} style={{ marginTop: spacing.md }} />
       </CenterModal>
     </ScreenWrapper>
@@ -486,61 +467,21 @@ const styles = StyleSheet.create({
     height: 46,
   },
   selectText: { ...typography.bodyMd, fontSize: 14, color: colors.onSurface },
-  toggleRow: {
+  infoNoteBox: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  toggleInfo: { flex: 1, marginRight: spacing.md },
-  toggleLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  toggleDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11, marginTop: 2 },
-  switchTrack: {
-    width: 48,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: colors.surfaceContainerHighest,
-    padding: 3,
-    justifyContent: 'center',
-  },
-  switchTrackActive: {
-    backgroundColor: colors.primaryContainer,
-  },
-  switchThumb: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: colors.white,
-    ...shadows.sm,
-  },
-  switchThumbActive: {
-    alignSelf: 'flex-end',
-    backgroundColor: colors.primary,
-  },
-  modeSwitch: {
-    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
     backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.full,
-    padding: 3,
+    borderRadius: borderRadius.md,
+    padding: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
+    borderColor: colors.surfaceVariant,
   },
-  modeBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-  },
-  modeBtnActive: {
-    backgroundColor: colors.primaryContainer,
-  },
-  modeBtnLabel: { ...typography.labelCaption, color: colors.outline, fontSize: 11 },
-  modeBtnLabelActive: { color: colors.onPrimaryContainer, fontWeight: '700' },
+  infoNoteText: { ...typography.metadata, color: colors.onSurfaceVariant, flex: 1, lineHeight: 16 },
   saveBtn: { marginTop: spacing.md },
   footnote: { ...typography.metadata, textAlign: 'center', color: colors.onSurfaceVariant, fontSize: 12 },
-  successDesc: { ...typography.bodyMd, color: colors.onSurface, marginVertical: spacing.sm },
+  successRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginVertical: spacing.xs },
+  successDesc: { ...typography.bodyMd, color: colors.onSurface, flex: 1 },
   currencyOption: {
     flexDirection: 'row',
     alignItems: 'center',

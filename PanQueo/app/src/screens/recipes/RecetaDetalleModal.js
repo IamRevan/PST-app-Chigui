@@ -27,7 +27,7 @@ export const RecetaDetalleModal = ({
   const [toolData, setToolData] = useState(null);
   const [toolLoading, setToolLoading] = useState(false);
 
-  const { format, formatUSD, formatBs } = useCurrency();
+  const { format, formatDual } = useCurrency();
 
   useEffect(() => {
     if (visible && recetaId) {

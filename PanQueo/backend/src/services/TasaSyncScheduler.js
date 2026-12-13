@@ -17,7 +17,7 @@ const ejecutarSincronizacion = async (motivo) => {
   if (enEjecucion) return null;
   enEjecucion = true;
   try {
-    const resultado = await sincronizarDesdeBCV({ forzar: true });
+    const resultado = await sincronizarDesdeBCV({ forzar: true, sobrescribirManual: false });
     const usd = parseFloat(resultado.tasa.valor_bs_por_usd).toFixed(2);
     const eur = resultado.tasa.valor_bs_por_eur
       ? parseFloat(resultado.tasa.valor_bs_por_eur).toFixed(2)

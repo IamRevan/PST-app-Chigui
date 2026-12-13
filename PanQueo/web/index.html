@@ -16,7 +16,7 @@
             "primary": "#785900",
             "on-primary": "#ffffff",
             "primary-container": "#ffc107",
-            "on-primary-container": "#6d5100",
+            "on-primary-container": "#261a00",
             "primary-fixed": "#ffdf9e",
             "on-primary-fixed": "#261a00",
             "primary-fixed-dim": "#fabd00",
@@ -237,7 +237,7 @@
       font-family: 'Poppins', sans-serif;
       font-size: 28px;
       font-weight: 700;
-      color: #ffc107;
+      color: #785900;
     }
     .auth-card {
       background:#ffffff; border-radius:0.75rem;
@@ -257,8 +257,9 @@
       flex:1; border:none; background:transparent;
       font-family:'Inter',sans-serif; font-size:16px; color:#1b1c1c; outline:none;
     }
-    .input-line input::placeholder { color:#827660; }
-    .input-icon, .input-eye { color:#625f4d; font-size:20px; cursor:pointer; }
+    .input-line input::placeholder { color:#625f4d; }
+    .input-icon, .input-eye { color:#625f4d; font-size:20px; }
+    .input-eye { background:transparent; border:0; padding:6px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
     .utilities-row {
       display:flex; justify-content:space-between; align-items:center;
       font-size:14px; margin-bottom:24px;
@@ -273,7 +274,7 @@
       letter-spacing:0.01em; border:none; cursor:pointer;
       transition:all 0.2s;
     }
-    .btn-primary { background:#ffc107; color:#6d5100; }
+    .btn-primary { background:#ffc107; color:#261a00; }
     .btn-primary:hover { filter:brightness(0.95); }
     .btn-primary:active { transform:scale(0.98); }
     .btn-outline { background:transparent; border:2px solid #d4c5ab; color:#4f4632; }
@@ -325,38 +326,21 @@
     }
     .top-bar .left .app-title {
       font-family: 'Poppins', sans-serif;
-      font-size: 24px;
+      font-size: 22px;
       font-weight: 700;
-      color: #ffc107;
+      color: #785900;
     }
-    .top-bar .right { display: flex; align-items: center; gap: 12px; }
-    .currency-toggle {
-      display: flex;
-      background: #f0eded;
-      border-radius: 999px;
-      padding: 2px;
-      font-size: 11px;
-      font-weight: 700;
-      color: #827660;
-    }
-    .currency-toggle .curr-btn {
-      padding: 3px 10px;
-      border-radius: 999px;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-    .currency-toggle .curr-btn.active {
-      background: #ffc107;
-      color: #6d5100;
-    }
-    .top-bar .notif-icon { font-size: 24px; cursor: pointer; color: #625f4d; }
+    .top-bar .right { display: flex; align-items: center; gap: 6px; }
     .top-bar .avatar {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       border: 2px solid #ffc107;
       overflow: hidden;
       cursor: pointer;
+      padding: 0;
+      background: transparent;
+      flex-shrink: 0;
     }
     .top-bar .avatar img { width: 100%; height: 100%; object-fit: cover; }
 
@@ -402,9 +386,8 @@
     }
     .bottom-nav .nav-item .material-symbols-outlined { font-size: 22px; }
     .bottom-nav .nav-item.active {
-      color: #785900;
       background: #ffc107;
-      color: #6d5100;
+      color: #261a00;
     }
     .bottom-nav .nav-item.active .material-symbols-outlined {
       font-variation-settings: 'FILL' 1;
@@ -440,6 +423,12 @@
       font-size: 24px;
       cursor: pointer;
       color: #4f4632;
+      min-width: 40px;
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
       padding: 4px;
     }
     .full-screen-view .back-header .title {
@@ -475,9 +464,9 @@
     }
     .tab-active {
       background-color: #ffc107;
-      color: #6d5100;
+      color: #261a00;
     }
-    .active-pill { background-color: #ffc107; color: #6d5100; }
+    .active-pill { background-color: #ffc107; color: #261a00; }
     .inactive-pill { background-color: #f0eded; color: #4f4632; }
 
     /* Componentes reutilizables */
@@ -596,11 +585,11 @@
     .btn-reponer {
       background: #ffc107;
       border: none;
-      padding: 4px 16px;
+      padding: 6px 16px;
       border-radius: 999px;
       font-weight: 600;
       font-size: 13px;
-      color: #6d5100;
+      color: #261a00;
       cursor: pointer;
       margin-left: auto;
     }
@@ -741,7 +730,7 @@
       color: #785900;
       transition: all 0.2s;
     }
-    .quick-item:hover .icon-box { background: #ffc107; color: #6d5100; }
+    .quick-item:hover .icon-box { background: #ffc107; color: #261a00; }
     .quick-item .label { font-weight: 600; font-size: 14px; }
     .quick-item .chevron { color: #4f4632; }
 
@@ -773,7 +762,7 @@
     .filter-pill.active {
       background: #ffc107;
       border-color: #ffc107;
-      color: #6d5100;
+      color: #261a00;
     }
 
     .modal-overlay {
@@ -805,7 +794,7 @@
       border-radius: 0.75rem;
       font-weight: 600;
       cursor: pointer;
-      color: #6d5100;
+      color: #261a00;
     }
 
     .hidden { display: none !important; }
@@ -817,7 +806,7 @@
 
 <div id="app">
   <!-- ===== SPLASH ===== -->
-  <div id="splash-screen" class="splash-container">
+  <div id="splash-screen" class="splash-container" role="button" tabindex="0" aria-label="PanQueo, tocar para comenzar">
     <div class="confetti-container" id="confetti-container"></div>
     <div class="splash-logo-area animate-entrance" style="position:relative;z-index:10;">
       <div class="splash-logo">
@@ -849,25 +838,25 @@
       <p class="auth-subtitle">Inicia sesión para gestionar tu negocio</p>
       <div class="input-group">
         <div class="input-line">
-          <span class="input-icon material-symbols-outlined">mail</span>
-          <input type="email" id="login-email" name="email" autocomplete="username" inputmode="email" placeholder="tucorreo@ejemplo.com" />
+          <span class="input-icon material-symbols-outlined" aria-hidden="true">mail</span>
+          <input type="email" id="login-email" name="email" autocomplete="username" inputmode="email" aria-label="Correo electrónico" placeholder="tucorreo@ejemplo.com" />
         </div>
       </div>
       <div class="input-group">
         <div class="input-line">
-          <span class="input-icon material-symbols-outlined">lock</span>
-          <input type="password" id="login-password" name="password" autocomplete="current-password" placeholder="••••••••" />
-          <span class="input-eye material-symbols-outlined" onclick="togglePassword()">visibility</span>
+          <span class="input-icon material-symbols-outlined" aria-hidden="true">lock</span>
+          <input type="password" id="login-password" name="password" autocomplete="current-password" aria-label="Contraseña" placeholder="••••••••" />
+          <button type="button" class="input-eye" onclick="togglePassword()" aria-label="Mostrar u ocultar contraseña"><span class="material-symbols-outlined" aria-hidden="true">visibility</span></button>
         </div>
       </div>
       <div class="utilities-row">
-        <a href="#" onclick="showReset()" class="forgot-link">¿Olvidaste tu contraseña?</a>
+        <a href="#" onclick="event.preventDefault(); showReset()" class="forgot-link">¿Olvidaste tu contraseña?</a>
       </div>
-      <button class="btn btn-primary" type="button" onclick="handleLogin()">Iniciar Sesión <span class="material-symbols-outlined" style="font-size:20px;">arrow_forward</span></button>
+      <button class="btn btn-primary" type="button" onclick="handleLogin()">Iniciar Sesión <span class="material-symbols-outlined" aria-hidden="true" style="font-size:20px;">arrow_forward</span></button>
       <p class="auth-link-row hidden" id="resend-verify-link">
         <a href="#" onclick="event.preventDefault(); handleResendVerification()" class="forgot-link">Reenviar correo de verificación</a>
       </p>
-      <p class="auth-footer-text">¿No tienes una cuenta? <a href="#" onclick="showRegister()">Regístrate aquí</a></p>
+      <p class="auth-footer-text">¿No tienes una cuenta? <a href="#" onclick="event.preventDefault(); showRegister()">Regístrate aquí</a></p>
     </div>
 
     <div id="mfa-form" class="auth-card hidden">
@@ -875,44 +864,44 @@
       <p class="auth-subtitle">Ingresa el código de 6 dígitos de tu aplicación autenticadora. También puedes usar un código de recuperación.</p>
       <div class="input-group">
         <div class="input-line">
-          <span class="input-icon material-symbols-outlined">verified_user</span>
-          <input type="text" id="mfa-code" name="one-time-code" autocomplete="one-time-code" inputmode="numeric" maxlength="11" placeholder="123 456" />
+          <span class="input-icon material-symbols-outlined" aria-hidden="true">verified_user</span>
+          <input type="text" id="mfa-code" name="one-time-code" autocomplete="one-time-code" inputmode="text" autocapitalize="characters" spellcheck="false" maxlength="16" aria-label="Código de verificación o recuperación" placeholder="123456 o XXXXX-XXXXX" />
         </div>
       </div>
       <button class="btn btn-primary" type="button" onclick="handleMfaVerify()">Verificar</button>
-      <p class="auth-footer-text"><a href="#" onclick="showLogin()">Volver al inicio de sesión</a></p>
+      <p class="auth-footer-text"><a href="#" onclick="event.preventDefault(); showLogin()">Volver al inicio de sesión</a></p>
     </div>
 
     <div id="register-form" class="auth-card hidden">
       <h2>Crear Cuenta</h2>
       <p class="auth-subtitle">Regístrate para gestionar tu negocio</p>
-      <div class="input-group"><div class="input-line"><input type="text" id="reg-nombre" name="given-name" autocomplete="given-name" placeholder="Tu nombre" /></div></div>
-      <div class="input-group"><div class="input-line"><input type="text" id="reg-apellido" name="family-name" autocomplete="family-name" placeholder="Tu apellido" /></div></div>
-      <div class="input-group"><div class="input-line"><input type="email" id="reg-email" name="email" autocomplete="email" inputmode="email" placeholder="tucorreo@ejemplo.com" /></div></div>
-      <div class="input-group"><div class="input-line"><input type="tel" id="reg-telefono" name="tel" autocomplete="tel" placeholder="+58 412 123 4567" /></div></div>
-      <div class="input-group"><div class="input-line"><input type="password" id="reg-password" name="new-password" autocomplete="new-password" placeholder="Contraseña (mín. 12 caracteres)" /></div></div>
-      <div class="input-group"><div class="input-line"><input type="password" id="reg-password-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repite la contraseña" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="text" id="reg-nombre" name="given-name" autocomplete="given-name" aria-label="Nombre" placeholder="Tu nombre" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="text" id="reg-apellido" name="family-name" autocomplete="family-name" aria-label="Apellido" placeholder="Tu apellido" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="email" id="reg-email" name="email" autocomplete="email" inputmode="email" aria-label="Correo electrónico" placeholder="tucorreo@ejemplo.com" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="tel" id="reg-telefono" name="tel" autocomplete="tel" aria-label="Teléfono" placeholder="+58 412 123 4567" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="password" id="reg-password" name="new-password" autocomplete="new-password" aria-label="Contraseña" placeholder="Contraseña (mín. 12 caracteres)" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="password" id="reg-password-confirm" name="confirm-password" autocomplete="new-password" aria-label="Confirmar contraseña" placeholder="Repite la contraseña" /></div></div>
       <p class="auth-hint">Usa al menos 12 caracteres. Mejor si es una frase larga y fácil de recordar. Rechazamos contraseñas filtradas.</p>
       <button class="btn btn-primary" type="button" onclick="handleRegister()">Registrarse</button>
-      <p class="auth-footer-text">¿Ya tienes cuenta? <a href="#" onclick="showLogin()">Inicia sesión</a></p>
+      <p class="auth-footer-text">¿Ya tienes cuenta? <a href="#" onclick="event.preventDefault(); showLogin()">Inicia sesión</a></p>
     </div>
 
     <div id="reset-form" class="auth-card hidden">
       <h2>Restablecer Contraseña</h2>
       <p class="auth-subtitle">Ingresa tu correo y te enviaremos las instrucciones.</p>
-      <div class="input-group"><div class="input-line"><input type="email" id="reset-email" name="email" autocomplete="email" inputmode="email" placeholder="tucorreo@ejemplo.com" /></div></div>
+      <div class="input-group"><div class="input-line"><input type="email" id="reset-email" name="email" autocomplete="email" inputmode="email" aria-label="Correo electrónico" placeholder="tucorreo@ejemplo.com" /></div></div>
       <button class="btn btn-primary" type="button" onclick="handleReset()">Enviar enlace</button>
-      <p class="auth-footer-text"><a href="#" onclick="showLogin()">Volver al inicio de sesión</a></p>
+      <p class="auth-footer-text"><a href="#" onclick="event.preventDefault(); showLogin()">Volver al inicio de sesión</a></p>
     </div>
 
     <div id="reset-password-form" class="auth-card hidden">
       <h2>Nueva Contraseña</h2>
       <p class="auth-subtitle">Elige una contraseña nueva para tu cuenta.</p>
-      <div class="input-group"><div class="input-line"><span class="input-icon material-symbols-outlined">lock</span><input type="password" id="rp-password" name="new-password" autocomplete="new-password" placeholder="Nueva contraseña (mín. 12)" /></div></div>
-      <div class="input-group"><div class="input-line"><span class="input-icon material-symbols-outlined">lock_reset</span><input type="password" id="rp-confirm" name="confirm-password" autocomplete="new-password" placeholder="Repite la contraseña" /></div></div>
+      <div class="input-group"><div class="input-line"><span class="input-icon material-symbols-outlined" aria-hidden="true">lock</span><input type="password" id="rp-password" name="new-password" autocomplete="new-password" aria-label="Nueva contraseña" placeholder="Nueva contraseña (mín. 12)" /></div></div>
+      <div class="input-group"><div class="input-line"><span class="input-icon material-symbols-outlined" aria-hidden="true">lock_reset</span><input type="password" id="rp-confirm" name="confirm-password" autocomplete="new-password" aria-label="Repetir nueva contraseña" placeholder="Repite la contraseña" /></div></div>
       <p class="auth-hint">Mínimo 12 caracteres. No uses contraseñas filtradas ni datos personales.</p>
       <button class="btn btn-primary" type="button" onclick="handleResetPassword()">Guardar contraseña</button>
-      <p class="auth-footer-text"><a href="#" onclick="showReset()">Solicitar un enlace nuevo</a></p>
+      <p class="auth-footer-text"><a href="#" onclick="event.preventDefault(); showReset()">Solicitar un enlace nuevo</a></p>
     </div>
 
     <div class="security-badge">
@@ -923,8 +912,8 @@
 
   <!-- ===== MAIN APP ===== -->
   <div id="main-app" class="screen hidden">
-    <!-- SIDEBAR DE ESCRITORIO (8 módulos) — visible ≥1024px -->
-    <aside class="pq-sidebar" id="pq-sidebar">
+    <!-- SIDEBAR DE ESCRITORIO (módulos) — visible ≥1024px -->
+    <aside class="pq-sidebar" id="pq-sidebar" aria-label="Navegación principal">
       <div>
         <div class="pq-brand">
           <img class="pq-brand-logo" src="PANQUEO ICONO.png" alt="PanQueo">
@@ -934,63 +923,70 @@
           </div>
         </div>
         <ul class="pq-nav-list">
-          <li><button class="pq-nav-item" data-tab="dashboard" onclick="switchTab('dashboard')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">space_dashboard</span> Dashboard</span></button></li>
-          <li><button class="pq-nav-item" data-tab="inventory" onclick="switchTab('inventory')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">inventory_2</span> Inventario y Lotes</span><span class="pq-nav-badge hidden" id="pq-nav-alert-badge">0</span></button></li>
-          <li><button class="pq-nav-item" data-tab="compras" onclick="openAuthedModule('compras')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">shopping_cart</span> Listas de Compra</span></button></li>
-          <li><button class="pq-nav-item" data-tab="recetas" onclick="openAuthedModule('recetas')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">bakery_dining</span> Productos</span></button></li>
-          <li><button class="pq-nav-item" data-tab="orders" onclick="switchTab('orders')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">receipt_long</span> Pedidos</span></button></li>
-          <li><button class="pq-nav-item" data-tab="clients" onclick="switchTab('clients')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">group</span> Clientes</span></button></li>
-          <li><button class="pq-nav-item" data-tab="reportes" onclick="openAuthedModule('reportes')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">insert_chart</span> Reportes</span></button></li>
-          <li><button class="pq-nav-item" data-tab="calculadora" onclick="openCalculadora()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">calculate</span> Calculadora de Precios</span></button></li>
-          <li><button class="pq-nav-item" data-tab="notificaciones" onclick="openAlertsSheet()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">notifications</span> Notificaciones</span><span class="pq-nav-badge hidden" id="pq-nav-alert-badge-2">0</span></button></li>
-          <li><button class="pq-nav-item" data-tab="profile" onclick="switchTab('profile')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">person</span> Perfil y Tasa BCV</span></button></li>
-          <li data-admin-only class="hidden"><button class="pq-nav-item" data-tab="admin-users" onclick="openAdminUsers()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined">manage_accounts</span> Usuarios y Roles</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="dashboard" onclick="switchTab('dashboard')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">space_dashboard</span> Dashboard</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="inventory" onclick="switchTab('inventory')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Inventario y Lotes</span><span class="pq-nav-badge hidden" id="pq-nav-alert-badge">0</span></button></li>
+          <li data-roles="admin,desarrollador,cocinero"><button type="button" class="pq-nav-item" data-tab="compras" onclick="openAuthedModule('compras')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span> Listas de Compra</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="recetas" onclick="openAuthedModule('recetas')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">bakery_dining</span> Productos</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="orders" onclick="switchTab('orders')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">receipt_long</span> Pedidos</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="clients" onclick="switchTab('clients')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">group</span> Clientes</span></button></li>
+          <li data-roles="admin,desarrollador,cocinero"><button type="button" class="pq-nav-item" data-tab="reportes" onclick="openAuthedModule('reportes')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">insert_chart</span> Reportes</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="calculadora" onclick="openCalculadora()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">calculate</span> Calculadora de Precios</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="notificaciones" onclick="openAlertsSheet()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">notifications</span> Notificaciones</span><span class="pq-nav-badge hidden" id="pq-nav-alert-badge-2">0</span></button></li>
+          <li><button type="button" class="pq-nav-item" data-tab="profile" onclick="switchTab('profile')"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">person</span> Perfil y Tasa BCV</span></button></li>
+          <li data-admin-only class="hidden"><button type="button" class="pq-nav-item" data-tab="admin-users" onclick="openAdminUsers()"><span style="display:flex;align-items:center;"><span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span> Usuarios y Roles</span></button></li>
         </ul>
       </div>
       <div class="pq-sidebar-footer">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
-          <span><span class="pq-status-dot" id="pq-api-dot"></span><strong id="pq-api-text" style="color:var(--pq-on-surface);">Conectando...</strong></span>
+          <span><span class="pq-status-dot" id="pq-api-dot" aria-hidden="true"></span><strong id="pq-api-text" style="color:var(--pq-on-surface);">Conectando...</strong></span>
         </div>
-        <div>Express + PostgreSQL · Sequelize</div>
+        <div>PanQueo · v1.0</div>
       </div>
     </aside>
 
-    <div class="top-bar">
+    <header class="top-bar">
       <div class="left">
+        <button type="button" class="top-icon-btn pq-mobile-menu-btn" onclick="openMoreSheet()" aria-label="Abrir menú de módulos" title="Productos, Compras, Reportes y Calculadora">
+          <span class="material-symbols-outlined" aria-hidden="true">menu</span>
+        </button>
         <!-- LOGO en la barra superior -->
         <img class="logo-img" src="PANQUEO ICONO.png" alt="PanQueo Logo">
         <span class="app-title">PanQueo</span>
       </div>
       <div class="right">
-        <div class="pq-rate-pill" onclick="cycleCurrencyMode()" title="Clic en $ o € para elegir la tasa de trabajo. Clic en el resto para alternar Dual / Solo USD / Solo Bs.">
+        <div class="pq-rate-pill" role="group" aria-label="Tasas BCV y modo de moneda">
           <span class="pq-rate-dot" id="rate-sync-dot" title="Sincronización automática con el BCV"></span>
           <button type="button" class="pq-rate-item active" id="rate-chip-usd" onclick="seleccionarTasa(event, 'usd')" title="Trabajar con la tasa del dólar"><span class="pq-rate-symbol">$</span><strong id="rate-label">—</strong></button>
-          <span class="pq-rate-sep"></span>
+          <span class="pq-rate-sep" aria-hidden="true"></span>
           <button type="button" class="pq-rate-item" id="rate-chip-eur" onclick="seleccionarTasa(event, 'eur')" title="Trabajar con la tasa del euro"><span class="pq-rate-symbol">€</span><strong id="rate-label-eur">—</strong></button>
-          <span class="pq-currency-tag" id="currency-mode-label">DUAL</span>
+          <button type="button" class="pq-currency-tag" id="currency-mode-label" onclick="cycleCurrencyMode()" title="Alternar vista Dual / Solo USD / Solo Bs.">DUAL</button>
         </div>
-        <button id="theme-toggle" class="theme-toggle-btn" onclick="toggleTheme(true)" title="Alternar modo claro / oscuro">
-          <span class="material-symbols-outlined" id="theme-icon">dark_mode</span>
+        <button type="button" id="theme-toggle" class="theme-toggle-btn" onclick="toggleTheme(true)" aria-label="Alternar modo claro u oscuro" title="Alternar modo claro / oscuro">
+          <span class="material-symbols-outlined" id="theme-icon" aria-hidden="true">dark_mode</span>
         </button>
-        <span class="notif-icon material-symbols-outlined" onclick="openTasaSheet()" title="Actualizar tasa BCV">currency_exchange</span>
-        <span class="notif-icon material-symbols-outlined" onclick="openAlertsSheet()">notifications</span>
+        <button type="button" class="top-icon-btn" onclick="openTasaSheet()" aria-label="Tasas oficiales BCV" title="Tasas oficiales BCV">
+          <span class="material-symbols-outlined" aria-hidden="true">currency_exchange</span>
+        </button>
+        <button type="button" class="top-icon-btn" onclick="openAlertsSheet()" aria-label="Notificaciones y alertas" title="Notificaciones">
+          <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+        </button>
         <!-- AVATAR en barra superior (SPARKLE.png) -->
-        <div class="avatar" onclick="switchTab('profile')">
+        <button type="button" class="avatar" onclick="switchTab('profile')" aria-label="Ir al perfil">
           <img src="SPARKLE.png" alt="Avatar">
-        </div>
+        </button>
       </div>
-    </div>
+    </header>
 
-    <div class="main-content" id="main-content">
+    <main class="main-content" id="main-content">
       <!-- DASHBOARD -->
       <section id="tab-dashboard" class="tab-content active">
-        <h2 class="greeting">¡Hola, Capibara!</h2>
+        <h2 class="greeting" id="dashboard-greeting">¡Hola!</h2>
         <p class="greeting-sub">Resumen de tu cocina hoy</p>
         <div class="kpi-grid">
-          <div class="kpi-card kpi-yellow"><span class="kpi-icon material-symbols-outlined">package_2</span><div class="kpi-value" id="kpi-pedidos">…</div><div class="kpi-label">Pedidos Pendientes</div></div>
-          <div class="kpi-card kpi-red"><span class="kpi-icon material-symbols-outlined">warning</span><div class="kpi-value" id="kpi-stock">…</div><div class="kpi-label">Stock Bajo</div></div>
-          <div class="kpi-card kpi-blue"><span class="kpi-icon material-symbols-outlined">payments</span><div class="kpi-value" id="kpi-porcobrar">…</div><div class="kpi-label">Por Cobrar</div></div>
-          <div class="kpi-card kpi-green"><span class="kpi-icon material-symbols-outlined">event_available</span><div class="kpi-value" id="kpi-entrega">…</div><div class="kpi-label">Entrega Hoy</div></div>
+          <div class="kpi-card kpi-yellow"><span class="kpi-icon material-symbols-outlined" aria-hidden="true">package_2</span><div class="kpi-value" id="kpi-pedidos">…</div><div class="kpi-label">Pedidos Pendientes</div></div>
+          <div class="kpi-card kpi-red"><span class="kpi-icon material-symbols-outlined" aria-hidden="true">warning</span><div class="kpi-value" id="kpi-stock">…</div><div class="kpi-label">Stock Bajo</div></div>
+          <div class="kpi-card kpi-blue"><span class="kpi-icon material-symbols-outlined" aria-hidden="true">payments</span><div class="kpi-value" id="kpi-porcobrar">…</div><div class="kpi-label">Por Cobrar</div></div>
+          <div class="kpi-card kpi-green"><span class="kpi-icon material-symbols-outlined" aria-hidden="true">event_available</span><div class="kpi-value" id="kpi-entrega">…</div><div class="kpi-label">Entrega Hoy</div></div>
         </div>
         <div class="section-header"><h3>Producción Activa</h3><span class="badge warning" id="kpi-cocina-badge">…</span></div>
         <div id="dashboard-orders"></div>
@@ -1000,27 +996,27 @@
       <section id="tab-inventory" class="tab-content">
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-4">
           <div class="relative flex-grow max-w-lg">
-            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline" style="font-size:20px;">search</span>
-            <input class="w-full pl-8 pr-3 py-2 bg-surface-container-lowest border-b border-outline-variant focus:border-primary-container focus:ring-0 transition-all rounded-xl shadow-sm text-body-md font-body-md" placeholder="Buscar por nombre o código" type="text" id="inventory-search">
+            <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline" aria-hidden="true" style="font-size:20px;">search</span>
+            <input class="w-full pl-9 pr-3 py-2 bg-surface-container-lowest border-b border-outline-variant focus:border-primary-container transition-all rounded-xl shadow-sm text-body-md font-body-md" placeholder="Buscar por nombre o código" aria-label="Buscar ingredientes por nombre o código" type="text" id="inventory-search">
           </div>
-          <div class="flex gap-2">
-            <button class="bg-surface-container-high text-on-surface-variant h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform" onclick="openNuevoIngrediente()">
-              <span class="material-symbols-outlined" style="font-size:18px;">add</span> Ingrediente
+          <div class="flex gap-2" data-roles="admin,desarrollador,cocinero">
+            <button type="button" class="bg-surface-container-high text-on-surface-variant h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform" onclick="openNuevoIngrediente()">
+              <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add</span> Ingrediente
             </button>
-            <button class="bg-primary-container text-on-primary-container h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform" onclick="openRegisterLot()">
-              <span class="material-symbols-outlined" style="font-size:18px;">add_box</span> Agregar Lote
+            <button type="button" class="bg-primary-container text-on-primary-container h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 shadow-sm active:scale-95 transition-transform" onclick="openRegisterLot()">
+              <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add_box</span> Agregar Lote
             </button>
           </div>
         </div>
         <div class="flex gap-1 overflow-x-auto pb-2" id="inventory-filters">
-          <button class="active-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap transition-all shadow-sm text-xs" data-filter="all">Todos</button>
-          <button class="inactive-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="low">Stock Bajo</button>
-          <button class="inactive-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="expiring">Próximo a Vencer</button>
-          <button class="inactive-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="out">Sin Stock</button>
+          <button type="button" class="active-pill px-3 py-1.5 rounded-full font-label-bold text-label-bold whitespace-nowrap transition-all shadow-sm text-xs" data-filter="all">Todos</button>
+          <button type="button" class="inactive-pill px-3 py-1.5 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="low">Stock Bajo</button>
+          <button type="button" class="inactive-pill px-3 py-1.5 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="expiring">Próximo a Vencer</button>
+          <button type="button" class="inactive-pill px-3 py-1.5 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs" data-filter="out">Sin Stock</button>
         </div>
         <div id="inventory-list" class="grid grid-cols-1 gap-3"></div>
-        <button class="fixed bottom-24 right-4 w-12 h-12 bg-primary-container text-on-primary-container rounded-full flex items-center justify-center shadow-lg active:scale-90 transition-transform z-40" onclick="openRegisterLot()">
-          <span class="material-symbols-outlined text-2xl">add</span>
+        <button type="button" data-roles="admin,desarrollador,cocinero" class="fixed bottom-24 right-4 w-12 h-12 bg-primary-container text-on-primary-container rounded-full flex items-center justify-center shadow-lg active:scale-90 transition-transform z-40" onclick="openRegisterLot()" aria-label="Agregar lote">
+          <span class="material-symbols-outlined text-2xl" aria-hidden="true">add</span>
         </button>
       </section>
 
@@ -1028,19 +1024,19 @@
       <section id="tab-orders" class="tab-content">
         <div class="flex items-center justify-between mt-1 mb-3">
           <h2 class="font-title-sm text-[18px] text-on-surface">Órdenes</h2>
-          <button class="bg-primary-container text-on-primary-container font-button-text text-button-text h-[44px] px-4 rounded-xl flex items-center gap-1 transition-transform active:scale-95 shadow-sm hover:opacity-90 text-sm" onclick="openSelectClient()">
-            <span class="material-symbols-outlined" style="font-size:18px;">add</span> Nuevo
+          <button type="button" class="bg-primary-container text-on-primary-container font-button-text text-button-text h-[44px] px-4 rounded-xl flex items-center gap-1 transition-transform active:scale-95 shadow-sm hover:opacity-90 text-sm" onclick="openSelectClient()">
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add</span> Nuevo
           </button>
         </div>
         <div class="relative mb-3">
-          <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" style="font-size:20px;">search</span>
-          <input class="w-full bg-surface-container-lowest border-b border-outline-variant py-2 pl-8 pr-3 focus:outline-none focus:border-primary-container focus:bg-orange-50/30 transition-all rounded-t-lg text-sm" placeholder="Buscar por #pedido, cliente o fecha" type="text" id="orders-search">
+          <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true" style="font-size:20px;">search</span>
+          <input class="w-full bg-surface-container-lowest border-b border-outline-variant py-2 pl-9 pr-3 focus:border-primary-container transition-all rounded-t-lg text-sm" placeholder="Buscar por #pedido, cliente o fecha" aria-label="Buscar órdenes por número de pedido, cliente o fecha" type="text" id="orders-search">
         </div>
         <div class="flex gap-1 overflow-x-auto pb-2 mb-3" id="orders-filters">
-          <button class="px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label-bold text-label-bold whitespace-nowrap text-xs" data-filter="all">Todos</button>
-          <button class="px-3 py-1 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="pending">Pendientes</button>
-          <button class="px-3 py-1 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="production">En Cocina</button>
-          <button class="px-3 py-1 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="done">Listos</button>
+          <button type="button" class="px-3 py-1.5 rounded-full bg-primary-container text-on-primary-container font-label-bold text-label-bold whitespace-nowrap text-xs" data-filter="all">Todos</button>
+          <button type="button" class="px-3 py-1.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="pending">Pendientes</button>
+          <button type="button" class="px-3 py-1.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="production">En Cocina</button>
+          <button type="button" class="px-3 py-1.5 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs" data-filter="done">Listos</button>
         </div>
         <div id="orders-list" class="space-y-3"></div>
       </section>
@@ -1051,11 +1047,11 @@
           <h2 class="font-display-lg-mobile text-[18px] font-bold leading-tight text-on-surface">Clientes</h2>
           <div class="flex flex-col gap-2">
             <div class="relative flex items-center group">
-              <span class="material-symbols-outlined absolute left-0 text-[#757575] pointer-events-none" style="font-size:20px;">search</span>
-              <input class="w-full pl-7 py-2 bg-transparent border-b border-[#E0E0E0] font-body-sm text-sm placeholder:text-[#757575] focus:border-primary-container focus:ring-0 focus:bg-[#FFF8E1] transition-all" placeholder="Buscar por nombre, teléfono o cédula" type="text" id="clients-search">
+              <span class="material-symbols-outlined absolute left-2 text-[#757575] pointer-events-none" aria-hidden="true" style="font-size:20px;">search</span>
+              <input class="w-full pl-9 py-2 bg-transparent border-b border-[#E0E0E0] font-body-sm text-sm placeholder:text-[#757575] focus:border-primary-container transition-all" placeholder="Buscar por nombre, teléfono o cédula" aria-label="Buscar clientes por nombre, teléfono o cédula" type="text" id="clients-search">
             </div>
-            <button class="h-[44px] w-full bg-[#FFC107] text-white rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 hover:brightness-90 transition-all active:scale-[0.98] shadow-sm text-sm" onclick="openRegisterClient()">
-              <span class="material-symbols-outlined" style="font-size:18px;">add</span> Nuevo Cliente
+            <button type="button" class="h-[44px] w-full bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 hover:brightness-95 transition-all active:scale-[0.98] shadow-sm text-sm" onclick="openRegisterClient()">
+              <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add</span> Nuevo Cliente
             </button>
           </div>
         </div>
@@ -1071,9 +1067,9 @@
           </div>
           <div class="profile-name" id="profile-name">…</div>
           <span class="profile-role" id="profile-role">…</span>
-          <div class="profile-contact"><span class="material-symbols-outlined">mail</span> <span id="profile-email">…</span></div>
-          <div class="profile-contact"><span class="material-symbols-outlined">phone_iphone</span> <span id="profile-phone">—</span></div>
-          <button class="btn btn-primary btn-sm" style="width:100%;margin-top:12px;height:44px;font-size:14px;" onclick="openEditProfile()">Editar Perfil</button>
+          <div class="profile-contact"><span class="material-symbols-outlined" aria-hidden="true">mail</span> <span id="profile-email">…</span></div>
+          <div class="profile-contact"><span class="material-symbols-outlined" aria-hidden="true">phone_iphone</span> <span id="profile-phone">—</span></div>
+          <button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:12px;height:44px;font-size:14px;" onclick="openEditProfile()">Editar Perfil</button>
         </div>
         <div class="stats-card">
           <h4>ESTADÍSTICAS</h4>
@@ -1082,43 +1078,43 @@
           <div class="stat-line"><span>Ingredientes en inventario</span><strong id="stat-ingredientes">…</strong></div>
         </div>
         <div class="quick-access">
-          <div class="quick-item" onclick="openSettings()">
-            <div class="left"><div class="icon-box"><span class="material-symbols-outlined">settings_suggest</span></div><span class="label">Configuración</span></div>
-            <span class="chevron material-symbols-outlined">chevron_right</span>
-          </div>
-          <div class="quick-item" onclick="openSecurity()">
-            <div class="left"><div class="icon-box"><span class="material-symbols-outlined">security</span></div><span class="label">Seguridad</span></div>
-            <span class="chevron material-symbols-outlined">chevron_right</span>
-          </div>
-          <div class="quick-item" onclick="openHelp()">
-            <div class="left"><div class="icon-box"><span class="material-symbols-outlined">help_center</span></div><span class="label">Ayuda</span></div>
-            <span class="chevron material-symbols-outlined">chevron_right</span>
-          </div>
-          <div class="quick-item hidden" data-admin-only onclick="openAdminUsers()">
-            <div class="left"><div class="icon-box"><span class="material-symbols-outlined">manage_accounts</span></div><span class="label">Gestión de usuarios</span></div>
-            <span class="chevron material-symbols-outlined">chevron_right</span>
-          </div>
+          <button type="button" class="quick-item" onclick="openSettings()">
+            <div class="left"><div class="icon-box"><span class="material-symbols-outlined" aria-hidden="true">settings_suggest</span></div><span class="label">Configuración</span></div>
+            <span class="chevron material-symbols-outlined" aria-hidden="true">chevron_right</span>
+          </button>
+          <button type="button" class="quick-item" onclick="openSecurity()">
+            <div class="left"><div class="icon-box"><span class="material-symbols-outlined" aria-hidden="true">security</span></div><span class="label">Seguridad</span></div>
+            <span class="chevron material-symbols-outlined" aria-hidden="true">chevron_right</span>
+          </button>
+          <button type="button" class="quick-item" onclick="openHelp()">
+            <div class="left"><div class="icon-box"><span class="material-symbols-outlined" aria-hidden="true">help_center</span></div><span class="label">Ayuda</span></div>
+            <span class="chevron material-symbols-outlined" aria-hidden="true">chevron_right</span>
+          </button>
+          <button type="button" class="quick-item hidden" data-admin-only onclick="openAdminUsers()">
+            <div class="left"><div class="icon-box"><span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span></div><span class="label">Gestión de usuarios</span></div>
+            <span class="chevron material-symbols-outlined" aria-hidden="true">chevron_right</span>
+          </button>
         </div>
-        <button class="btn-logout" onclick="handleLogout()">Cerrar Sesión</button>
+        <button type="button" class="btn-logout" onclick="handleLogout()">Cerrar Sesión</button>
       </section>
-    </div>
+    </main>
 
     <!-- Bottom Nav -->
-    <nav class="bottom-nav" id="bottom-nav">
-      <button class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
-        <span class="material-symbols-outlined">home</span> Inicio
+    <nav class="bottom-nav" id="bottom-nav" aria-label="Navegación inferior">
+      <button type="button" class="nav-item active" data-tab="dashboard" onclick="switchTab('dashboard')">
+        <span class="material-symbols-outlined" aria-hidden="true">home</span> Inicio
       </button>
-      <button class="nav-item" data-tab="inventory" onclick="switchTab('inventory')">
-        <span class="material-symbols-outlined">inventory_2</span> Inventario
+      <button type="button" class="nav-item" data-tab="inventory" onclick="switchTab('inventory')">
+        <span class="material-symbols-outlined" aria-hidden="true">inventory_2</span> Inventario
       </button>
-      <button class="nav-item" data-tab="orders" onclick="switchTab('orders')">
-        <span class="material-symbols-outlined">receipt_long</span> Órdenes
+      <button type="button" class="nav-item" data-tab="orders" onclick="switchTab('orders')">
+        <span class="material-symbols-outlined" aria-hidden="true">receipt_long</span> Órdenes
       </button>
-      <button class="nav-item" data-tab="clients" onclick="switchTab('clients')">
-        <span class="material-symbols-outlined">group</span> Clientes
+      <button type="button" class="nav-item" data-tab="clients" onclick="switchTab('clients')">
+        <span class="material-symbols-outlined" aria-hidden="true">group</span> Clientes
       </button>
-      <button class="nav-item" data-tab="profile" onclick="switchTab('profile')">
-        <span class="material-symbols-outlined">person</span> Perfil
+      <button type="button" class="nav-item" data-tab="more" onclick="openMoreSheet()">
+        <span class="material-symbols-outlined" aria-hidden="true">grid_view</span> Más
       </button>
     </nav>
   </div>
@@ -1128,324 +1124,210 @@
   <!-- ============================================================ -->
 
   <!-- Registrar Lote -->
-  <div id="view-register-lot" class="full-screen-view">
+  <div id="view-register-lot" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Registrar Lote">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-register-lot')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-register-lot')" aria-label="Volver">arrow_back</button>
       <span class="title">Registrar Lote</span>
     </div>
     <div class="bg-white rounded-xl card-shadow p-4">
       <form class="space-y-4" id="lotForm" onsubmit="event.preventDefault(); saveLote();">
         <div class="relative group">
-          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Ingrediente</label>
+          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-product">Ingrediente</label>
           <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-            <span class="material-symbols-outlined text-outline mr-2">egg_alt</span>
-            <select autocomplete="off" class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-product"><option value="">Cargando ingredientes…</option></select>
+            <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">egg_alt</span>
+            <select autocomplete="off" class="w-full bg-transparent border-none font-body-md text-sm" id="lot-product"><option value="">Cargando ingredientes…</option></select>
           </div>
         </div>
         <div>
-          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Cantidad</label>
+          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-qty">Cantidad</label>
           <div class="flex items-center justify-between border-b border-outline-variant py-1 transition-all input-focus-effect">
             <div class="flex items-center">
-              <span class="material-symbols-outlined text-outline mr-2">numbers</span>
-              <input class="w-24 bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-qty" min="0.01" step="0.01" type="number" value="1">
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">numbers</span>
+              <input class="w-24 bg-transparent border-none font-body-md text-sm" id="lot-qty" min="0.01" step="0.01" type="number" value="1">
               <span class="font-label-bold text-label-bold text-on-surface-variant text-xs ml-2" id="lot-unit"></span>
             </div>
             <div class="flex gap-2">
-              <button class="w-7 h-7 flex items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all" onclick="adjustQty(-1)" type="button">
-                <span class="material-symbols-outlined text-sm">remove</span>
+              <button class="w-10 h-10 flex items-center justify-center rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all" onclick="adjustQty(-1)" type="button" aria-label="Disminuir cantidad">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">remove</span>
               </button>
-              <button class="w-7 h-7 flex items-center justify-center rounded-full bg-primary-container hover:bg-primary active:scale-95 transition-all" onclick="adjustQty(1)" type="button">
-                <span class="material-symbols-outlined text-sm">add</span>
+              <button class="w-10 h-10 flex items-center justify-center rounded-full bg-primary-container text-on-primary-container hover:brightness-95 active:scale-95 transition-all" onclick="adjustQty(1)" type="button" aria-label="Aumentar cantidad">
+                <span class="material-symbols-outlined text-sm" aria-hidden="true">add</span>
               </button>
             </div>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Ingreso</label>
+            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-entry">Ingreso</label>
             <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-              <span class="material-symbols-outlined text-outline mr-2">calendar_today</span>
-              <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-entry" type="date">
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">calendar_today</span>
+              <input class="w-full bg-transparent border-none font-body-md text-sm" id="lot-entry" type="date">
             </div>
           </div>
           <div>
-            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Vencimiento</label>
+            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-expiry">Vencimiento</label>
             <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect" id="expiryContainer">
-              <span class="material-symbols-outlined text-outline mr-2">event_busy</span>
-              <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-expiry" type="date">
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">event_busy</span>
+              <input class="w-full bg-transparent border-none font-body-md text-sm" id="lot-expiry" type="date">
             </div>
           </div>
         </div>
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Precio de compra <span class="font-normal opacity-60">(opcional)</span></label>
+            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-price">Precio de compra <span class="font-normal opacity-60">(opcional)</span></label>
             <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-              <span class="material-symbols-outlined text-outline mr-2">payments</span>
-              <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-price" min="0" step="0.01" placeholder="Ej: 2.50" type="number">
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">payments</span>
+              <input class="w-full bg-transparent border-none font-body-md text-sm" id="lot-price" min="0" step="0.01" placeholder="Ej: 2.50" type="number">
             </div>
           </div>
           <div>
-            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Moneda</label>
+            <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lot-coin">Moneda</label>
             <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-              <span class="material-symbols-outlined text-outline mr-2">currency_exchange</span>
-              <select class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lot-coin"><option selected value="USD">USD</option><option value="Bs">Bs</option></select>
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">currency_exchange</span>
+              <select class="w-full bg-transparent border-none font-body-md text-sm" id="lot-coin"><option selected value="USD">USD</option><option value="Bs">Bs</option><option value="EUR">EUR</option></select>
             </div>
           </div>
         </div>
         <div class="flex items-center gap-2 bg-[#FFF8E1] px-3 py-2 rounded-lg border border-[#FFC107]/20">
-          <span class="material-symbols-outlined text-primary text-sm" style="font-variation-settings:'FILL'1;">verified_user</span>
+          <span class="material-symbols-outlined text-primary text-sm" aria-hidden="true" style="font-variation-settings:'FILL'1;">verified_user</span>
           <span class="text-primary font-label-bold text-xs">Registro con trazabilidad FEFO (primera entrada, primera salida)</span>
         </div>
-        <button class="h-[44px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:brightness-90 active:scale-95 transition-all flex items-center justify-center gap-2 text-sm" type="submit">Guardar Lote</button>
+        <button id="lot-save-btn" class="h-[44px] w-full bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:brightness-95 active:scale-95 transition-all flex items-center justify-center gap-2 text-sm" type="submit">Guardar Lote</button>
       </form>
     </div>
   </div>
 
-  <!-- Registrar Cliente -->
-  <div id="view-register-client" class="full-screen-view">
+  <!-- Registrar Cliente (API real POST /api/clientes) -->
+  <div id="view-register-client" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Registrar Cliente">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-register-client')">arrow_back</button>
-      <span class="title">Edición de Cliente</span>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-register-client')" aria-label="Volver">arrow_back</button>
+      <span class="title">Nuevo Cliente</span>
     </div>
     <div class="auth-card bg-surface-container-lowest w-full rounded-xl p-4 flex flex-col gap-3 border border-surface-container">
-      <form class="flex flex-col gap-3">
-        <div class="grid grid-cols-2 gap-3">
+      <form id="registerClientForm" class="flex flex-col gap-3" onsubmit="event.preventDefault(); saveNewClient();">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="flex flex-col gap-1">
-            <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm">Nombre</label>
-            <input class="w-full bg-transparent border-b border-outline-variant py-1 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Ej: Maria" type="text" value="Maria">
+            <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm" for="cli-nombre">Nombre *</label>
+            <input id="cli-nombre" required class="w-full bg-transparent border-b border-outline-variant py-1.5 px-1 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Ej: María" type="text" autocomplete="given-name">
           </div>
           <div class="flex flex-col gap-1">
-            <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm">Apellido</label>
-            <input class="w-full bg-transparent border-b border-outline-variant py-1 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Ej: Lopez" type="text" value="Lopez">
+            <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm" for="cli-apellido">Apellido *</label>
+            <input id="cli-apellido" required class="w-full bg-transparent border-b border-outline-variant py-1.5 px-1 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Ej: López" type="text" autocomplete="family-name">
           </div>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm">Cédula</label>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm" for="cli-cedula">Cédula *</label>
           <div class="relative">
-            <span class="material-symbols-outlined absolute left-0 top-1 text-[#757575] text-sm">badge</span>
-            <input class="w-full bg-transparent border-b border-error py-1 pl-6 focus:border-error transition-all font-body-md text-sm text-error" type="text" value="25.889.001">
+            <span class="material-symbols-outlined absolute left-0 top-1.5 text-[#757575] text-sm" aria-hidden="true">badge</span>
+            <input id="cli-cedula" required class="w-full bg-transparent border-b border-outline-variant py-1.5 pl-6 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Ej: V-25889001" type="text">
           </div>
-          <span class="font-body-sm text-xs text-error flex items-center gap-1"><span class="material-symbols-outlined text-xs">warning</span> ⚠️ Esta cédula ya está registrada</span>
+          <span id="cli-cedula-error" class="hidden font-body-sm text-xs text-error flex items-center gap-1" role="alert"><span class="material-symbols-outlined text-xs" aria-hidden="true">warning</span> <span id="cli-cedula-error-text"></span></span>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm">Teléfono</label>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm" for="cli-telefono">Teléfono</label>
           <div class="relative">
-            <span class="material-symbols-outlined absolute left-0 top-1 text-[#757575] text-sm">phone_iphone</span>
-            <input class="w-full bg-transparent border-b border-outline-variant py-1 pl-6 focus:border-primary-container transition-all font-body-md text-sm" placeholder="+58 412 000 0000" type="tel" value="+58 424 555 1234">
+            <span class="material-symbols-outlined absolute left-0 top-1.5 text-[#757575] text-sm" aria-hidden="true">phone_iphone</span>
+            <input id="cli-telefono" class="w-full bg-transparent border-b border-outline-variant py-1.5 pl-6 focus:border-primary-container transition-all font-body-md text-sm" placeholder="+58 412 000 0000" type="tel" autocomplete="tel">
           </div>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm">Dirección</label>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-sm" for="cli-direccion">Dirección</label>
           <div class="relative">
-            <span class="material-symbols-outlined absolute left-0 top-1 text-[#757575] text-sm">location_on</span>
-            <input class="w-full bg-transparent border-b border-outline-variant py-1 pl-6 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Av. Principal, Edificio Sprinkle" type="text" value="Calle 5 con Av. Libertador, Local 12">
+            <span class="material-symbols-outlined absolute left-0 top-1.5 text-[#757575] text-sm" aria-hidden="true">location_on</span>
+            <input id="cli-direccion" class="w-full bg-transparent border-b border-outline-variant py-1.5 pl-6 focus:border-primary-container transition-all font-body-md text-sm" placeholder="Av. Principal, Edificio Sprinkle" type="text" autocomplete="street-address">
           </div>
         </div>
         <div class="flex flex-col gap-2 mt-2">
-          <button class="h-[44px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl soft-skeuo hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-sm" onclick="alert('Cliente guardado (mock)');closeView('view-register-client')">
-            <span class="material-symbols-outlined">save</span> Guardar Cliente
+          <button id="cli-save-btn" type="submit" class="h-[44px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl hover:brightness-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-sm">
+            <span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar Cliente
           </button>
-          <button class="h-[44px] border border-outline text-outline font-button-text text-button-text rounded-xl hover:bg-surface-container transition-all flex items-center justify-center gap-2 text-sm" onclick="closeView('view-register-client')">Cancelar</button>
+          <button type="button" class="h-[44px] border border-outline text-on-surface-variant font-button-text text-button-text rounded-xl hover:bg-surface-container transition-all flex items-center justify-center gap-2 text-sm" onclick="closeView('view-register-client')">Cancelar</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Historial del Cliente -->
-  <div id="view-client-history" class="full-screen-view">
+  <!-- Historial del Cliente (API real GET /api/clientes/:id/historial) -->
+  <div id="view-client-history" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Historial del Cliente">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-client-history')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-client-history')" aria-label="Volver">arrow_back</button>
       <span class="title">Historial del Cliente</span>
     </div>
-    <div class="space-y-4">
-      <div class="bg-surface-container-lowest rounded-xl p-4 card-shadow flex flex-col md:flex-row items-center md:items-start gap-4">
-        <div class="w-20 h-20 rounded-full bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed font-display-lg text-2xl border-4 border-white shadow-md">M</div>
-        <div class="flex-1 text-center md:text-left">
-          <h1 class="font-headline-md text-lg text-on-surface">Mariana Rodríguez</h1>
-          <div class="flex flex-col md:flex-row md:items-center gap-1 text-on-surface-variant font-body-sm text-xs mt-1">
-            <div class="flex items-center gap-1 justify-center md:justify-start"><span class="material-symbols-outlined text-sm">phone</span> +58 412 555 1234</div>
-            <div class="flex items-center gap-1 justify-center md:justify-start"><span class="material-symbols-outlined text-sm">location_on</span> Av. Francisco de Miranda</div>
-            <div class="flex items-center gap-1 justify-center md:justify-start"><span class="material-symbols-outlined text-sm">badge</span> C.I. 25.123.456</div>
-          </div>
-          <button class="mt-2 bg-primary-container text-on-primary-container px-3 py-1 rounded-xl font-button-text text-button-text flex items-center gap-1 text-sm shadow-sm" onclick="alert('Nuevo pedido para este cliente (mock)')"><span class="material-symbols-outlined text-sm">add</span> Nuevo Pedido</button>
-        </div>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        <div class="bg-surface-container-low p-3 rounded-xl card-shadow"><p class="text-on-surface-variant text-xs font-label-bold uppercase">Total Pedidos</p><p class="text-headline-md text-lg text-primary">12</p></div>
-        <div class="bg-surface-container-low p-3 rounded-xl card-shadow"><p class="text-on-surface-variant text-xs font-label-bold uppercase">Total Gastado</p><p class="text-headline-md text-lg text-primary">Bs 1.250,00</p></div>
-        <div class="bg-secondary-container/30 p-3 rounded-xl card-shadow border border-secondary-fixed/50"><p class="text-on-secondary-container text-xs font-label-bold uppercase">Producto Favorito</p><p class="text-title-sm text-sm text-on-surface truncate">Pastel de Tres Leches</p></div>
-        <div class="bg-secondary-container/30 p-3 rounded-xl card-shadow border border-secondary-fixed/50"><p class="text-on-secondary-container text-xs font-label-bold uppercase">Última Compra</p><p class="text-title-sm text-sm text-on-surface">15/06/2026</p></div>
-      </div>
-      <div class="bg-surface-container-lowest rounded-xl card-shadow overflow-hidden">
-        <div class="px-3 py-2 bg-surface-container-high/30 border-b border-outline-variant/10"><h2 class="font-title-sm text-sm text-on-surface">Historial de Pedidos</h2></div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-sm">
-            <thead><tr class="bg-surface-container-low"><th class="px-3 py-2 font-label-bold text-on-surface-variant"># Pedido</th><th class="px-3 py-2 font-label-bold text-on-surface-variant">Fecha</th><th class="px-3 py-2 font-label-bold text-on-surface-variant">Total</th><th class="px-3 py-2 font-label-bold text-on-surface-variant text-right">Estado</th></tr></thead>
-            <tbody>
-              <tr><td class="px-3 py-2 font-label-bold text-primary">#1042</td><td class="px-3 py-2">15/06/2026</td><td class="px-3 py-2 font-semibold">Bs 450,00</td><td class="px-3 py-2 text-right"><span class="bg-tertiary-container text-on-tertiary-container px-2 py-0.5 rounded-full text-xs font-label-bold">Entregado</span></td></tr>
-              <tr><td class="px-3 py-2 font-label-bold text-primary">#1028</td><td class="px-3 py-2">02/06/2026</td><td class="px-3 py-2 font-semibold">Bs 210,00</td><td class="px-3 py-2 text-right"><span class="bg-tertiary-container text-on-tertiary-container px-2 py-0.5 rounded-full text-xs font-label-bold">Entregado</span></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Detalle de Producto -->
-  <div id="view-product-detail" class="full-screen-view">
-    <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-product-detail')">arrow_back</button>
-      <span class="title">Detalle de Producto</span>
-    </div>
-    <div class="space-y-4">
-      <div class="bg-surface-container-lowest rounded-xl card-shadow p-4 flex flex-col md:flex-row gap-4 items-start md:items-center">
-        <div class="w-20 h-20 bg-primary-container/10 rounded-full flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-primary text-4xl">star</span></div>
-        <div class="flex-1">
-          <div class="flex flex-wrap items-center gap-2"><h2 class="font-headline-md text-lg text-primary">Azúcar Blanca</h2><span class="bg-secondary-container text-on-secondary-container px-2 py-0.5 rounded-full font-label-bold text-xs">AZU-001</span></div>
-          <div class="grid grid-cols-2 md:grid-cols-4 gap-2 mt-1"><div><p class="text-on-surface-variant text-xs font-label-bold">Stock Mínimo</p><p class="font-title-sm text-sm text-on-surface">5kg</p></div><div><p class="text-on-surface-variant text-xs font-label-bold">Unidad</p><p class="font-title-sm text-sm text-on-surface">kg</p></div><div><p class="text-on-surface-variant text-xs font-label-bold">Total Actual</p><p class="font-title-sm text-sm text-on-surface">42.5kg</p></div><div><p class="text-on-surface-variant text-xs font-label-bold">Ubicación</p><p class="font-title-sm text-sm text-on-surface">Pasillo A-2</p></div></div>
-        </div>
-        <div class="flex flex-col w-full md:w-auto gap-2">
-          <button class="h-[40px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl px-4 hover:brightness-90 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm" onclick="openAdjustStock()"><span class="material-symbols-outlined text-sm">edit_note</span> Ajustar Stock</button>
-          <button class="h-[40px] border-2 border-outline text-primary font-button-text text-button-text rounded-xl px-4 hover:bg-surface-container-low active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm"><span class="material-symbols-outlined text-sm">history</span> Historial</button>
-        </div>
-      </div>
-      <div class="bg-surface-container-lowest rounded-xl card-shadow overflow-hidden">
-        <div class="px-4 py-2 bg-surface-container-low"><h3 class="font-title-sm text-sm flex items-center gap-2"><span class="material-symbols-outlined text-primary text-sm">layers</span> Lotes en Inventario (FIFO)</h3></div>
-        <div class="overflow-x-auto">
-          <table class="w-full text-left border-collapse text-sm">
-            <thead class="bg-surface-container-low"><tr><th class="px-3 py-2 font-label-bold text-on-surface-variant">N° Lote</th><th class="px-3 py-2 font-label-bold text-on-surface-variant">Cantidad</th><th class="px-3 py-2 font-label-bold text-on-surface-variant">Vencimiento</th><th class="px-3 py-2 font-label-bold text-on-surface-variant">Estado</th></tr></thead>
-            <tbody>
-              <tr><td class="px-3 py-2 font-label-bold">LT-10293</td><td class="px-3 py-2 font-title-sm text-primary">12.5 kg</td><td class="px-3 py-2 text-error font-label-bold flex items-center gap-1"><span class="material-symbols-outlined text-xs" style="font-variation-settings:'FILL'1;">warning</span>10 Oct 2023</td><td class="px-3 py-2"><span class="bg-error-container text-on-error-container px-2 py-0.5 rounded-full text-xs font-label-bold">Vencido</span></td></tr>
-              <tr><td class="px-3 py-2 font-label-bold">LT-10350</td><td class="px-3 py-2 font-title-sm text-primary">15.0 kg</td><td class="px-3 py-2">15 Mar 2024</td><td class="px-3 py-2"><span class="bg-tertiary-fixed text-on-tertiary-fixed px-2 py-0.5 rounded-full text-xs font-label-bold">Vigente</span></td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Ajuste de Inventario -->
-  <div id="view-adjust-stock" class="full-screen-view">
-    <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-adjust-stock')">arrow_back</button>
-      <span class="title">Ajuste de Inventario</span>
-    </div>
-    <div class="space-y-4">
-      <div class="space-y-2">
-        <label class="text-label-bold text-on-surface-variant text-sm">Tipo de Ajuste</label>
-        <div class="flex bg-surface-container rounded-xl p-1 gap-1">
-          <button class="flex-1 py-2 text-label-bold rounded-lg transition-all tab-active text-sm" id="btn-entrada" onclick="selectAdjustType('entrada')">Entrada</button>
-          <button class="flex-1 py-2 text-label-bold rounded-lg transition-all text-secondary text-sm" id="btn-salida" onclick="selectAdjustType('salida')">Salida</button>
-          <button class="flex-1 py-2 text-label-bold rounded-lg transition-all text-secondary text-sm" id="btn-merma" onclick="selectAdjustType('merma')">Merma</button>
-        </div>
-      </div>
-      <div class="space-y-2">
-        <label class="text-label-bold text-on-surface-variant flex items-center gap-1 text-sm"><span class="material-symbols-outlined text-sm">search</span> Producto</label>
-        <input class="w-full p-2 input-underline text-body-md text-sm" placeholder="Buscar producto por nombre o SKU..." type="text" value="Donas de Chocolate Glaseadas">
-        <p class="text-[10px] text-secondary px-1 uppercase tracking-wider font-bold">SKU: DON-01 | Stock: 150 und</p>
-      </div>
-      <div class="space-y-2">
-        <label class="text-label-bold text-on-surface-variant flex items-center gap-1 text-sm"><span class="material-symbols-outlined text-sm">numbers</span> Cantidad</label>
-        <input class="w-full p-2 input-underline font-title-sm text-sm" id="adjust-qty" placeholder="0.00" type="number" oninput="validateAdjustAmount(this.value)">
-      </div>
-      <div class="hidden bg-error-container p-2 rounded-xl flex gap-2 border border-error/20" id="adjust-warning">
-        <span class="material-symbols-outlined text-error text-sm" style="font-variation-settings:'FILL'1;">warning</span>
-        <p class="text-body-sm text-on-error-container text-xs">⚠️ Este ajuste supera el 20% de lo esperado. Se registrará en el log de anomalías.</p>
-      </div>
-      <div class="space-y-2">
-        <label class="text-label-bold text-on-surface-variant flex items-center gap-1 text-sm"><span class="material-symbols-outlined text-sm">edit_note</span> Motivo (Opcional)</label>
-        <textarea class="w-full p-2 input-underline text-body-md resize-none text-sm" rows="2" placeholder="Ej. Devolución de proveedor, error de conteo..."></textarea>
-      </div>
-      <button class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text shadow-md hover:brightness-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-sm" onclick="alert('Ajuste confirmado (mock)');openAdjustSuccess()"><span class="material-symbols-outlined" style="font-variation-settings:'FILL'1;">check_circle</span> Confirmar Ajuste</button>
-    </div>
-  </div>
-
-  <!-- Ajuste Exitoso -->
-  <div id="view-adjust-success" class="full-screen-view">
-    <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-adjust-success')">arrow_back</button>
-      <span class="title">Éxito</span>
-    </div>
-    <div class="flex flex-col items-center text-center">
-      <div class="w-20 h-20 bg-tertiary-container text-on-tertiary-container rounded-full flex items-center justify-center mb-4 shadow-lg"><span class="material-symbols-outlined text-4xl" style="font-variation-settings:'wght'600;">check_circle</span></div>
-      <h2 class="font-headline-md text-lg text-on-surface mb-1">¡Ajuste Realizado con Éxito!</h2>
-      <p class="text-body-sm text-on-surface-variant mb-4">El stock ha sido actualizado correctamente.</p>
-      <div class="w-full bg-surface-container-lowest rounded-xl p-4 card-shadow text-left mb-4">
-        <div class="flex items-center gap-3 mb-3"><div class="w-12 h-12 rounded-lg bg-surface-container"><span class="material-symbols-outlined text-primary text-2xl">donut_small</span></div><div><h3 class="font-title-sm text-sm text-on-surface">Donas de Chocolate Glaseadas</h3><span class="text-label-bold font-label-bold text-on-surface-variant/70 text-xs uppercase">SKU: DON-01</span></div></div>
-        <div class="grid grid-cols-2 gap-2 pt-2 border-t border-outline-variant/30"><div><p class="text-body-sm text-xs text-on-surface-variant">Tipo de Ajuste</p><div class="flex items-center gap-1 text-tertiary font-label-bold text-xs"><span class="material-symbols-outlined text-xs">add_circle</span> Entrada (+50)</div></div><div><p class="text-body-sm text-xs text-on-surface-variant">Stock Actualizado</p><span class="bg-primary-container text-on-primary-container px-2 py-0.5 rounded-md font-label-bold text-xs">200 UND</span></div></div>
-      </div>
-      <button class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text hover:bg-[#fabd00] active:scale-[0.98] transition-all flex items-center justify-center gap-2 text-sm" onclick="closeView('view-adjust-success')">Ver Inventario General</button>
-    </div>
+    <div id="client-history-body" class="space-y-4"></div>
   </div>
 
   <!-- Seleccionar Cliente -->
-  <div id="view-select-client" class="full-screen-view">
+  <div id="view-select-client" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Seleccionar Cliente">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-select-client')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-select-client')" aria-label="Volver">arrow_back</button>
       <span class="title">Seleccionar Cliente</span>
     </div>
     <div class="bg-surface-container-lowest rounded-xl card-shadow p-4">
       <h2 class="font-headline-md text-lg text-on-surface mb-3">¿Quién compra hoy?</h2>
-      <div class="relative mb-3 group"><span class="material-symbols-outlined absolute left-0 top-1/2 -translate-y-1/2 text-outline text-sm">search</span><input class="w-full pl-6 pr-2 py-1 bg-transparent border-b border-outline-variant focus:border-primary focus:ring-0 focus:bg-[#FFF8E1] transition-all font-body-md text-sm" placeholder="Buscar por nombre, cédula o teléfono" type="text" id="select-client-search" oninput="renderSelectClientList()"></div>
-      <button class="flex items-center justify-center gap-1 w-full h-[40px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text hover:brightness-90 active:scale-95 transition-all text-sm mb-3" onclick="openRegisterClient()"><span class="material-symbols-outlined text-sm">person_add</span> Registrar Nuevo Cliente</button>
+      <div class="relative mb-3 group"><span class="material-symbols-outlined absolute left-1 top-1/2 -translate-y-1/2 text-outline text-sm" aria-hidden="true">search</span><input class="w-full pl-7 pr-2 py-1.5 bg-transparent border-b border-outline-variant focus:border-primary transition-all font-body-md text-sm" placeholder="Buscar por nombre, cédula o teléfono" aria-label="Buscar cliente para pedido" type="text" id="select-client-search"></div>
+      <button type="button" class="flex items-center justify-center gap-1 w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text hover:brightness-95 active:scale-95 transition-all text-sm mb-3" onclick="openRegisterClient(true)"><span class="material-symbols-outlined text-sm" aria-hidden="true">person_add</span> Registrar Nuevo Cliente</button>
       <div class="space-y-2" id="client-select-list"></div>
-      <div class="flex items-center gap-2 bg-[#FFF8E1] p-2 rounded-xl border border-primary-container/20 mt-3"><span class="material-symbols-outlined text-xs text-on-primary-container" style="font-variation-settings:'FILL'1;">stars</span><span class="font-body-sm text-xs text-on-primary-container">Los clientes frecuentes acumulan puntos Sprinkle.</span></div>
+      <div class="flex items-center gap-2 bg-[#FFF8E1] p-2 rounded-xl border border-primary-container/20 mt-3"><span class="material-symbols-outlined text-xs text-primary" aria-hidden="true" style="font-variation-settings:'FILL'1;">stars</span><span class="font-body-sm text-xs text-primary">Los clientes frecuentes acumulan puntos Sprinkle.</span></div>
     </div>
   </div>
 
   <!-- Nuevo Pedido (Productos) -->
-  <div id="view-new-order" class="full-screen-view">
+  <div id="view-new-order" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Nuevo Pedido">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-new-order')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-new-order')" aria-label="Volver">arrow_back</button>
       <span class="title">Nuevo Pedido</span>
     </div>
     <div class="font-body-sm text-xs text-on-surface-variant mb-2" id="new-order-client">Cliente: —</div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-xs">Fecha de entrega</label>
-        <input class="w-full bg-surface-container-lowest border-b border-outline-variant py-1 px-2 font-body-md text-sm rounded-lg" id="new-order-date" type="date">
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-xs" for="new-order-date">Fecha de entrega</label>
+        <input class="w-full bg-surface-container-lowest border-b border-outline-variant py-1.5 px-2 font-body-md text-sm rounded-lg" id="new-order-date" type="date">
       </div>
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-xs">Estado de pago inicial</label>
-        <select class="w-full bg-surface-container-lowest border-b border-outline-variant py-1 px-2 font-body-md text-sm rounded-lg" id="new-order-pago">
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-xs" for="new-order-pago">Estado de pago inicial</label>
+        <select class="w-full bg-surface-container-lowest border-b border-outline-variant py-1.5 px-2 font-body-md text-sm rounded-lg" id="new-order-pago" onchange="toggleNewOrderAbono()">
           <option selected value="Pendiente">Pendiente</option>
-          <option value="Adelantado">Adelantado</option>
+          <option value="Abonado">Abonado</option>
           <option value="Pagado">Pagado</option>
         </select>
       </div>
     </div>
-    <div class="space-y-3" id="new-order-recetas"></div>
-    <div class="fixed bottom-24 left-0 w-full px-4 pointer-events-none">
-      <div class="bg-surface-container-lowest p-3 rounded-2xl shadow-[0px_-4px_12px_rgba(0,0,0,0.08)] flex flex-col gap-2 pointer-events-auto border border-outline-variant/10 max-w-[440px] mx-auto">
+    <div id="new-order-abono-wrap" class="hidden mb-3">
+      <label class="font-label-bold text-label-bold text-secondary mb-1 block text-xs" for="new-order-abono">Monto abonado ($)</label>
+      <input class="w-full bg-surface-container-lowest border-b border-outline-variant py-1.5 px-2 font-body-md text-sm rounded-lg" id="new-order-abono" type="number" min="0.01" step="0.01" placeholder="Ej: 10.00">
+    </div>
+    <div class="space-y-3 pb-28" id="new-order-recetas"></div>
+    <div class="pq-order-bar-wrap fixed bottom-4 left-0 w-full px-4 pointer-events-none z-20">
+      <div class="pq-order-bar bg-surface-container-lowest p-3 rounded-2xl shadow-[0px_-4px_12px_rgba(0,0,0,0.08)] flex flex-col gap-2 pointer-events-auto border border-outline-variant/20 max-w-[440px] mx-auto">
         <div class="flex justify-between items-center"><span class="text-body-sm text-xs text-on-surface-variant">Total acumulado</span><span class="font-display-lg text-lg text-on-surface" id="new-order-total">—</span></div>
-        <button class="py-2 bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text shadow-md hover:brightness-95 active:scale-[0.98] transition-all text-sm" onclick="submitNewOrder()">Verificar Stock y Enviar</button>
+        <button id="btn-submit-new-order" type="button" class="h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text shadow-md hover:brightness-95 active:scale-[0.98] transition-all text-sm" onclick="submitNewOrder()">Verificar Stock y Enviar</button>
       </div>
     </div>
   </div>
 
   <!-- Pedido Exitoso -->
-  <div id="view-order-success" class="full-screen-view">
+  <div id="view-order-success" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Pedido Exitoso">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-order-success')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-order-success')" aria-label="Volver">arrow_back</button>
       <span class="title">Pedido Exitoso</span>
     </div>
     <div class="flex flex-col items-center text-center">
-      <div class="w-20 h-20 bg-tertiary-container text-on-tertiary-container rounded-full flex items-center justify-center mb-4 shadow-lg"><span class="material-symbols-outlined text-4xl" style="font-variation-settings:'wght'600;">check_circle</span></div>
+      <div class="w-20 h-20 bg-tertiary-container text-on-tertiary-container rounded-full flex items-center justify-center mb-4 shadow-lg"><span class="material-symbols-outlined text-4xl" aria-hidden="true" style="font-variation-settings:'wght'600;">check_circle</span></div>
       <h2 class="font-headline-md text-lg text-on-surface mb-1">¡Pedido Registrado con Éxito!</h2>
       <p class="text-body-sm text-secondary mb-4">El pedido quedó en producción y está listo para prepararse.</p>
       <div class="w-full bg-surface-container-lowest rounded-xl p-4 card-shadow text-left mb-4" id="success-pedido-card">
         <div class="flex justify-between items-center mb-2"><span class="font-label-bold text-label-bold text-outline text-xs" id="success-pedido-id">PEDIDO #—</span><span class="bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full text-xs font-bold uppercase" id="success-pedido-estado">Por Preparar</span></div>
         <div class="space-y-1 mb-2" id="success-pedido-lineas"></div>
-        <div class="bg-[#FFF8E1] border border-primary-fixed-dim rounded-lg p-2 flex items-center gap-2"><span class="material-symbols-outlined text-primary text-sm" style="font-variation-settings:'FILL'1;">inventory</span><p class="font-body-sm text-xs text-on-primary-container">Al pasar a "En Cocina" se descontarán los ingredientes automáticamente (FIFO).</p></div>
+        <div class="bg-[#FFF8E1] border border-primary-fixed-dim rounded-lg p-2 flex items-center gap-2"><span class="material-symbols-outlined text-primary text-sm" aria-hidden="true" style="font-variation-settings:'FILL'1;">inventory</span><p class="font-body-sm text-xs text-primary">Al pasar a "En Cocina" se descontarán los ingredientes automáticamente (FIFO).</p></div>
       </div>
-      <button class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text hover:brightness-90 active:scale-[0.98] transition-all shadow-md text-sm" onclick="closeView('view-order-success'); switchTab('orders');">Ver Lista de Pedidos</button>
+      <button type="button" class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text hover:brightness-95 active:scale-[0.98] transition-all shadow-md text-sm" onclick="closeView('view-order-success'); switchTab('orders');">Ver Lista de Pedidos</button>
     </div>
   </div>
 
   <!-- Detalle de Pedido -->
-  <div id="view-order-detail" class="full-screen-view">
+  <div id="view-order-detail" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Detalle de Pedido">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-order-detail')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-order-detail')" aria-label="Volver">arrow_back</button>
       <span class="title">Detalle de Pedido</span>
     </div>
     <div class="space-y-4" id="order-detail-body">
@@ -1454,83 +1336,72 @@
   </div>
 
   <!-- Error de Stock -->
-  <div id="view-stock-error" class="full-screen-view">
+  <div id="view-stock-error" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Stock Insuficiente">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-stock-error')">arrow_back</button>
-      <span class="title">Error</span>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-stock-error')" aria-label="Volver">arrow_back</button>
+      <span class="title">Stock Insuficiente</span>
     </div>
     <div class="flex flex-col items-center text-center">
-      <div class="w-16 h-16 bg-error-container text-error rounded-full flex items-center justify-center mb-4"><span class="material-symbols-outlined text-3xl" style="font-variation-settings:'FILL'1;">error</span></div>
-      <h2 class="font-headline-md text-lg text-on-surface mb-2">❌ Stock insuficiente</h2>
+      <div class="w-16 h-16 bg-error-container text-error rounded-full flex items-center justify-center mb-4"><span class="material-symbols-outlined text-3xl" aria-hidden="true" style="font-variation-settings:'FILL'1;">error</span></div>
+      <h2 class="font-headline-md text-lg text-on-surface mb-2">Stock insuficiente</h2>
       <p class="text-body-sm text-on-surface text-sm">No hay suficiente stock para los siguientes ingredientes:</p>
       <div class="w-full bg-surface-container-low p-3 rounded-lg border-l-4 border-error mt-3 text-left" id="stock-error-list"></div>
       <p class="text-body-sm text-xs text-on-surface-variant mt-3">Por favor, ajusta las cantidades o repón el inventario.</p>
-      <button class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text shadow-md hover:brightness-90 active:scale-[0.98] transition-all text-sm mt-4" onclick="closeView('view-stock-error'); openView('view-new-order');">Entendido</button>
+      <button type="button" class="w-full h-[44px] bg-primary-container text-on-primary-container rounded-xl font-button-text text-button-text shadow-md hover:brightness-95 active:scale-[0.98] transition-all text-sm mt-4" onclick="closeView('view-stock-error'); openView('view-new-order');">Entendido</button>
     </div>
   </div>
 
   <!-- Configuración -->
-  <div id="view-settings" class="full-screen-view">
+  <div id="view-settings" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Configuración">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-settings')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-settings')" aria-label="Volver">arrow_back</button>
       <span class="title">Configuración</span>
     </div>
     <div class="bg-surface-container-lowest w-full rounded-xl card-shadow p-4">
-      <form class="space-y-4" id="settingsForm">
+      <form class="space-y-4" id="settingsForm" onsubmit="event.preventDefault(); saveSettings();">
         <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant text-sm">Moneda de visualización</label>
+          <label class="font-label-bold text-label-bold text-on-surface-variant text-sm" for="settings-currency">Moneda de visualización</label>
           <div class="relative input-focus-animate">
-            <select class="w-full bg-transparent border-none py-1 px-0 font-body-md text-body-md focus:ring-0 appearance-none cursor-pointer text-sm" id="settings-currency" onchange="setPQCurrencyMode(this.value)">
+            <select class="w-full bg-transparent border-b border-outline-variant py-1.5 px-0 font-body-md text-body-md appearance-none cursor-pointer text-sm" id="settings-currency" onchange="setCurrencyMode(this.value)">
               <option value="dual">Dual ($ / Bs. según tasa BCV)</option>
               <option value="usd">Solo USD ($)</option>
               <option value="bs">Solo Bs. (Bolívares)</option>
             </select>
-            <span class="material-symbols-outlined absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-outline">expand_more</span>
-            <div class="border-bottom-line"></div>
+            <span class="material-symbols-outlined absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-outline" aria-hidden="true">expand_more</span>
           </div>
         </div>
         <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant text-sm">URL del servidor API</label>
+          <label class="font-label-bold text-label-bold text-on-surface-variant text-sm" for="settings-api-url">URL del servidor API</label>
           <div class="relative input-focus-animate">
-            <input class="w-full bg-transparent border-none py-1 px-0 font-body-md text-body-md focus:ring-0 text-sm" id="settings-api-url" placeholder="http://localhost:3000/api" autocomplete="off" />
-            <div class="border-bottom-line"></div>
+            <input class="w-full bg-transparent border-b border-outline-variant py-1.5 px-0 font-body-md text-body-md text-sm" id="settings-api-url" placeholder="http://localhost:3000/api" autocomplete="off" />
           </div>
           <div class="flex items-center gap-2 mt-1">
-            <button class="px-3 py-1.5 rounded-lg bg-surface-container-high text-on-surface-variant font-label-bold text-xs hover:bg-secondary-container/50 transition-colors" type="button" onclick="testApiConnection()">Probar conexión</button>
-            <span class="font-body-sm text-xs text-on-surface-variant" id="settings-api-status"></span>
+            <button class="px-3 py-2 rounded-lg bg-surface-container-high text-on-surface-variant font-label-bold text-xs hover:bg-secondary-container/50 transition-colors" type="button" onclick="testApiConnection()">Probar conexión</button>
+            <span class="font-body-sm text-xs text-on-surface-variant" id="settings-api-status" aria-live="polite"></span>
           </div>
         </div>
         <div class="flex items-center justify-between py-1">
-          <div><span class="font-body-md text-sm font-semibold text-on-surface">Notificaciones push</span><span class="font-body-sm text-xs text-on-surface-variant block">Recibir alertas de tus pedidos</span></div>
-          <label class="relative inline-flex items-center cursor-pointer"><input checked class="sr-only peer" type="checkbox"><div class="w-10 h-5 bg-surface-container-high rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-primary-container"></div></label>
-        </div>
-        <div class="flex items-center justify-between py-1">
-          <div><span class="font-body-md text-sm font-semibold text-on-surface">Modo visual</span><span class="font-body-sm text-xs text-on-surface-variant block">Modo claro seleccionado</span></div>
-          <div class="flex bg-surface-container-low rounded-lg p-1">
-            <button class="flex items-center gap-1 px-2 py-1 rounded-md transition-all duration-200 bg-white shadow-sm text-primary" onclick="setTheme('light')" type="button"><span class="material-symbols-outlined text-sm">light_mode</span><span class="font-label-bold text-xs">Claro</span></button>
-            <button class="flex items-center gap-1 px-2 py-1 rounded-md transition-all duration-200 text-on-surface-variant" onclick="setTheme('dark')" type="button"><span class="material-symbols-outlined text-sm">dark_mode</span><span class="font-label-bold text-xs">Oscuro</span></button>
+          <div><span class="font-body-md text-sm font-semibold text-on-surface">Modo visual</span><span id="settings-theme-desc" class="font-body-sm text-xs text-on-surface-variant block">Modo claro seleccionado</span></div>
+          <div class="flex bg-surface-container-low rounded-lg p-1 gap-1" role="group" aria-label="Tema visual">
+            <button id="theme-btn-light" class="flex items-center gap-1 px-3 py-1.5 rounded-md transition-all duration-200 bg-primary-container text-on-primary-container" onclick="setTheme('light')" type="button"><span class="material-symbols-outlined text-sm" aria-hidden="true">light_mode</span><span class="font-label-bold text-xs">Claro</span></button>
+            <button id="theme-btn-dark" class="flex items-center gap-1 px-3 py-1.5 rounded-md transition-all duration-200 text-on-surface-variant" onclick="setTheme('dark')" type="button"><span class="material-symbols-outlined text-sm" aria-hidden="true">dark_mode</span><span class="font-label-bold text-xs">Oscuro</span></button>
           </div>
         </div>
-        <div class="flex flex-col gap-1">
-          <label class="font-label-bold text-label-bold text-on-surface-variant text-sm">Idioma</label>
-          <div class="relative input-focus-animate"><select class="w-full bg-transparent border-none py-1 px-0 font-body-md text-body-md focus:ring-0 appearance-none cursor-pointer text-sm"><option selected value="es">Español</option><option value="en">Inglés</option></select><span class="material-symbols-outlined absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none text-outline">translate</span><div class="border-bottom-line"></div></div>
-        </div>
-        <div class="flex items-center gap-3 bg-[#FFF8E1] p-3 rounded-lg border border-[#FFECB3]"><span class="material-symbols-outlined text-primary-container" style="font-variation-settings:'FILL'1;">stars</span><div><p class="font-label-bold text-label-bold text-primary text-sm">Nivel Repostería Gold</p><p class="font-body-sm text-xs text-on-surface-variant">¡Tus ajustes ayudan a mejorar tus sugerencias!</p></div></div>
-        <button class="w-full h-[44px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:bg-[#E6AF06] active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm" type="button" onclick="saveSettings()"><span class="material-symbols-outlined">save</span> Guardar Configuración</button>
+        <button class="w-full h-[44px] bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:brightness-95 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm" type="submit"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar Configuración</button>
       </form>
     </div>
   </div>
 
   <!-- Seguridad -->
-  <div id="view-security" class="full-screen-view">
+  <div id="view-security" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Seguridad">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-security')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-security')" aria-label="Volver">arrow_back</button>
       <span class="title">Seguridad</span>
     </div>
     <div class="flex flex-col gap-4 pb-6">
       <section class="sec-card">
         <div class="sec-card-head">
-          <span class="material-symbols-outlined">password</span>
+          <span class="material-symbols-outlined" aria-hidden="true">password</span>
           <div>
             <h3>Contraseña</h3>
             <p class="sec-hint">Mínimo 12 caracteres. Rechazamos contraseñas comunes o filtradas.</p>
@@ -1549,7 +1420,7 @@
 
       <section class="sec-card">
         <div class="sec-card-head">
-          <span class="material-symbols-outlined">verified_user</span>
+          <span class="material-symbols-outlined" aria-hidden="true">verified_user</span>
           <div>
             <h3>Verificación en dos pasos</h3>
             <p class="sec-hint">Estado: <strong id="sec-mfa-status">—</strong></p>
@@ -1570,23 +1441,24 @@
             <label class="sec-label" for="sec-mfa-code">Código de 6 dígitos que muestra la app</label>
             <input class="pq-input" id="sec-mfa-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
             <button class="btn btn-primary btn-sm" type="button" onclick="confirmMfaSetup()">Activar verificación en dos pasos</button>
-            <div id="sec-mfa-recovery" class="hidden"></div>
           </div>
         </div>
+
+        <div id="sec-mfa-recovery" class="hidden flex flex-col gap-2"></div>
 
         <div id="sec-mfa-enabled-actions" class="hidden flex flex-col gap-2">
           <p class="sec-hint">Para desactivarla, confirma tu contraseña y un código vigente (o de recuperación).</p>
           <label class="sec-label" for="sec-mfa-disable-password">Contraseña actual</label>
           <input class="pq-input" id="sec-mfa-disable-password" type="password" autocomplete="current-password" placeholder="Contraseña actual">
           <label class="sec-label" for="sec-mfa-disable-code">Código de verificación</label>
-          <input class="pq-input" id="sec-mfa-disable-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="123456 o código de recuperación">
+          <input class="pq-input" id="sec-mfa-disable-code" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" autocomplete="one-time-code" maxlength="16" placeholder="123456 o XXXXX-XXXXX">
           <button class="sec-danger-btn" type="button" onclick="disableMfa()">Desactivar verificación en dos pasos</button>
         </div>
       </section>
 
       <section class="sec-card">
         <div class="sec-card-head">
-          <span class="material-symbols-outlined">devices</span>
+          <span class="material-symbols-outlined" aria-hidden="true">devices</span>
           <div>
             <h3>Sesiones activas</h3>
             <p class="sec-hint">Puedes revocar cualquier dispositivo que no reconozcas.</p>
@@ -1600,7 +1472,7 @@
 
       <section class="sec-card">
         <div class="sec-card-head">
-          <span class="material-symbols-outlined">history</span>
+          <span class="material-symbols-outlined" aria-hidden="true">history</span>
           <div>
             <h3>Actividad reciente</h3>
             <p class="sec-hint">Últimos eventos de autenticación de tu cuenta.</p>
@@ -1614,52 +1486,47 @@
   </div>
 
   <!-- Editar Perfil -->
-  <div id="view-edit-profile" class="full-screen-view">
+  <div id="view-edit-profile" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Editar Perfil">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-edit-profile')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-edit-profile')" aria-label="Volver">arrow_back</button>
       <span class="title">Editar Perfil</span>
     </div>
     <div class="bg-surface-container-lowest w-full rounded-xl card-shadow p-4 flex flex-col gap-3">
       <div class="flex flex-col items-center gap-1">
-        <div class="relative group cursor-pointer">
-          <div class="w-24 h-24 rounded-full overflow-hidden border-4 border-primary-container shadow-lg">
-            <!-- Foto de perfil en editar (SPARKLE.png) -->
-            <img alt="Profile Preview" src="SPARKLE.png">
-          </div>
-          <div class="absolute bottom-1 right-1 bg-primary text-on-primary w-8 h-8 rounded-full flex items-center justify-center shadow-md border-2 border-surface-container-lowest group-hover:scale-110 transition-transform"><span class="material-symbols-outlined text-sm">photo_camera</span></div>
+        <div class="w-24 h-24 rounded-full overflow-hidden border-4 border-primary-container shadow-lg">
+          <img alt="Avatar de perfil" src="SPARKLE.png">
         </div>
-        <button class="font-label-bold text-label-bold text-primary hover:underline text-xs">Cambiar foto de perfil</button>
       </div>
-      <form class="flex flex-col gap-3" onsubmit="event.preventDefault(); handleUpdateProfile();">
+      <form class="flex flex-col gap-3" onsubmit="handleUpdateProfile(event)">
         <div class="flex flex-col gap-1 transition-all duration-200 rounded-lg p-1 input-focus-effect">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs">Nombre</label>
-          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" style="font-size:18px;">person</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-nombre" placeholder="Tu nombre" type="text" value=""></div>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs" for="ep-nombre">Nombre</label>
+          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" aria-hidden="true" style="font-size:18px;">person</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-nombre" placeholder="Tu nombre" type="text" value=""></div>
           <div class="input-border h-[1px] bg-outline-variant transition-all duration-300 mx-1"></div>
         </div>
         <div class="flex flex-col gap-1 transition-all duration-200 rounded-lg p-1 input-focus-effect">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs">Apellido</label>
-          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" style="font-size:18px;">badge</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-apellido" placeholder="Tu apellido" type="text" value=""></div>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs" for="ep-apellido">Apellido</label>
+          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" aria-hidden="true" style="font-size:18px;">badge</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-apellido" placeholder="Tu apellido" type="text" value=""></div>
           <div class="input-border h-[1px] bg-outline-variant transition-all duration-300 mx-1"></div>
         </div>
         <div class="flex flex-col gap-1 transition-all duration-200 rounded-lg p-1 input-focus-effect">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs">Email</label>
-          <div class="flex items-center px-1 py-0.5 gap-2 opacity-70"><span class="material-symbols-outlined text-outline" style="font-size:18px;">mail</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-email" disabled placeholder="tu@email.com" type="email" value=""></div>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs" for="ep-email">Email</label>
+          <div class="flex items-center px-1 py-0.5 gap-2 opacity-70"><span class="material-symbols-outlined text-outline" aria-hidden="true" style="font-size:18px;">mail</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-email" disabled placeholder="tu@email.com" type="email" value=""></div>
           <div class="input-border h-[1px] bg-outline-variant transition-all duration-300 mx-1"></div>
         </div>
         <div class="flex flex-col gap-1 transition-all duration-200 rounded-lg p-1 input-focus-effect">
-          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs">Teléfono</label>
-          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" style="font-size:18px;">call</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-telefono" placeholder="+58 000 000 000" type="tel" value=""></div>
+          <label class="font-label-bold text-label-bold text-on-surface-variant px-1 text-xs" for="ep-telefono">Teléfono</label>
+          <div class="flex items-center px-1 py-0.5 gap-2"><span class="material-symbols-outlined text-outline" aria-hidden="true" style="font-size:18px;">call</span><input class="w-full bg-transparent border-none py-1 font-body-md text-sm text-on-surface placeholder:text-outline-variant" id="ep-telefono" placeholder="+58 000 000 000" type="tel" value=""></div>
           <div class="input-border h-[1px] bg-outline-variant transition-all duration-300 mx-1"></div>
         </div>
-        <button class="h-[44px] w-full bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:brightness-95 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm" type="submit"><span class="material-symbols-outlined">save</span> Guardar Cambios</button>
+        <button class="h-[44px] w-full bg-primary-container text-on-primary-container font-button-text text-button-text rounded-xl shadow-md hover:brightness-95 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-sm" type="submit"><span class="material-symbols-outlined" aria-hidden="true">save</span> Guardar Cambios</button>
       </form>
     </div>
   </div>
 
   <!-- Gestión de usuarios (solo admin / desarrollador) -->
-  <div id="view-admin-users" class="full-screen-view">
+  <div id="view-admin-users" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Usuarios y roles">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-admin-users')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-admin-users')" aria-label="Volver">arrow_back</button>
       <span class="title">Usuarios y roles</span>
     </div>
     <div class="flex flex-col gap-3 pb-6">
@@ -1671,155 +1538,155 @@
   </div>
 
   <!-- Producto (alta / edición) -->
-  <div id="view-nueva-receta" class="full-screen-view">
+  <div id="view-nueva-receta" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Producto">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="cerrarNuevaReceta()">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="cerrarNuevaReceta()" aria-label="Volver">arrow_back</button>
       <span class="title" id="nr-titulo">Nuevo Producto</span>
     </div>
     <div class="bg-white rounded-xl card-shadow p-4 flex flex-col gap-4">
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Nombre del producto</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="nr-nombre">Nombre del producto</label>
         <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-          <span class="material-symbols-outlined text-outline mr-2">bakery_dining</span>
-          <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="nr-nombre" placeholder="Ej: Pan de Jamón Tradicional" />
+          <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">bakery_dining</span>
+          <input class="w-full bg-transparent border-none font-body-md text-sm" id="nr-nombre" placeholder="Ej: Pan de Jamón Tradicional" />
         </div>
       </div>
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Descripción / Procedimiento</label>
-        <textarea class="w-full bg-transparent border-b border-outline-variant focus:ring-0 font-body-md text-sm p-1" id="nr-instrucciones" rows="3" placeholder="Opcional: notas de horneado o preparación"></textarea>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="nr-instrucciones">Descripción / Procedimiento</label>
+        <textarea class="w-full bg-transparent border-b border-outline-variant font-body-md text-sm p-1" id="nr-instrucciones" rows="3" placeholder="Opcional: notas de horneado o preparación"></textarea>
       </div>
 
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Ingredientes Requeridos</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="nr-ingrediente">Ingredientes Requeridos</label>
         <div class="flex gap-2 items-end">
           <div class="flex-1">
             <div class="flex items-center border-b border-outline-variant py-1">
-              <span class="material-symbols-outlined text-outline mr-2">egg_alt</span>
-              <select class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="nr-ingrediente"><option value="">Cargando…</option></select>
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">egg_alt</span>
+              <select class="w-full bg-transparent border-none font-body-md text-sm" id="nr-ingrediente"><option value="">Cargando…</option></select>
             </div>
           </div>
           <div style="width:90px;">
             <div class="flex items-center border-b border-outline-variant py-1">
-              <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="nr-cantidad" type="number" min="0.01" step="0.01" placeholder="0.0" />
+              <input class="w-full bg-transparent border-none font-body-md text-sm" id="nr-cantidad" aria-label="Cantidad requerida" type="number" min="0.01" step="0.01" placeholder="0.0" />
               <span class="font-label-bold text-label-bold text-on-surface-variant text-xs ml-1" id="nr-unidad"></span>
             </div>
           </div>
-          <button class="bg-primary-container text-on-primary-container font-button-text text-button-text px-3 py-2 rounded-lg shrink-0" onclick="nrAgregarIngrediente()">Añadir</button>
+          <button type="button" class="bg-primary-container text-on-primary-container font-button-text text-button-text px-3 py-2 rounded-lg shrink-0" onclick="nrAgregarIngrediente()">Añadir</button>
         </div>
         <div id="nr-ingredientes-list" class="mt-3 flex flex-col gap-2"></div>
       </div>
 
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Rendimiento base</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="nr-rendimiento">Rendimiento base</label>
         <div class="flex items-center border-b border-outline-variant py-1">
-          <span class="material-symbols-outlined text-outline mr-2">groups</span>
-          <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="nr-rendimiento" type="number" min="1" placeholder="Ej: 12" value="1" />
+          <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">groups</span>
+          <input class="w-full bg-transparent border-none font-body-md text-sm" id="nr-rendimiento" type="number" min="1" placeholder="Ej: 12" value="1" />
         </div>
       </div>
 
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Costo neto del producto ($)</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="nr-precio">Costo neto del producto ($)</label>
         <div class="flex items-center gap-2">
           <div class="flex-1 flex items-center border-b border-outline-variant py-1">
-            <span class="material-symbols-outlined text-outline mr-2">payments</span>
-            <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="nr-precio" type="number" min="0" step="0.01" placeholder="0.00" />
+            <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">payments</span>
+            <input class="w-full bg-transparent border-none font-body-md text-sm" id="nr-precio" type="number" min="0" step="0.01" placeholder="0.00" />
           </div>
-          <button class="px-3 py-2 rounded-lg bg-surface-container-high text-on-surface-variant font-label-bold text-xs hover:bg-secondary-container/50 transition-colors shrink-0" onclick="calcularCostoProducto()">Calcular</button>
+          <button type="button" class="px-3 py-2 rounded-lg bg-surface-container-high text-on-surface-variant font-label-bold text-xs hover:bg-secondary-container/50 transition-colors shrink-0" onclick="calcularCostoProducto()">Calcular</button>
         </div>
         <p class="text-xs text-secondary mt-1">Es el costo con el que se registrará el pedido. Puedes calcularlo desde los ingredientes o escribirlo manualmente.</p>
       </div>
 
       <div class="flex gap-2 pt-1">
-        <button class="btn btn-outline btn-sm flex-1" onclick="cerrarNuevaReceta()">Cancelar</button>
-        <button class="btn btn-primary btn-sm flex-1" id="nr-guardar" onclick="saveNuevaReceta()">Guardar Producto</button>
+        <button type="button" class="btn btn-outline btn-sm flex-1" onclick="cerrarNuevaReceta()">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm flex-1" id="nr-guardar" onclick="saveNuevaReceta()">Guardar Producto</button>
       </div>
     </div>
   </div>
 
   <!-- Lista de Compra (editor) -->
-  <div id="view-lista-compras" class="full-screen-view">
+  <div id="view-lista-compras" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Lista de Compra">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="cerrarListaCompras()">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="cerrarListaCompras()" aria-label="Volver">arrow_back</button>
       <span class="title">Lista de Compra</span>
     </div>
     <div class="bg-white rounded-xl card-shadow p-4 flex flex-col gap-4">
       <div class="flex gap-2" id="lc-resumen"></div>
 
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Agregar ítem</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="lc-ingrediente">Agregar ítem</label>
         <div class="flex gap-2 items-end flex-wrap">
           <div class="flex-1 min-w-[140px]">
             <div class="flex items-center border-b border-outline-variant py-1">
-              <span class="material-symbols-outlined text-outline mr-2">egg_alt</span>
-              <select class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="lc-ingrediente"><option value="">Cargando…</option></select>
+              <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">egg_alt</span>
+              <select class="w-full bg-transparent border-none font-body-md text-sm" id="lc-ingrediente"><option value="">Cargando…</option></select>
             </div>
           </div>
           <div style="width:80px;">
-            <input class="w-full bg-transparent border-b border-outline-variant focus:ring-0 font-body-md text-sm py-1" id="lc-cantidad" type="number" min="0.01" step="0.01" placeholder="Cant." />
+            <input class="w-full bg-transparent border-b border-outline-variant font-body-md text-sm py-1" id="lc-cantidad" aria-label="Cantidad sugerida" type="number" min="0.01" step="0.01" placeholder="Cant." />
           </div>
           <div style="width:110px;">
-            <input class="w-full bg-transparent border-b border-outline-variant focus:ring-0 font-body-md text-sm py-1" id="lc-precio" type="number" min="0" step="0.01" placeholder="Precio $ (opc.)" />
+            <input class="w-full bg-transparent border-b border-outline-variant font-body-md text-sm py-1" id="lc-precio" aria-label="Precio estimado en USD" type="number" min="0" step="0.01" placeholder="Precio $ (opc.)" />
           </div>
-          <button class="bg-primary-container text-on-primary-container font-button-text text-button-text px-3 py-2 rounded-lg" onclick="lcAgregarItem()">Añadir</button>
+          <button type="button" class="bg-primary-container text-on-primary-container font-button-text text-button-text px-3 py-2 rounded-lg" onclick="lcAgregarItem()">Añadir</button>
         </div>
       </div>
 
       <div id="lc-items" class="flex flex-col gap-2"></div>
 
       <div class="flex flex-col gap-2 pt-1">
-        <button class="btn btn-outline btn-sm" onclick="saveListaCompra()">Guardar Borrador</button>
-        <button class="btn btn-primary btn-sm" onclick="finalizarListaCompra()">Finalizar Compra y Convertir a Lotes</button>
+        <button id="lc-save-btn" type="button" class="btn btn-outline btn-sm" onclick="saveListaCompra()">Guardar Borrador</button>
+        <button id="lc-finish-btn" type="button" class="btn btn-primary btn-sm" onclick="finalizarListaCompra()">Finalizar Compra y Convertir a Lotes</button>
       </div>
     </div>
   </div>
 
   <!-- Nuevo Ingrediente -->
-  <div id="view-nuevo-ingrediente" class="full-screen-view">
+  <div id="view-nuevo-ingrediente" class="full-screen-view" role="dialog" aria-modal="true" aria-label="Nuevo Ingrediente">
     <div class="back-header">
-      <button class="back-btn material-symbols-outlined" onclick="closeView('view-nuevo-ingrediente')">arrow_back</button>
+      <button type="button" class="back-btn material-symbols-outlined" onclick="closeView('view-nuevo-ingrediente')" aria-label="Volver">arrow_back</button>
       <span class="title">Nuevo Ingrediente</span>
     </div>
     <div class="bg-white rounded-xl card-shadow p-4 flex flex-col gap-4">
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Nombre del ingrediente</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="ni-nombre">Nombre del ingrediente</label>
         <div class="flex items-center border-b border-outline-variant py-1 transition-all input-focus-effect">
-          <span class="material-symbols-outlined text-outline mr-2">egg_alt</span>
-          <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="ni-nombre" placeholder="Ej: Esencia de Vainilla" />
+          <span class="material-symbols-outlined text-outline mr-2" aria-hidden="true">egg_alt</span>
+          <input class="w-full bg-transparent border-none font-body-md text-sm" id="ni-nombre" placeholder="Ej: Esencia de Vainilla" />
         </div>
       </div>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Unidad de medida</label>
+          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="ni-unidad">Unidad de medida</label>
           <div class="flex items-center border-b border-outline-variant py-1">
-            <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="ni-unidad" placeholder="Ej: L, kg" />
+            <input class="w-full bg-transparent border-none font-body-md text-sm" id="ni-unidad" placeholder="Ej: L, kg" />
           </div>
         </div>
         <div>
-          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Stock mínimo</label>
+          <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="ni-minimo">Stock mínimo</label>
           <div class="flex items-center border-b border-outline-variant py-1">
-            <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="ni-minimo" type="number" min="0" placeholder="0" />
+            <input class="w-full bg-transparent border-none font-body-md text-sm" id="ni-minimo" type="number" min="0" step="0.01" placeholder="0" />
           </div>
         </div>
       </div>
       <div>
-        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm">Categoría (opcional)</label>
+        <label class="font-label-bold text-label-bold text-secondary mb-1 block text-sm" for="ni-categoria">Categoría (opcional)</label>
         <div class="flex items-center border-b border-outline-variant py-1">
-          <input class="w-full bg-transparent border-none focus:ring-0 font-body-md text-sm" id="ni-categoria" placeholder="Ej: Lácteos" />
+          <input class="w-full bg-transparent border-none font-body-md text-sm" id="ni-categoria" placeholder="Ej: Lácteos" />
         </div>
       </div>
       <div class="flex gap-2 pt-1">
-        <button class="btn btn-outline btn-sm flex-1" onclick="closeView('view-nuevo-ingrediente')">Cancelar</button>
-        <button class="btn btn-primary btn-sm flex-1" onclick="saveNuevoIngrediente()">Guardar Ingrediente</button>
+        <button type="button" class="btn btn-outline btn-sm flex-1" onclick="closeView('view-nuevo-ingrediente')">Cancelar</button>
+        <button id="ni-save-btn" type="button" class="btn btn-primary btn-sm flex-1" onclick="saveNuevoIngrediente()">Guardar Ingrediente</button>
       </div>
     </div>
   </div>
 
   <!-- Modal -->
-  <div id="modal-overlay" class="modal-overlay hidden" onclick="closeModal()">
+  <div id="modal-overlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="closeModal()">
     <div class="modal-box" onclick="event.stopPropagation()">
       <h3 id="modal-title">Título</h3>
       <p id="modal-body-text">Contenido</p>
-      <button class="btn-close" onclick="closeModal()">Cerrar</button>
+      <button type="button" class="btn-close" onclick="closeModal()">Cerrar</button>
     </div>
   </div>
 </div>
@@ -1829,9 +1696,49 @@
   <!-- ============================================================ -->
   <div class="pq-sheet-overlay" id="pq-sheet-overlay" onclick="closeSheets()"></div>
 
-  <div class="pq-sheet" id="sheet-tasa" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
-    <h3>Tasas oficiales BCV</h3>
+  <div class="pq-sheet" id="sheet-more" role="dialog" aria-modal="true" aria-labelledby="sheet-more-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar menú"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+    <h3 id="sheet-more-title">Módulos PanQueo</h3>
+    <p class="pq-sheet-sub">Accede a todos los módulos operativos desde cualquier pantalla.</p>
+    <div class="pq-more-grid">
+      <button type="button" class="pq-more-item" onclick="closeSheets(); openAuthedModule('recetas')">
+        <span class="material-symbols-outlined" aria-hidden="true">bakery_dining</span>
+        <span>Productos</span>
+      </button>
+      <button type="button" class="pq-more-item" data-roles="admin,desarrollador,cocinero" onclick="closeSheets(); openAuthedModule('compras')">
+        <span class="material-symbols-outlined" aria-hidden="true">shopping_cart</span>
+        <span>Listas de Compra</span>
+      </button>
+      <button type="button" class="pq-more-item" data-roles="admin,desarrollador,cocinero" onclick="closeSheets(); openAuthedModule('reportes')">
+        <span class="material-symbols-outlined" aria-hidden="true">insert_chart</span>
+        <span>Reportes</span>
+      </button>
+      <button type="button" class="pq-more-item" onclick="closeSheets(); openCalculadora()">
+        <span class="material-symbols-outlined" aria-hidden="true">calculate</span>
+        <span>Calculadora</span>
+      </button>
+      <button type="button" class="pq-more-item" onclick="closeSheets(); openTasaSheet()">
+        <span class="material-symbols-outlined" aria-hidden="true">currency_exchange</span>
+        <span>Tasa BCV</span>
+      </button>
+      <button type="button" class="pq-more-item" onclick="closeSheets(); openAlertsSheet()">
+        <span class="material-symbols-outlined" aria-hidden="true">notifications</span>
+        <span>Notificaciones</span>
+      </button>
+      <button type="button" class="pq-more-item" onclick="closeSheets(); switchTab('profile')">
+        <span class="material-symbols-outlined" aria-hidden="true">person</span>
+        <span>Perfil y Ajustes</span>
+      </button>
+      <button type="button" class="pq-more-item hidden" data-admin-only onclick="closeSheets(); openAdminUsers()">
+        <span class="material-symbols-outlined" aria-hidden="true">manage_accounts</span>
+        <span>Usuarios y Roles</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="pq-sheet" id="sheet-tasa" role="dialog" aria-modal="true" aria-labelledby="sheet-tasa-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+    <h3 id="sheet-tasa-title">Tasas oficiales BCV</h3>
     <p class="pq-sheet-sub">Dólar y euro oficiales sincronizados automáticamente desde bcv.org.ve cada hora. Elige la tasa con la que quieres trabajar: los montos en bolívares se calculan con ella.</p>
 
     <div class="pq-tasa-grid">
@@ -1866,80 +1773,82 @@
 
     <div class="pq-tasa-status" id="pq-tasa-status">Consultando el BCV…</div>
 
-    <button class="btn btn-primary" id="btn-sync-tasa" style="width:100%;height:44px;" onclick="sincronizarTasaBCV()">
-      Sincronizar ahora con el BCV <span class="material-symbols-outlined" style="font-size:18px;">sync</span>
-    </button>
-
-    <details class="pq-tasa-manual">
-      <summary>Ajuste manual de tasas</summary>
-      <div class="input-group" style="margin-top:10px;"><div class="input-line">
-        <span class="input-icon material-symbols-outlined">attach_money</span>
-        <input type="number" step="0.0001" min="0.0001" id="pq-tasa-input" placeholder="Bs. por 1 USD" />
-      </div></div>
-      <div class="input-group"><div class="input-line">
-        <span class="input-icon material-symbols-outlined">euro</span>
-        <input type="number" step="0.0001" min="0.0001" id="pq-tasa-input-eur" placeholder="Bs. por 1 EUR" />
-      </div></div>
-      <button class="btn" style="width:100%;height:42px;background:var(--pq-surface-2);color:var(--pq-on-surface);" onclick="saveTasa()">
-        Guardar tasas manuales
+    <div data-roles="admin,desarrollador">
+      <button type="button" class="btn btn-primary" id="btn-sync-tasa" style="width:100%;height:44px;" onclick="sincronizarTasaBCV()">
+        Sincronizar ahora con el BCV <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">sync</span>
       </button>
-    </details>
 
-    <a class="pq-tasa-link" href="https://www.bcv.org.ve/" target="_blank" rel="noopener">
-      <span class="material-symbols-outlined" style="font-size:15px;">open_in_new</span> Fuente oficial: bcv.org.ve
+      <details class="pq-tasa-manual">
+        <summary>Ajuste manual de tasas</summary>
+        <div class="input-group" style="margin-top:10px;"><div class="input-line">
+          <span class="input-icon material-symbols-outlined" aria-hidden="true">attach_money</span>
+          <input type="number" step="0.0001" min="0.0001" id="pq-tasa-input" aria-label="Bolívares por 1 USD" placeholder="Bs. por 1 USD" />
+        </div></div>
+        <div class="input-group"><div class="input-line">
+          <span class="input-icon material-symbols-outlined" aria-hidden="true">euro</span>
+          <input type="number" step="0.0001" min="0.0001" id="pq-tasa-input-eur" aria-label="Bolívares por 1 EUR" placeholder="Bs. por 1 EUR" />
+        </div></div>
+        <button id="btn-save-tasa" type="button" class="btn btn-secondary" style="width:100%;height:42px;" onclick="saveTasa()">
+          Guardar tasas manuales
+        </button>
+      </details>
+    </div>
+
+    <a class="pq-tasa-link" href="https://www.bcv.org.ve/" target="_blank" rel="noopener noreferrer">
+      <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;">open_in_new</span> Fuente oficial: bcv.org.ve
     </a>
   </div>
 
-  <div class="pq-sheet" id="sheet-notifs" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
-    <h3>Notificaciones</h3>
+  <div class="pq-sheet" id="sheet-notifs" role="dialog" aria-modal="true" aria-labelledby="sheet-notifs-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+    <h3 id="sheet-notifs-title">Notificaciones</h3>
     <p class="pq-sheet-sub">Alertas de vencimiento (FEFO) y stock bajo. Fuente: inventario en tiempo real.</p>
     <div id="pq-notifs-body"></div>
   </div>
 
-  <div class="pq-sheet" id="sheet-recetas" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
+  <div class="pq-sheet" id="sheet-recetas" role="dialog" aria-modal="true" aria-labelledby="pq-module-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
     <h3 id="pq-module-title">Módulo</h3>
     <p class="pq-sheet-sub" id="pq-module-sub"></p>
     <div id="pq-module-body"></div>
   </div>
 
-  <div class="pq-sheet" id="sheet-ingrediente" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
+  <div class="pq-sheet" id="sheet-ingrediente" role="dialog" aria-modal="true" aria-labelledby="pq-ing-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
     <h3 id="pq-ing-title">Ingrediente</h3>
     <p class="pq-sheet-sub" id="pq-ing-sub"></p>
     <div id="pq-ing-body"></div>
   </div>
 
-  <div class="pq-sheet" id="sheet-receta-tool" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
+  <div class="pq-sheet" id="sheet-receta-tool" role="dialog" aria-modal="true" aria-labelledby="pq-tool-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
     <h3 id="pq-tool-title">Receta</h3>
     <p class="pq-sheet-sub" id="pq-tool-sub"></p>
     <div id="pq-tool-body"></div>
   </div>
 
-  <div class="pq-sheet" id="sheet-reportes" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
-    <h3>Reportes</h3>
+  <div class="pq-sheet" id="sheet-reportes" role="dialog" aria-modal="true" aria-labelledby="sheet-reportes-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+    <h3 id="sheet-reportes-title">Reportes</h3>
     <p class="pq-sheet-sub">Producción, mermas, trazabilidad FEFO e historial de pedidos.</p>
     <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
-      <button class="pq-rep-tab active" data-rep-tab="produccion" onclick="renderReporteTab('produccion')">Producción</button>
-      <button class="pq-rep-tab" data-rep-tab="mermas" onclick="renderReporteTab('mermas')">Mermas</button>
-      <button class="pq-rep-tab" data-rep-tab="trazabilidad" onclick="renderReporteTab('trazabilidad')">FEFO</button>
-      <button class="pq-rep-tab" data-rep-tab="balance" onclick="renderReporteTab('balance')">Balance</button>
-      <button class="pq-rep-tab" data-rep-tab="historial" onclick="renderReporteTab('historial')">Historial</button>
+      <button type="button" class="pq-rep-tab active" data-rep-tab="produccion" onclick="renderReporteTab('produccion')">Producción</button>
+      <button type="button" class="pq-rep-tab" data-rep-tab="mermas" onclick="renderReporteTab('mermas')">Mermas</button>
+      <button type="button" class="pq-rep-tab" data-rep-tab="trazabilidad" onclick="renderReporteTab('trazabilidad')">FEFO</button>
+      <button type="button" class="pq-rep-tab" data-rep-tab="balance" data-roles="admin,desarrollador" onclick="renderReporteTab('balance')">Balance</button>
+      <button type="button" class="pq-rep-tab" data-rep-tab="historial" onclick="renderReporteTab('historial')">Historial</button>
     </div>
     <div id="pq-rep-body"></div>
   </div>
 
-  <div class="pq-sheet" id="sheet-calculadora" role="dialog">
-    <div class="pq-sheet-handle" style="position:relative;"><button class="pq-sheet-close" onclick="closeSheets()"><span class="material-symbols-outlined">close</span></button></div>
-    <h3>Calculadora de Precios</h3>
+  <div class="pq-sheet" id="sheet-calculadora" role="dialog" aria-modal="true" aria-labelledby="sheet-calc-title">
+    <div class="pq-sheet-handle" style="position:relative;"><button type="button" class="pq-sheet-close" onclick="closeSheets()" aria-label="Cerrar panel"><span class="material-symbols-outlined" aria-hidden="true">close</span></button></div>
+    <h3 id="sheet-calc-title">Calculadora de Precios</h3>
     <p class="pq-sheet-sub">Costo real por lote según los precios de tus lotes más recientes, con margen configurable.</p>
     <div id="pq-calc-body"></div>
   </div>
 
-  <div id="pq-toast-container"></div>
+  <div id="pq-toast-container" role="status" aria-live="polite" aria-atomic="true"></div>
 
 <script src="js/app.js"></script>
 </body>

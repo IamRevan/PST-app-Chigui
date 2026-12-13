@@ -2,7 +2,7 @@ import { useData } from "./useData";
 import { ENDPOINTS } from "../api/endpoints";
 
 export const useClientes = () => {
-  return useData(ENDPOINTS.CLIENTES, "@panqueo/cache_clientes", {
+  return useData(`${ENDPOINTS.CLIENTES}?limit=100`, "@panqueo/cache_clientes", {
     initialData: [],
   });
 };

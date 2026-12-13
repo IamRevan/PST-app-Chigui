@@ -6,11 +6,17 @@ import { SheetModal } from "../../components/ui/Modal";
 import { colors, typography, spacing, borderRadius } from "../../lib/theme";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
+import { hoyLocalISO } from "../../lib/utils/constants";
+
+const MONEDAS = [
+  { key: "USD", label: "USD ($)" },
+  { key: "Bs", label: "Bolívares (Bs.)" },
+];
 
 /**
  * Modal de registro de lotes (RF-01).
  * - Recibe `ingredientes` para permitirle al pastelero elegir (o buscar) el ingrediente.
- * - Si se abre desde un ítem específico, viene con `initialIngredienteId` preseleccionado.
+ * - Usa vista inline para el selector de ingrediente (evita modales anidados en iOS).
  */
 export const RegistrarLoteModal = ({
   visible,
@@ -22,6 +28,7 @@ export const RegistrarLoteModal = ({
   const [ingredienteId, setIngredienteId] = useState(initialIngredienteId);
   const [ingSearch, setIngSearch] = useState("");
   const [showSelector, setShowSelector] = useState(false);
+  const [moneda, setMoneda] = useState("USD");
   const [form, setForm] = useState({
     cantidad_actual: "",
     fecha_venc: "",
@@ -33,11 +40,13 @@ export const RegistrarLoteModal = ({
   useEffect(() => {
     if (visible) {
       setIngredienteId(initialIngredienteId || "");
+      setShowSelector(false);
+      setIngSearch("");
+      setMoneda("USD");
       setError(null);
     }
   }, [visible, initialIngredienteId]);
 
-  // Sincronizar si el screen destino cambia el ingrediente inicial
   const ingredienteActual = ingredientes.find(
     (i) => String(i.id_ingrediente) === String(ingredienteId),
   );
@@ -48,33 +57,52 @@ export const RegistrarLoteModal = ({
   });
 
   const handleSubmit = async () => {
-    if (!form.cantidad_actual || !form.fecha_venc || !ingredienteId) {
-      setError("Faltan datos requeridos o ingrediente no seleccionado");
+    if (!ingredienteId) {
+      setError("Selecciona un ingrediente para el lote.");
       return;
     }
+    const cantNum = parseFloat(form.cantidad_actual);
+    if (!Number.isFinite(cantNum) || cantNum <= 0) {
+      setError("Ingresa una cantidad válida mayor a 0.");
+      return;
+    }
+    const fechaVenc = form.fecha_venc.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaVenc)) {
+      setError("Ingresa la fecha de vencimiento en formato YYYY-MM-DD.");
+      return;
+    }
+    if (form.precio_compra.trim()) {
+      const precioNum = parseFloat(form.precio_compra);
+      if (!Number.isFinite(precioNum) || precioNum < 0) {
+        setError("Ingresa un precio de compra válido.");
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
     try {
       const payload = {
         id_ingrediente: Number(ingredienteId),
-        cantidad_actual: parseFloat(form.cantidad_actual),
-        cantidad_inicial: parseFloat(form.cantidad_actual),
-        fecha_ingreso: new Date().toISOString().split("T")[0],
-        fecha_venc: form.fecha_venc,
+        cantidad_actual: cantNum,
+        cantidad_inicial: cantNum,
+        fecha_ingreso: hoyLocalISO(),
+        fecha_venc: fechaVenc,
+        moneda,
       };
-      // Regla 3FN: el precio se registra por lote para reportes de costo
-      if (form.precio_compra) {
+      if (form.precio_compra.trim()) {
         payload.precio_compra_unitario = parseFloat(form.precio_compra);
       }
       await apiClient.post(ENDPOINTS.LOTES, payload);
       onSuccess?.({
         nombre: ingredienteActual?.nombre_ing || "Ingrediente",
         unidad: ingredienteActual?.unidad_medida || "",
-        cantidad: parseFloat(form.cantidad_actual),
+        cantidad: cantNum,
         tipo: "entrada",
       });
       setForm({ cantidad_actual: "", fecha_venc: "", precio_compra: "" });
       setIngredienteId(initialIngredienteId || "");
+      setMoneda("USD");
       onClose();
     } catch (err) {
       setError(err.message || "Error al guardar el lote");
@@ -86,136 +114,183 @@ export const RegistrarLoteModal = ({
   return (
     <SheetModal
       visible={visible}
-      onClose={onClose}
-      title="Registrar Nuevo Lote"
+      onClose={() => {
+        if (showSelector) {
+          setShowSelector(false);
+        } else {
+          onClose();
+        }
+      }}
+      title={showSelector ? "Seleccionar Ingrediente" : "Registrar Nuevo Lote"}
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={styles.content}
-      >
-        <ErrorMessage message={error} />
-
-        <Text style={styles.fieldLabel}>Ingrediente</Text>
-        <TouchableOpacity
-          style={styles.selectorBtn}
-          onPress={() => setShowSelector(true)}
-          activeOpacity={0.7}
-        >
-          <View style={styles.selectorBtnLeft}>
-            <MaterialIcons name="inventory" size={18} color={colors.onSurfaceVariant} />
-            <Text
-              style={[
-                styles.selectorBtnText,
-                !ingredienteActual && styles.selectorBtnPlaceholder,
-              ]}
-            >
-              {ingredienteActual
-                ? ingredienteActual.nombre_ing
-                : "Seleccionar ingrediente"}
-            </Text>
-          </View>
-          <MaterialIcons name="expand-more" size={20} color={colors.onSurfaceVariant} />
-        </TouchableOpacity>
-
-        <View style={styles.row}>
-          <View style={styles.half}>
-            <Input
-              label="Cantidad"
-              value={form.cantidad_actual}
-              onChangeText={(v) => {
-                setForm({ ...form, cantidad_actual: v });
-                setError(null);
-              }}
-              placeholder="Ej: 10"
-              keyboardType="decimal-pad"
-            />
-          </View>
-          <View style={styles.half}>
-            <Input
-              label="Vencimiento"
-              value={form.fecha_venc}
-              onChangeText={(v) => {
-                setForm({ ...form, fecha_venc: v });
-                setError(null);
-              }}
-              placeholder="YYYY-MM-DD"
-            />
-          </View>
+      {showSelector ? (
+        <View style={styles.selectorView}>
+          <TouchableOpacity
+            style={styles.selectorBackBtn}
+            onPress={() => setShowSelector(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Volver al formulario de lote"
+          >
+            <MaterialIcons name="arrow-back" size={18} color={colors.primary} />
+            <Text style={styles.selectorBackText}>Volver al formulario</Text>
+          </TouchableOpacity>
+          <Input
+            value={ingSearch}
+            onChangeText={setIngSearch}
+            placeholder="Buscar ingrediente..."
+          />
+          <ScrollView style={styles.selectorList} keyboardShouldPersistTaps="handled">
+            {ingredientesFiltrados.length === 0 && (
+              <Text style={styles.selectorEmpty}>
+                No hay ingredientes que coincidan
+              </Text>
+            )}
+            {ingredientesFiltrados.map((i) => (
+              <TouchableOpacity
+                key={i.id_ingrediente}
+                style={[
+                  styles.selectorItem,
+                  String(i.id_ingrediente) === String(ingredienteId) &&
+                    styles.selectorItemActive,
+                ]}
+                onPress={() => {
+                  setIngredienteId(i.id_ingrediente);
+                  setShowSelector(false);
+                  setIngSearch("");
+                  setError(null);
+                }}
+              >
+                <View style={styles.selectorItemLeft}>
+                  <Text style={styles.selectorItemName}>{i.nombre_ing}</Text>
+                  <Text style={styles.selectorItemMeta}>
+                    Stock actual: {parseFloat(i.stock_actual ?? 0)} {i.unidad_medida}
+                  </Text>
+                </View>
+                {String(i.id_ingrediente) === String(ingredienteId) && (
+                  <MaterialIcons name="check-circle" size={20} color={colors.onPrimaryContainer} />
+                )}
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
         </View>
+      ) : (
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          contentContainerStyle={styles.content}
+        >
+          <ErrorMessage message={error} />
 
-        <Input
-          label="Precio de compra (USD, opcional)"
-          value={form.precio_compra}
-          onChangeText={(v) => {
-            setForm({ ...form, precio_compra: v });
-          }}
-          placeholder="0.00"
-          keyboardType="decimal-pad"
-        />
+          <Text style={styles.fieldLabel}>Ingrediente</Text>
+          <TouchableOpacity
+            style={styles.selectorBtn}
+            onPress={() => setShowSelector(true)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Seleccionar ingrediente"
+          >
+            <View style={styles.selectorBtnLeft}>
+              <MaterialIcons name="inventory" size={18} color={colors.onSurfaceVariant} />
+              <Text
+                style={[
+                  styles.selectorBtnText,
+                  !ingredienteActual && styles.selectorBtnPlaceholder,
+                ]}
+              >
+                {ingredienteActual
+                  ? ingredienteActual.nombre_ing
+                  : "Seleccionar ingrediente"}
+              </Text>
+            </View>
+            <MaterialIcons name="expand-more" size={20} color={colors.onSurfaceVariant} />
+          </TouchableOpacity>
 
-        <Text style={styles.infoText}>
-          * Fecha de ingreso automática (Hoy). Precio unitario base en USD para auditoría y simulador de costos.
-        </Text>
+          <View style={styles.row}>
+            <View style={styles.half}>
+              <Input
+                label="Cantidad"
+                value={form.cantidad_actual}
+                onChangeText={(v) => {
+                  setForm({ ...form, cantidad_actual: v });
+                  setError(null);
+                }}
+                placeholder="Ej: 10"
+                keyboardType="decimal-pad"
+              />
+            </View>
+            <View style={styles.half}>
+              <Input
+                label="Vencimiento"
+                value={form.fecha_venc}
+                onChangeText={(v) => {
+                  setForm({ ...form, fecha_venc: v });
+                  setError(null);
+                }}
+                placeholder="YYYY-MM-DD"
+              />
+            </View>
+          </View>
 
-        <Button
-          title={saving ? "Guardando Lote..." : "Confirmar y Guardar Lote"}
-          variant="primary"
-          onPress={handleSubmit}
-          disabled={saving}
-          style={styles.confirmBtn}
-        />
-      </ScrollView>
+          <Text style={styles.fieldLabel}>Moneda del precio de compra</Text>
+          <View style={styles.currencyRow}>
+            {MONEDAS.map((m) => {
+              const active = moneda === m.key;
+              return (
+                <TouchableOpacity
+                  key={m.key}
+                  style={[styles.currencyChip, active && styles.currencyChipActive]}
+                  onPress={() => setMoneda(m.key)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.currencyChipText, active && styles.currencyChipTextActive]}>
+                    {m.label}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
-      <SheetModal
-        visible={showSelector}
-        onClose={() => setShowSelector(false)}
-        title="Seleccionar Ingrediente"
-      >
-        <Input
-          value={ingSearch}
-          onChangeText={setIngSearch}
-          placeholder="Buscar ingrediente..."
-        />
-        <ScrollView style={styles.selectorList} keyboardShouldPersistTaps="handled">
-          {ingredientesFiltrados.length === 0 && (
-            <Text style={styles.selectorEmpty}>
-              No hay ingredientes que coincidan
-            </Text>
-          )}
-          {ingredientesFiltrados.map((i) => (
-            <TouchableOpacity
-              key={i.id_ingrediente}
-              style={[
-                styles.selectorItem,
-                String(i.id_ingrediente) === String(ingredienteId) &&
-                  styles.selectorItemActive,
-              ]}
-              onPress={() => {
-                setIngredienteId(i.id_ingrediente);
-                setShowSelector(false);
-                setIngSearch("");
-              }}
-            >
-              <View style={styles.selectorItemLeft}>
-                <Text style={styles.selectorItemName}>{i.nombre_ing}</Text>
-                <Text style={styles.selectorItemMeta}>
-                  Stock actual: {parseFloat(i.stock_actual ?? 0)} {i.unidad_medida}
-                </Text>
-              </View>
-              {String(i.id_ingrediente) === String(ingredienteId) && (
-                <MaterialIcons name="check-circle" size={20} color={colors.onPrimaryContainer} />
-              )}
-            </TouchableOpacity>
-          ))}
+          <Input
+            label={`Precio de compra (${moneda}, opcional)`}
+            value={form.precio_compra}
+            onChangeText={(v) => {
+              setForm({ ...form, precio_compra: v });
+              setError(null);
+            }}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+          />
+
+          <Text style={styles.infoText}>
+            Fecha de ingreso automática ({hoyLocalISO()}). El precio unitario se guarda con su moneda ({moneda}) para costeo exacto.
+          </Text>
+
+          <Button
+            title={saving ? "Guardando Lote..." : "Confirmar y Guardar Lote"}
+            variant="primary"
+            onPress={handleSubmit}
+            disabled={saving}
+            style={styles.confirmBtn}
+          />
         </ScrollView>
-      </SheetModal>
+      )}
     </SheetModal>
   );
 };
 
 const styles = StyleSheet.create({
   content: { gap: spacing.sm, paddingBottom: spacing.lg },
+  selectorView: { gap: spacing.xs, paddingBottom: spacing.md },
+  selectorBackBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: spacing.xs,
+    minHeight: 40,
+  },
+  selectorBackText: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
   row: { flexDirection: "row", gap: spacing.md },
   half: { flex: 1 },
   fieldLabel: {
@@ -243,6 +318,27 @@ const styles = StyleSheet.create({
   },
   selectorBtnText: { ...typography.bodyMd, color: colors.onSurface },
   selectorBtnPlaceholder: { color: colors.onSurfaceVariant },
+  currencyRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
+  currencyChip: {
+    flex: 1,
+    height: 44,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLow,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  currencyChipActive: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primary,
+  },
+  currencyChipText: { ...typography.labelBold, color: colors.onSurfaceVariant, fontSize: 13 },
+  currencyChipTextActive: { color: colors.onPrimaryContainer },
   selectorList: { maxHeight: 300 },
   selectorEmpty: {
     ...typography.bodySm,
@@ -258,12 +354,12 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.surfaceVariant,
+    minHeight: 48,
   },
   selectorItemActive: { backgroundColor: colors.primaryContainer },
   selectorItemLeft: { flexShrink: 1, gap: 2 },
   selectorItemName: {
     ...typography.bodyMd,
-    fontWeight: "600",
     color: colors.onSurface,
   },
   selectorItemMeta: { ...typography.bodySm, color: colors.onSurfaceVariant },

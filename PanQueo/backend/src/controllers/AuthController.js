@@ -1,8 +1,9 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const config = require('../config/config');
-const { Usuario, Sesion, TokenAuth, AuthEvento } = require('../models');
+const { sequelize, Usuario, Sesion, TokenAuth, AuthEvento } = require('../models');
 const { validarPassword } = require('../services/PasswordPolicy');
 const { generarToken, hashToken } = require('../services/TokenService');
 const TotpService = require('../services/TotpService');
@@ -19,8 +20,44 @@ const MENSAJE_RECUPERACION = 'Si el correo está registrado, recibirás las inst
 
 const TIPO_TOKEN_VERIFICACION = 'verificacion_email';
 const TIPO_TOKEN_RECUPERACION = 'recuperacion_password';
+const TIPO_TOKEN_MFA = 'mfa_challenge';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+class ErrorControlado extends Error {
+  constructor(status, code, message, data) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.data = data;
+  }
+}
+
+const conTransaccion = async (fn) => {
+  if (sequelize && typeof sequelize.transaction === 'function') {
+    return sequelize.transaction(fn);
+  }
+  return fn(null);
+};
+
+const opcionesLock = (t) => (t ? { transaction: t, lock: t.LOCK?.UPDATE } : {});
+
+const estaBloqueado = (usuario) => (
+  usuario.estaBloqueado
+    ? usuario.estaBloqueado()
+    : Boolean(usuario.locked_until && new Date(usuario.locked_until) > new Date())
+);
+
+const parsearDuracionMs = (valor, porDefectoMs = 5 * 60 * 1000) => {
+  if (typeof valor === 'number' && Number.isFinite(valor) && valor > 0) return valor * 1000;
+  const match = /^(\d+)\s*([smhd])?$/i.exec(String(valor || '').trim());
+  if (!match) return porDefectoMs;
+  const cantidad = parseInt(match[1], 10);
+  const unidad = (match[2] || 's').toLowerCase();
+  const factores = { s: 1000, m: 60000, h: 3600000, d: 86400000 };
+  return cantidad * (factores[unidad] || 1000);
+};
 
 const normalizarEmail = (email) => String(email || '').trim().toLowerCase();
 
@@ -60,36 +97,41 @@ const rehashPasswordSiNecesario = async (usuario, password) => {
   }
 };
 
-// Los enlaces de verificación/recuperación viajan únicamente por correo (SMTP).
-// Ya no se exponen tokens de desarrollo en la respuesta de la API.
-const datosDevToken = () => ({});
-
 const enlaceDe = (tipo, token) => {
   const parametro = tipo === TIPO_TOKEN_VERIFICACION ? 'verify' : 'reset';
   return `${config.auth.appUrl}/?${parametro}=${encodeURIComponent(token)}`;
 };
 
-const registrarFalloLogin = async (usuario) => {
-  const intentos = Number(usuario.failed_login_attempts || 0) + 1;
-  const cambios = { failed_login_attempts: intentos };
+const registrarFalloLogin = async (usuario, transaccion = null) => {
+  const ejecutar = async (t) => {
+    const actual = (await Usuario.findByPk(usuario.id_usuario, opcionesLock(t))) || usuario;
+    const intentos = Number(actual.failed_login_attempts || 0) + 1;
+    const cambios = { failed_login_attempts: intentos };
 
-  if (intentos >= config.auth.maxFailedAttempts) {
-    cambios.locked_until = new Date(Date.now() + config.auth.lockoutMinutes * 60 * 1000);
-  }
+    if (intentos >= config.auth.maxFailedAttempts) {
+      cambios.locked_until = new Date(Date.now() + config.auth.lockoutMinutes * 60 * 1000);
+    }
 
-  await usuario.update(cambios);
-  return cambios;
+    await actual.update(cambios, t ? { transaction: t } : undefined);
+    usuario.failed_login_attempts = intentos;
+    if (cambios.locked_until) usuario.locked_until = cambios.locked_until;
+    return cambios;
+  };
+
+  return transaccion ? ejecutar(transaccion) : conTransaccion(ejecutar);
 };
 
-const limpiarBloqueoVencido = async (usuario) => {
+const limpiarBloqueoVencido = async (usuario, t = null) => {
   if (!usuario?.locked_until) return;
   if (new Date(usuario.locked_until) > new Date()) return;
-  await usuario.update({ locked_until: null, failed_login_attempts: 0 });
+  await usuario.update({ locked_until: null, failed_login_attempts: 0 }, t ? { transaction: t } : undefined);
   usuario.locked_until = null;
   usuario.failed_login_attempts = 0;
 };
 
-const crearTokenPersistido = async ({ usuario, tipo }) => {
+const crearTokenPersistido = async ({ usuario, tipo, destinoEmail = null }) => {
+  const destinatario = destinoEmail || usuario.email;
+
   await TokenAuth.update(
     { usado_at: new Date() },
     { where: { id_usuario: usuario.id_usuario, tipo, usado_at: null } }
@@ -112,12 +154,16 @@ const crearTokenPersistido = async ({ usuario, tipo }) => {
 
   // El envío es asíncrono: la respuesta no debe esperar al SMTP ni revelar por
   // tiempos si el correo existe. EmailService nunca lanza hacia el controlador.
-  EmailService.enviarCorreoAutenticacion({ usuario, tipo, enlace }).catch((error) => {
+  EmailService.enviarCorreoAutenticacion({
+    usuario: { nombre: usuario.nombre, email: destinatario },
+    tipo,
+    enlace,
+  }).catch((error) => {
     console.error('[auth] No se pudo enviar el correo de autenticación:', error.message);
   });
 
-  if (!esProduccion()) {
-    console.log(`[auth] Enlace (${tipo}) para ${usuario.email}: ${enlace}`);
+  if (!esProduccion() && !config.mail?.enabled) {
+    console.log(`[auth] Enlace (${tipo}) para ${destinatario}: ${enlace}`);
   }
 
   return { token, enlace };
@@ -197,7 +243,7 @@ exports.login = async (req, res) => {
 
     await limpiarBloqueoVencido(usuario);
 
-    if (usuario.estaBloqueado ? usuario.estaBloqueado() : Boolean(usuario.locked_until && new Date(usuario.locked_until) > new Date())) {
+    if (estaBloqueado(usuario)) {
       await registrarEvento({ req, id_usuario: usuario.id_usuario, email, tipo: 'login_bloqueado', exito: false });
       const minutos = Math.max(1, Math.ceil((new Date(usuario.locked_until) - Date.now()) / 60000));
       return res.status(429).json({
@@ -237,14 +283,22 @@ exports.login = async (req, res) => {
       );
     }
 
-    await usuario.update({ failed_login_attempts: 0, locked_until: null });
-
     // Migra hashes antiguos (bcrypt 10) a 12 sin pedir nada al usuario.
     await rehashPasswordSiNecesario(usuario, password);
 
     if (usuario.mfa_enabled) {
+      const jti = crypto.randomUUID();
+      const ahora = new Date();
+      await TokenAuth.create({
+        id_usuario: usuario.id_usuario,
+        tipo: TIPO_TOKEN_MFA,
+        token_hash: hashToken(jti),
+        expira_at: new Date(ahora.getTime() + parsearDuracionMs(config.auth.mfaTokenTtl)),
+        created_at: ahora,
+      });
+
       const mfaToken = jwt.sign(
-        { id: usuario.id_usuario, scope: 'mfa' },
+        { id: usuario.id_usuario, scope: 'mfa', jti },
         config.jwt.secret,
         { expiresIn: config.auth.mfaTokenTtl, audience: 'mfa' }
       );
@@ -258,6 +312,8 @@ exports.login = async (req, res) => {
         data: { mfa_token: mfaToken, metodo: 'totp' },
       });
     }
+
+    await usuario.update({ failed_login_attempts: 0, locked_until: null });
 
     await registrarEvento({ req, id_usuario: usuario.id_usuario, email, tipo: 'login_exitoso', exito: true });
     return emitirSesion({ req, res, usuario, via: resolverVia(req) });
@@ -312,7 +368,7 @@ exports.register = async (req, res) => {
       password_changed_at: new Date(),
     });
 
-    const { token, enlace } = await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION });
+    await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION });
 
     await registrarEvento({ req, id_usuario: usuario.id_usuario, email, tipo: 'registro', exito: true });
 
@@ -321,7 +377,6 @@ exports.register = async (req, res) => {
       message: MENSAJE_REGISTRO,
       data: {
         requiere_verificacion: true,
-        ...datosDevToken(token, enlace),
       },
     });
   } catch (error) {
@@ -338,28 +393,67 @@ exports.verificarEmail = async (req, res) => {
       return respuestaError(res, 400, 'TOKEN_REQUERIDO', 'El enlace de verificación no es válido o ya expiró.');
     }
 
-    const registro = await buscarTokenVigente(token, TIPO_TOKEN_VERIFICACION);
-    if (!registro) {
-      return respuestaError(res, 400, 'TOKEN_INVALIDO', 'El enlace de verificación no es válido o ya expiró.');
-    }
+    const ahora = new Date();
+    const { usuario, emailVerificado } = await conTransaccion(async (t) => {
+      const registro = await TokenAuth.findOne({
+        where: { token_hash: hashToken(token), tipo: TIPO_TOKEN_VERIFICACION, usado_at: null },
+        ...opcionesLock(t),
+      });
 
-    const usuario = await Usuario.findByPk(registro.id_usuario);
-    if (!usuario) {
-      return respuestaError(res, 400, 'TOKEN_INVALIDO', 'El enlace de verificación no es válido o ya expiró.');
-    }
+      if (!registro || new Date(registro.expira_at) <= ahora) {
+        throw new ErrorControlado(400, 'TOKEN_INVALIDO', 'El enlace de verificación no es válido o ya expiró.');
+      }
 
-    if (!usuario.email_verificado_at) {
-      await usuario.update({ email_verificado_at: new Date() });
-    }
-    await registro.update({ usado_at: new Date() });
+      const resultadoConsumo = await TokenAuth.update(
+        { usado_at: ahora },
+        {
+          where: { id_token: registro.id_token, usado_at: null },
+          ...(t ? { transaction: t } : {}),
+        }
+      );
+      if (Array.isArray(resultadoConsumo) && resultadoConsumo[0] === 0) {
+        throw new ErrorControlado(400, 'TOKEN_INVALIDO', 'El enlace de verificación no es válido o ya expiró.');
+      }
 
-    await registrarEvento({ req, id_usuario: usuario.id_usuario, email: usuario.email, tipo: 'email_verificado', exito: true });
+      const usuarioTx = await Usuario.findByPk(registro.id_usuario, opcionesLock(t));
+      if (!usuarioTx) {
+        throw new ErrorControlado(400, 'TOKEN_INVALIDO', 'El enlace de verificación no es válido o ya expiró.');
+      }
+
+      let destino = usuarioTx.email;
+      if (usuarioTx.pending_email) {
+        const ocupado = await Usuario.findOne({
+          where: { email: usuarioTx.pending_email, id_usuario: { [Op.ne]: usuarioTx.id_usuario } },
+          ...(t ? { transaction: t } : {}),
+        });
+        if (ocupado) {
+          throw new ErrorControlado(409, 'EMAIL_NO_DISPONIBLE', 'Ese correo ya está en uso por otra cuenta.');
+        }
+        destino = usuarioTx.pending_email;
+        await usuarioTx.update(
+          { email: destino, pending_email: null, email_verificado_at: ahora },
+          t ? { transaction: t } : undefined
+        );
+      } else if (!usuarioTx.email_verificado_at) {
+        await usuarioTx.update(
+          { email_verificado_at: ahora },
+          t ? { transaction: t } : undefined
+        );
+      }
+
+      return { usuario: usuarioTx, emailVerificado: destino };
+    });
+
+    await registrarEvento({ req, id_usuario: usuario.id_usuario, email: emailVerificado, tipo: 'email_verificado', exito: true });
 
     return res.json({
       status: 'success',
       message: 'Correo verificado correctamente. Ya puedes iniciar sesión.',
     });
   } catch (error) {
+    if (error instanceof ErrorControlado) {
+      return respuestaError(res, error.status, error.code, error.message, error.data);
+    }
     console.error('[auth] verificarEmail:', error);
     return respuestaError(res, 500, 'ERROR_INTERNO', 'Error interno del servidor');
   }
@@ -374,11 +468,9 @@ exports.reenviarVerificacion = async (req, res) => {
     }
 
     const usuario = await Usuario.findOne({ where: { email } });
-    let datos = {};
 
     if (usuario && !usuario.email_verificado_at && usuario.activo) {
-      const { token, enlace } = await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION });
-      datos = datosDevToken(token, enlace);
+      await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION });
     }
 
     await registrarEvento({ req, id_usuario: usuario?.id_usuario || null, email, tipo: 'verificacion_reenviada', exito: true });
@@ -386,7 +478,7 @@ exports.reenviarVerificacion = async (req, res) => {
     return res.json({
       status: 'success',
       message: 'Si el correo está registrado y pendiente de verificación, enviaremos un nuevo enlace.',
-      data: datos,
+      data: {},
     });
   } catch (error) {
     console.error('[auth] reenviarVerificacion:', error);
@@ -403,11 +495,9 @@ exports.solicitarRecuperacion = async (req, res) => {
     }
 
     const usuario = await Usuario.findOne({ where: { email } });
-    let datos = {};
 
     if (usuario && usuario.activo) {
-      const { token, enlace } = await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_RECUPERACION });
-      datos = datosDevToken(token, enlace);
+      await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_RECUPERACION });
     }
 
     await registrarEvento({ req, id_usuario: usuario?.id_usuario || null, email, tipo: 'recuperacion_solicitada', exito: true });
@@ -415,7 +505,7 @@ exports.solicitarRecuperacion = async (req, res) => {
     return res.json({
       status: 'success',
       message: MENSAJE_RECUPERACION,
-      data: datos,
+      data: {},
     });
   } catch (error) {
     console.error('[auth] solicitarRecuperacion:', error);
@@ -439,7 +529,7 @@ exports.restablecerPassword = async (req, res) => {
     }
 
     const usuario = await Usuario.findByPk(registro.id_usuario);
-    if (!usuario) {
+    if (!usuario || !usuario.activo) {
       return respuestaError(res, 400, 'TOKEN_INVALIDO', 'El enlace no es válido o expiró. Solicita uno nuevo.');
     }
 
@@ -452,26 +542,58 @@ exports.restablecerPassword = async (req, res) => {
       return respuestaError(res, 400, 'PASSWORD_REPETIDA', 'La nueva contraseña debe ser diferente a la anterior.');
     }
 
-    await usuario.update({
-      password,
-      password_changed_at: new Date(),
-      failed_login_attempts: 0,
-      locked_until: null,
-    });
-    await registro.update({ usado_at: new Date() });
-    await TokenAuth.update(
-      { usado_at: new Date() },
-      { where: { id_usuario: usuario.id_usuario, tipo: TIPO_TOKEN_RECUPERACION, usado_at: null } }
-    );
-    await SessionService.revocarTodasLasSesiones(usuario.id_usuario, 'password_restablecida');
+    const ahora = new Date();
+    const usuarioActualizado = await conTransaccion(async (t) => {
+      const resultadoConsumo = await TokenAuth.update(
+        { usado_at: ahora },
+        {
+          where: {
+            id_token: registro.id_token,
+            usado_at: null,
+            expira_at: { [Op.gt]: ahora },
+          },
+          ...(t ? { transaction: t } : {}),
+        }
+      );
+      if (Array.isArray(resultadoConsumo) && resultadoConsumo[0] === 0) {
+        throw new ErrorControlado(400, 'TOKEN_INVALIDO', 'El enlace no es válido o expiró. Solicita uno nuevo.');
+      }
 
-    await registrarEvento({ req, id_usuario: usuario.id_usuario, email: usuario.email, tipo: 'password_restablecida', exito: true });
+      const usuarioTx = (await Usuario.findByPk(registro.id_usuario, opcionesLock(t))) || usuario;
+      if (!usuarioTx || !usuarioTx.activo) {
+        throw new ErrorControlado(400, 'TOKEN_INVALIDO', 'El enlace no es válido o expiró. Solicita uno nuevo.');
+      }
+
+      await usuarioTx.update({
+        password,
+        password_changed_at: ahora,
+        failed_login_attempts: 0,
+        locked_until: null,
+      }, t ? { transaction: t } : undefined);
+
+      await TokenAuth.update(
+        { usado_at: ahora },
+        {
+          where: { id_usuario: usuarioTx.id_usuario, tipo: TIPO_TOKEN_RECUPERACION, usado_at: null },
+          ...(t ? { transaction: t } : {}),
+        }
+      );
+
+      return usuarioTx;
+    });
+
+    await SessionService.revocarTodasLasSesiones(usuarioActualizado.id_usuario, 'password_restablecida');
+
+    await registrarEvento({ req, id_usuario: usuarioActualizado.id_usuario, email: usuarioActualizado.email, tipo: 'password_restablecida', exito: true });
 
     return res.json({
       status: 'success',
       message: 'Contraseña actualizada. Inicia sesión con tu nueva contraseña.',
     });
   } catch (error) {
+    if (error instanceof ErrorControlado) {
+      return respuestaError(res, error.status, error.code, error.message, error.data);
+    }
     console.error('[auth] restablecerPassword:', error);
     return respuestaError(res, 500, 'ERROR_INTERNO', 'Error interno del servidor');
   }
@@ -493,31 +615,105 @@ exports.verificarMfa = async (req, res) => {
       return respuestaError(res, 401, 'MFA_TOKEN_INVALIDO', 'La verificación expiró. Inicia sesión de nuevo.');
     }
 
-    if (payload.scope !== 'mfa') {
+    if (payload.scope !== 'mfa' || !payload.jti) {
       return respuestaError(res, 401, 'MFA_TOKEN_INVALIDO', 'La verificación expiró. Inicia sesión de nuevo.');
     }
 
-    const usuario = await Usuario.findByPk(payload.id);
-    if (!usuario || !usuario.activo || !usuario.mfa_enabled || !usuario.mfa_secret) {
-      return respuestaError(res, 401, 'MFA_TOKEN_INVALIDO', 'La verificación expiró. Inicia sesión de nuevo.');
+    const ahora = new Date();
+    const resolucion = await conTransaccion(async (t) => {
+      const usuario = await Usuario.findByPk(payload.id, opcionesLock(t));
+      if (!usuario || !usuario.activo || !usuario.mfa_enabled || !usuario.mfa_secret) {
+        return { error: { status: 401, code: 'MFA_TOKEN_INVALIDO', message: 'La verificación expiró. Inicia sesión de nuevo.' } };
+      }
+
+      await limpiarBloqueoVencido(usuario, t);
+
+      if (estaBloqueado(usuario)) {
+        const minutos = Math.max(1, Math.ceil((new Date(usuario.locked_until) - Date.now()) / 60000));
+        return {
+          error: {
+            status: 429,
+            code: 'CUENTA_BLOQUEADA',
+            message: `Demasiados intentos fallidos. Intenta de nuevo en ${minutos} minuto${minutos === 1 ? '' : 's'}.`,
+            data: { retry_after_minutos: minutos },
+          },
+          audit: { tipo: 'mfa_bloqueado', usuario, exito: false },
+        };
+      }
+
+      const tokenMfa = await TokenAuth.findOne({
+        where: {
+          token_hash: hashToken(payload.jti),
+          id_usuario: usuario.id_usuario,
+          tipo: TIPO_TOKEN_MFA,
+          usado_at: null,
+        },
+        ...opcionesLock(t),
+      });
+      if (!tokenMfa || new Date(tokenMfa.expira_at) <= ahora) {
+        return { error: { status: 401, code: 'MFA_TOKEN_INVALIDO', message: 'La verificación expiró. Inicia sesión de nuevo.' } };
+      }
+
+      const resultado = verificarSegundoFactor(usuario, code);
+      if (!resultado.ok) {
+        const cambiosFallo = await registrarFalloLogin(usuario, t);
+        return {
+          error: { status: 401, code: 'MFA_INVALIDO', message: 'Código de verificación inválido.' },
+          audit: {
+            tipo: 'mfa_fallido',
+            usuario,
+            exito: false,
+            detalle: { intentos: cambiosFallo.failed_login_attempts },
+          },
+        };
+      }
+
+      const resultadoConsumo = await TokenAuth.update(
+        { usado_at: ahora },
+        {
+          where: { id_token: tokenMfa.id_token, usado_at: null },
+          ...(t ? { transaction: t } : {}),
+        }
+      );
+      if (Array.isArray(resultadoConsumo) && resultadoConsumo[0] === 0) {
+        return { error: { status: 401, code: 'MFA_TOKEN_INVALIDO', message: 'La verificación expiró. Inicia sesión de nuevo.' } };
+      }
+
+      const cambios = { failed_login_attempts: 0, locked_until: null };
+      if (resultado.usadoRecuperacion) {
+        cambios.mfa_recovery_codes = resultado.codigosRestantes;
+      } else {
+        cambios.mfa_last_step = resultado.step;
+      }
+
+      await usuario.update(cambios, t ? { transaction: t } : undefined);
+      return { ok: true, usuario, resultado };
+    });
+
+    if (resolucion.error) {
+      if (resolucion.audit) {
+        await registrarEvento({
+          req,
+          id_usuario: resolucion.audit.usuario.id_usuario,
+          email: resolucion.audit.usuario.email,
+          tipo: resolucion.audit.tipo,
+          exito: resolucion.audit.exito,
+          ...(resolucion.audit.detalle ? { detalle: resolucion.audit.detalle } : {}),
+        });
+      }
+      return respuestaError(
+        res,
+        resolucion.error.status,
+        resolucion.error.code,
+        resolucion.error.message,
+        resolucion.error.data
+      );
     }
 
-    const resultado = verificarSegundoFactor(usuario, code);
-
-    if (!resultado.ok) {
-      await registrarEvento({ req, id_usuario: usuario.id_usuario, email: usuario.email, tipo: 'mfa_fallido', exito: false });
-      return respuestaError(res, 401, 'MFA_INVALIDO', 'Código de verificación inválido.');
-    }
-
-    const cambios = { failed_login_attempts: 0, locked_until: null };
+    const { usuario, resultado } = resolucion;
     if (resultado.usadoRecuperacion) {
-      cambios.mfa_recovery_codes = resultado.codigosRestantes;
       await registrarEvento({ req, id_usuario: usuario.id_usuario, email: usuario.email, tipo: 'mfa_recuperacion_usada', exito: true });
-    } else {
-      cambios.mfa_last_step = resultado.step;
     }
-
-    await usuario.update(cambios);
     await registrarEvento({ req, id_usuario: usuario.id_usuario, email: usuario.email, tipo: 'login_exitoso', exito: true, detalle: { mfa: true } });
 
     return emitirSesion({ req, res, usuario, via: resolverVia(req) });
@@ -789,17 +985,23 @@ exports.cambiarEmail = async (req, res) => {
       return respuestaError(res, 409, 'EMAIL_NO_DISPONIBLE', 'No se pudo actualizar el correo.');
     }
 
-    await usuario.update({ email, email_verificado_at: null });
-    const { token, enlace } = await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION });
-    await SessionService.revocarTodasLasSesiones(usuario.id_usuario, 'email_cambiado', req.sesionId);
-    await registrarEvento({ req, id_usuario: usuario.id_usuario, email, tipo: 'email_cambiado', exito: true });
+    await usuario.update({ pending_email: email });
+    await crearTokenPersistido({ usuario, tipo: TIPO_TOKEN_VERIFICACION, destinoEmail: email });
+    await registrarEvento({
+      req,
+      id_usuario: usuario.id_usuario,
+      email: usuario.email,
+      tipo: 'email_cambio_solicitado',
+      exito: true,
+      detalle: { nuevo_email: email },
+    });
 
     return res.json({
       status: 'success',
-      message: 'Correo actualizado. Verifica tu nueva dirección para continuar.',
+      message: 'Enviamos un enlace de verificación a tu nuevo correo. Tu dirección actual permanecerá activa hasta confirmarlo.',
       data: {
         requiere_verificacion: true,
-        ...datosDevToken(token, enlace),
+        pending_email: email,
       },
     });
   } catch (error) {
@@ -841,6 +1043,10 @@ exports.listarSesiones = async (req, res) => {
 // DELETE /auth/sesiones/:id
 exports.revocarSesionPorId = async (req, res) => {
   try {
+    if (!UUID_RE.test(String(req.params.id || ''))) {
+      return respuestaError(res, 404, 'NO_ENCONTRADA', 'Sesión no encontrada.');
+    }
+
     const sesion = await Sesion.findOne({
       where: { id_sesion: req.params.id, id_usuario: req.usuario.id_usuario },
     });

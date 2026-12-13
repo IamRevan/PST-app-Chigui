@@ -1,4 +1,9 @@
+const mockTx = { LOCK: { UPDATE: 'UPDATE' } };
+
 jest.mock('../../../src/models', () => ({
+  sequelize: {
+    transaction: jest.fn((fn) => fn(mockTx)),
+  },
   Usuario: {
     findAll: jest.fn(),
     findByPk: jest.fn(),
@@ -10,8 +15,13 @@ jest.mock('../../../src/services/AuditService', () => ({
   registrarEvento: jest.fn().mockResolvedValue(undefined),
 }));
 
-const { Usuario } = require('../../../src/models');
+jest.mock('../../../src/services/SessionService', () => ({
+  revocarTodasLasSesiones: jest.fn().mockResolvedValue(undefined),
+}));
+
+const { sequelize, Usuario } = require('../../../src/models');
 const { registrarEvento } = require('../../../src/services/AuditService');
+const SessionService = require('../../../src/services/SessionService');
 const AdminController = require('../../../src/controllers/AdminController');
 
 const crearUsuario = (extra = {}) => ({
@@ -72,10 +82,11 @@ describe('AdminController', () => {
 
       await AdminController.cambiarRol(req, res);
 
-      expect(objetivo.update).toHaveBeenCalledWith({ rol: 'cocinero' });
+      expect(sequelize.transaction).toHaveBeenCalled();
+      expect(objetivo.update).toHaveBeenCalledWith({ rol: 'cocinero' }, { transaction: mockTx });
       expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
         tipo: 'rol_cambiado',
-        detalle: { de: 'vendedor', a: 'cocinero' },
+        detalle: { actor_id: 1, de: 'vendedor', a: 'cocinero' },
       }));
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
@@ -120,7 +131,7 @@ describe('AdminController', () => {
   });
 
   describe('cambiarEstado', () => {
-    test('desactiva una cuenta', async () => {
+    test('desactiva una cuenta, revoca sus sesiones activas y audita actor_id', async () => {
       const objetivo = crearUsuario();
       Usuario.findByPk.mockResolvedValue(objetivo);
       req.params.id = '3';
@@ -128,8 +139,35 @@ describe('AdminController', () => {
 
       await AdminController.cambiarEstado(req, res);
 
-      expect(objetivo.update).toHaveBeenCalledWith({ activo: false });
+      expect(sequelize.transaction).toHaveBeenCalled();
+      expect(objetivo.update).toHaveBeenCalledWith({ activo: false }, { transaction: mockTx });
+      expect(SessionService.revocarTodasLasSesiones).toHaveBeenCalledWith(
+        3,
+        'usuario_desactivado',
+        null,
+        { transaction: mockTx }
+      );
+      expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
+        tipo: 'usuario_desactivado',
+        detalle: { actor_id: 1, activo: false },
+      }));
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+    });
+
+    test('activar una cuenta no revoca sesiones', async () => {
+      const objetivo = crearUsuario({ activo: false });
+      Usuario.findByPk.mockResolvedValue(objetivo);
+      req.params.id = '3';
+      req.body.activo = true;
+
+      await AdminController.cambiarEstado(req, res);
+
+      expect(objetivo.update).toHaveBeenCalledWith({ activo: true }, { transaction: mockTx });
+      expect(SessionService.revocarTodasLasSesiones).not.toHaveBeenCalled();
+      expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
+        tipo: 'usuario_activado',
+        detalle: { actor_id: 1, activo: true },
+      }));
     });
 
     test('rechaza un valor no booleano', async () => {

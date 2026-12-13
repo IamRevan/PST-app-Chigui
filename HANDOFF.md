@@ -1,72 +1,61 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-10-22 — Fases 1, 2, 3.1–3.4 completadas y publicadas.
+> Última actualización: 2026-12-13 — Auditoría integral resuelta + migración a **PostgreSQL puro** (Backend, Web y Móvil).
 
 ## Qué es PanQueo
 
 Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 apps:
 
-- **`PanQueo/web/`** — la app principal (HTML+CSS+JS vanilla) conectada al backend real.
-- **`PanQueo/backend/`** — API Node+Express+Sequelize, **dual-dialecto: SQLite en dev, PostgreSQL en producción**.
-- **`PanQueo/app/`** — React Native/Expo con datos mock (no es prioridad ahora).
+- **`PanQueo/backend/`** — API Node + Express + Sequelize (**100% PostgreSQL**, sin SQLite). `panqueo` para dev, `panqueo_test` para Jest.
+- **`PanQueo/web/`** — App web principal (HTML + Tailwind + CSS + JS vanilla) conectada al backend real, con cookies httpOnly + CSRF y dark mode.
+- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, safe areas y soporte offline-first básico.
 
 ## Cómo correr el entorno
 
 ```bash
-cd PanQueo/backend && npm start          # API :3000 (sync auto de modelos en dev/SQLite)
-cd PanQueo/backend/scripts && node serve_web.js   # Web estática :5500
-cd PanQueo/backend && npm test           # 91/91 tests (jest)
-# Ver web en: http://localhost:5500 (usar ?r=<n> para cache-busting de JS/CSS)
-```
+# Backend API (:3000) — PostgreSQL obligatorio
+cd PanQueo/backend
+npm run migrate            # 19 migraciones (panqueo)
+npm start                  # API :3000 (graceful shutdown SIGTERM/SIGINT)
+npm test                   # 27/27 suites, 200/200 tests (sobre panqueo_test)
 
-- Usuario de prueba (SQLite): `fase3@panqueo.test` / `Panqueo_2026`
-- Tasa BCV vigente en dev: 42.5 Bs/USD
-- Datos de prueba: ingredientes Harina F (lote vencido), Harina Prueba, Sal; pedidos #1–#5; pedido #1 En Cocina con FIFO consumido.
+# Web estática (:5500)
+cd PanQueo/backend/scripts && node serve_web.js
+# Ver web en: http://localhost:5500 (usar ?r=<n> para cache-busting)
+
+# App móvil (Expo SDK 58)
+cd PanQueo/app
+npx expo start -c
+```
 
 ## Estado actual
 
-| Fase | Alcance | Commit |
-|------|---------|--------|
-| Fases 1–2 | Backend robusto (FIFO idempotente, transacciones), suite de tests 91/91 | `76cd432` |
-| 3.1 | Shell: sidebar escritorio, tokens dark/light, sheets, toasts, bimoneda | `aaa6910` |
-| 3.2 | Inventario/recetas/perfil/settings real contra API | `02dcff3` |
-| 3.3 | Pedidos multi-receta real + compras + consume FIFO | `56715ad` |
-| 3.3 UX | Dark completo de contenido, modales full-screen en escritorio | `f8a8ddf` |
-| 3.4 | Reportes (producción/mermas/trazabilidad FEFO) + calculadora de precios | `ca3f3e5` |
-| — | Formulario calculadora integrado al tema + README | `86041ca` |
+| Fase / Commit | Alcance |
+|---------------|---------|
+| `e1d75d2` | App móvil actualizada a Expo SDK 58, homologación UI y safe areas |
+| `52c4bf0` | Endurecimiento integral: auth/seguridad, MFA TOTP, SMTP, roles (`desarrollador`), paridad web-app |
+| `e88d5da` | Productos (costo neto + CRUD), Órdenes pendientes, Reportes Historial, precio automático |
+| Auditoría 2026-12-13 | PostgreSQL puro (sin SQLite), RBAC en todas las rutas, FIFO blindado sin lotes vencidos, multimoneda USD/Bs/EUR, Web sin XSS ni mocks, Móvil sin crashes + `Products` accesible + WCAG AA (`200/200` tests) |
 
 ## Identidad visual (NO negociable)
 
-- Amarillo `#ffc107`, marrón `#785900`, tipografías Inter + Poppins.
+- Amarillo `#ffc107` (con texto oscuro `#261a00` para contraste WCAG AA), marrón `#785900`, tipografías Inter + Poppins.
 - Capibara `SPARKLE.png` (avatar), muffin `PANQUEO ICONO.png` (logo).
-- **Prohibida** la paleta terracota de `web/Nueva Propuesta/` (esa carpeta es solo referencia de UX y **no se commitea**).
+- **Prohibida** la paleta terracota de `web/Nueva Propuesta/` (carpeta de referencia, **no se commitea**).
 
 ## Decisiones de arquitectura clave
 
-1. **FIFO/FEFO**: al pasar pedido a "En Cocina" se consume por lote con vencimiento más antiguo; idempotente; el log queda en `consumos_lote` con auditoría de violaciones FEFO en `/reportes/trazabilidad`.
-2. **Validación de stock del pedido nuevo va en el frontend** (cantidad × requerido > disponible); la API verifica solo 1 porción.
-3. **Bimoneda** (`PQ_CURRENCY` en localStorage): modos dual/usd/bs + tasa BCV; todos los montos pasan por `fmtMoneyHTML`.
-4. **Dark mode**: overrides de clases Tailwind del MVP en `web/css/shell.css` bajo `html.dark`; `color-scheme: dark` en la raíz.
-5. **Vistas full-screen** en escritorio: envoltorio runtime `wrapFullScreenViews()` (`.fsv-panel` 680px con backdrop y back-header sticky).
-6. Commits de git: autor `Samuel Jimenez <Samuel.ejimenez@hotmail.com>`, **mensajes sin acentos**, solo textos UI en español con acentos.
+1. **PostgreSQL único dialecto**: `database.js` y `sequelizeConfig.js` usan exclusivamente `postgres` con SSL verificado en prod (`DB_SSL_REJECT_UNAUTHORIZED !== 'false'`). No se usa `sequelize.sync()` en runtime; toda tabla/cambio va por migración (`19/19` aplicadas en `panqueo` y `panqueo_test`).
+2. **RBAC real en todas las rutas**: roles `admin`, `desarrollador`, `cocinero`, `vendedor`. `POST /finanzas/tasas*`, `POST /inventario/ajuste`, `DELETE /recetas`, `DELETE /clientes` y `GET /reportes/balance` restringidos a `admin`/`desarrollador`; `PedidoController.cambiarEstado` valida transiciones por rol.
+3. **FIFO/FEFO blindado**: filtra siempre `fecha_venc >= hoyVET()` y `cantidad_actual > 0` con `LOCK.UPDATE`, idempotencia real sobre `ConsumoLote`, máquina estricta `Por Preparar → En Cocina → Listo → Entregado` y endpoint acumulativo `POST /api/pedidos/validar-stock`.
+4. **Multimoneda y zona horaria VET**: `hoyVET()` (`America/Caracas`, UTC-4) centralizado en `TasaCambioService`; `POST /api/finanzas/tasas` hace upsert por `fecha_valor`; costeo y mermas normalizan cada lote (`USD`/`Bs`/`EUR`) a USD.
+5. **Seguridad cliente/servidor**: `showToast` usa DOM seguro (`textContent`), `escapeHtml` en todos los `innerHTML` de web, `TRUST_PROXY` parseado en `config.js`, `requireHttps` confía solo en `req.secure`, CSRF en tiempo constante (`TokenService.coincideHash`), `401 PASSWORD_INCORRECTA`/reauth no cierra sesión en web ni móvil, `mfa_token` de un solo uso con `jti` y `pending_email` para cambio de correo.
+6. **Commits de git**: autor `Samuel Jimenez <Samuel.ejimenez@hotmail.com>`, **mensajes sin acentos**.
 
-## Arreglos de bug recientes (conoce estos patrones)
+## Limitaciones conocidas y siguientes pasos
 
-- Los sheets se cierran con `display:none`/`.open` + animación (NO `opacity:0`) por bug de render fantasma.
-- Shapes de respuesta: clientes (`data.clientes`) y listas (`data.listas`) NO son arrays directos — manejar ambos.
-- No existe DELETE de pedidos ni de listas; "Completar" es idempotente.
-- `apiFetch` normaliza `res.data`; JWT Bearer; `/api/health` y `/auth/*` públicos; CORS abierto.
-
-## Pendiente (siguientes pasos)
-
-1. **Elegir y configurar PostgreSQL gratuito de producción** (Neon / Supabase / servidor propio) y probar `npm run migrate` con la migración `20261020000001-create-consumos-lote.js`.
-2. Redondear Fase 3: pulir lo que el usuario marque de diseño.
-3. Reportes mejorables: exportar CSV, filtros de rango de fechas en producción/mermas, gráfico simple.
-4. Pedidos #2/#3 quedaron en la DB dev por fallos de validación históricos — aceptados como datos de prueba.
-
-## Cómo verificar cambios de frontend
-
-- Refrescar con F5 o `?r=<n>`.
-- El backend también reinicia al cambiar su código (`node src/index.js`).
-- Screenshots: solo si la ventana del navegador es visible; si no, verificar por DOM (`getComputedStyle`).
+1. **Producto de alto impacto**: tabla `pagos_pedido` (multi-abono con método/referencia/tasa + recibo WhatsApp), cancelación de pedidos con reversa FIFO, bitácora persistente de ajustes/mermas (persistir `motivo`) y agenda de producción por fecha de entrega.
+2. **Seguridad / Ops**: cifrar `mfa_secret` en reposo (AES-256-GCM con clave env/KMS) y crear el usuario `panqueo_app` de privilegios mínimos en PostgreSQL.
+3. **Evolución de stack**: migración dedicada a **TypeScript + Prisma** sobre esta base ya saneada.
+4. **Pruebas E2E**: ejecutar smoke tests visuales en navegador y Expo Go contra la API real (y considerar Playwright / supertest HTTP).

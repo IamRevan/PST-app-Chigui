@@ -1,11 +1,18 @@
 const { Op } = require('sequelize');
 const { sequelize, LoteIngrediente, Ingrediente } = require('../models');
 
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+
+const sumarDiasISO = (fechaISO, dias) => {
+  const fecha = new Date(`${fechaISO}T00:00:00Z`);
+  fecha.setUTCDate(fecha.getUTCDate() + dias);
+  return fecha.toISOString().slice(0, 10);
+};
+
 class AlertasService {
   async getAlertasVencimiento() {
-    const hoy = new Date();
-    const dentroDe7Dias = new Date();
-    dentroDe7Dias.setDate(hoy.getDate() + 7);
+    const hoy = hoyVET();
+    const dentroDe7Dias = sumarDiasISO(hoy, 7);
 
     const lotesPorVencer = await LoteIngrediente.findAll({
       where: {
@@ -18,9 +25,12 @@ class AlertasService {
       order: [['fecha_venc', 'ASC']],
     });
 
+    const hoyMs = new Date(`${hoy}T00:00:00Z`).getTime();
+
     return lotesPorVencer.map((lote) => {
-      const diasRestantes = Math.ceil(
-        (new Date(lote.fecha_venc) - hoy) / (1000 * 60 * 60 * 24)
+      const vencISO = String(lote.fecha_venc).slice(0, 10);
+      const diasRestantes = Math.round(
+        (new Date(`${vencISO}T00:00:00Z`).getTime() - hoyMs) / (1000 * 60 * 60 * 24)
       );
       return {
         id_lote: lote.id_lote,
@@ -35,6 +45,8 @@ class AlertasService {
   }
 
   async getStockBajo() {
+    const hoy = hoyVET();
+
     const ingredientes = await Ingrediente.findAll({
       attributes: [
         'id_ingrediente',
@@ -55,6 +67,10 @@ class AlertasService {
           model: LoteIngrediente,
           attributes: [],
           required: false,
+          where: {
+            cantidad_actual: { [Op.gt]: 0 },
+            fecha_venc: { [Op.gte]: hoy },
+          },
         },
       ],
       group: [

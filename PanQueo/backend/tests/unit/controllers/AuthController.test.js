@@ -9,7 +9,12 @@ const SessionService = require('../../../src/services/SessionService');
 const { registrarEvento } = require('../../../src/services/AuditService');
 const TotpService = require('../../../src/services/TotpService');
 
+const mockTx = { LOCK: { UPDATE: 'UPDATE' } };
+
 jest.mock('../../../src/models', () => ({
+  sequelize: {
+    transaction: jest.fn((fn) => fn(mockTx)),
+  },
   Usuario: {
     findOne: jest.fn(),
     create: jest.fn(),
@@ -22,7 +27,7 @@ jest.mock('../../../src/models', () => ({
   TokenAuth: {
     findOne: jest.fn(),
     create: jest.fn(),
-    update: jest.fn(),
+    update: jest.fn().mockResolvedValue([1]),
   },
   AuthEvento: {
     findAll: jest.fn(),
@@ -115,6 +120,7 @@ describe('AuthController (endurecido)', () => {
     };
     SessionService.esClienteMovil.mockReturnValue(true);
     SessionService.crearSesion.mockResolvedValue(respuestaSesion());
+    TokenAuth.update.mockResolvedValue([1]);
   });
 
   describe('register', () => {
@@ -224,14 +230,15 @@ describe('AuthController (endurecido)', () => {
       expect(SessionService.crearSesion).not.toHaveBeenCalled();
     });
 
-    test('cuenta el intento fallido y responde genérico', async () => {
+    test('cuenta el intento fallido atómicamente y responde genérico', async () => {
       const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
       Usuario.findOne.mockResolvedValue(usuario);
+      Usuario.findByPk.mockResolvedValue(usuario);
       req.body = { email: 'ana@example.com', password: 'incorrecta' };
 
       await AuthController.login(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith({ failed_login_attempts: 1 });
+      expect(usuario.update).toHaveBeenCalledWith({ failed_login_attempts: 1 }, { transaction: mockTx });
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CREDENCIALES_INVALIDAS' }));
     });
@@ -314,14 +321,20 @@ describe('AuthController (endurecido)', () => {
       expect(save).not.toHaveBeenCalled();
     });
 
-    test('pide el segundo factor cuando MFA está activo', async () => {
-      Usuario.findOne.mockResolvedValue(crearUsuario({ mfa_enabled: true }));
+    test('pide el segundo factor cuando MFA está activo, sin reiniciar intentos fallidos y persistiendo jti', async () => {
+      const usuario = crearUsuario({ mfa_enabled: true, failed_login_attempts: 2 });
+      Usuario.findOne.mockResolvedValue(usuario);
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
 
+      expect(usuario.update).not.toHaveBeenCalledWith({ failed_login_attempts: 0, locked_until: null });
+      expect(TokenAuth.create).toHaveBeenCalledWith(expect.objectContaining({
+        id_usuario: 1,
+        tipo: 'mfa_challenge',
+      }));
       expect(jwt.sign).toHaveBeenCalledWith(
-        { id: 1, scope: 'mfa' },
+        expect.objectContaining({ id: 1, scope: 'mfa', jti: expect.any(String) }),
         expect.any(String),
         expect.objectContaining({ audience: 'mfa' })
       );
@@ -355,12 +368,12 @@ describe('AuthController (endurecido)', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TOKEN_INVALIDO' }));
     });
 
-    test('marca el correo como verificado y consume el token', async () => {
+    test('marca el correo como verificado y consume el token atómicamente', async () => {
       const usuario = crearUsuario({ email_verificado_at: null });
       const registro = {
+        id_token: 10,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 3600000),
-        update: jest.fn().mockResolvedValue(undefined),
       };
       TokenAuth.findOne.mockResolvedValue(registro);
       Usuario.findByPk.mockResolvedValue(usuario);
@@ -368,9 +381,65 @@ describe('AuthController (endurecido)', () => {
 
       await AuthController.verificarEmail(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith({ email_verificado_at: expect.any(Date) });
-      expect(registro.update).toHaveBeenCalledWith({ usado_at: expect.any(Date) });
+      expect(TokenAuth.update).toHaveBeenCalledWith(
+        { usado_at: expect.any(Date) },
+        expect.objectContaining({
+          where: { id_token: 10, usado_at: null },
+          transaction: mockTx,
+        })
+      );
+      expect(usuario.update).toHaveBeenCalledWith(
+        { email_verificado_at: expect.any(Date) },
+        { transaction: mockTx }
+      );
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+    });
+
+    test('promueve pending_email a email al confirmar el token de verificación', async () => {
+      const usuario = crearUsuario({
+        email: 'viejo@example.com',
+        pending_email: 'nuevo@example.com',
+        email_verificado_at: new Date(),
+      });
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 11,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 3600000),
+      });
+      Usuario.findByPk.mockResolvedValue(usuario);
+      Usuario.findOne.mockResolvedValue(null);
+      req.body = { token: 'token-cambio-email' };
+
+      await AuthController.verificarEmail(req, res);
+
+      expect(usuario.update).toHaveBeenCalledWith(
+        {
+          email: 'nuevo@example.com',
+          pending_email: null,
+          email_verificado_at: expect.any(Date),
+        },
+        { transaction: mockTx }
+      );
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+    });
+
+    test('cambiarEmail guarda en pending_email sin sobrescribir email ni borrar email_verificado_at', async () => {
+      const fechaOriginal = new Date('2026-01-01T00:00:00Z');
+      const usuario = crearUsuario({ email: 'ana@example.com', email_verificado_at: fechaOriginal });
+      req.usuario = usuario;
+      req.body = { password: 'correcta', email: 'nueva@example.com' };
+      Usuario.findByPk.mockResolvedValue(usuario);
+      Usuario.findOne.mockResolvedValue(null);
+
+      await AuthController.cambiarEmail(req, res);
+
+      expect(usuario.update).toHaveBeenCalledWith({ pending_email: 'nueva@example.com' });
+      expect(usuario.email).toBe('ana@example.com');
+      expect(usuario.email_verificado_at).toBe(fechaOriginal);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
+        status: 'success',
+        data: { requiere_verificacion: true, pending_email: 'nueva@example.com' },
+      }));
     });
 
     test('reenviar verificación responde igual aunque el correo no exista', async () => {
@@ -400,12 +469,12 @@ describe('AuthController (endurecido)', () => {
       }));
     });
 
-    test('restablece la contraseña, consume el token y revoca sesiones', async () => {
+    test('restablece la contraseña, consume el token atómicamente y revoca sesiones', async () => {
       const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
       const registro = {
+        id_token: 20,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 600000),
-        update: jest.fn().mockResolvedValue(undefined),
       };
       TokenAuth.findOne.mockResolvedValue(registro);
       Usuario.findByPk.mockResolvedValue(usuario);
@@ -417,9 +486,44 @@ describe('AuthController (endurecido)', () => {
         password: 'nueva frase segura',
         failed_login_attempts: 0,
         locked_until: null,
-      }));
+      }), { transaction: mockTx });
       expect(SessionService.revocarTodasLasSesiones).toHaveBeenCalledWith(1, 'password_restablecida');
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+    });
+
+    test('rechaza restablecimiento de contraseña si el usuario está inactivo', async () => {
+      const usuarioInactivo = crearUsuario({ activo: false });
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 21,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 600000),
+      });
+      Usuario.findByPk.mockResolvedValue(usuarioInactivo);
+      req.body = { token: 'token-reset', password: 'nueva frase segura' };
+
+      await AuthController.restablecerPassword(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TOKEN_INVALIDO' }));
+      expect(usuarioInactivo.update).not.toHaveBeenCalled();
+    });
+
+    test('rechaza token ya consumido concurrentemente en restablecerPassword', async () => {
+      const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 22,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 600000),
+      });
+      TokenAuth.update.mockResolvedValueOnce([0]);
+      Usuario.findByPk.mockResolvedValue(usuario);
+      req.body = { token: 'token-reset', password: 'nueva frase segura' };
+
+      await AuthController.restablecerPassword(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TOKEN_INVALIDO' }));
+      expect(usuario.update).not.toHaveBeenCalled();
     });
   });
 
@@ -434,39 +538,109 @@ describe('AuthController (endurecido)', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'MFA_TOKEN_INVALIDO' }));
     });
 
-    test('valida el código TOTP y emite la sesión', async () => {
+    test('valida el código TOTP, consume el jti en transacción y emite la sesión', async () => {
       const secreto = TotpService.generarSecreto();
       const usuario = crearUsuario({ mfa_enabled: true, mfa_secret: secreto });
-      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa' });
+      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-1' });
       Usuario.findByPk.mockResolvedValue(usuario);
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 30,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 300000),
+      });
       req.body = { mfa_token: 'valido', code: TotpService.codigoActual(secreto) };
 
       await AuthController.verificarMfa(req, res);
 
+      expect(TokenAuth.update).toHaveBeenCalledWith(
+        { usado_at: expect.any(Date) },
+        expect.objectContaining({ where: { id_token: 30, usado_at: null }, transaction: mockTx })
+      );
       expect(usuario.update).toHaveBeenCalledWith(expect.objectContaining({
         mfa_last_step: expect.any(Number),
-      }));
+        failed_login_attempts: 0,
+        locked_until: null,
+      }), { transaction: mockTx });
       expect(SessionService.crearSesion).toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
 
-    test('acepta un código de recuperación y lo consume', async () => {
+    test('acepta un código de recuperación y lo consume atómicamente', async () => {
       const { codigos, hashes } = TotpService.generarCodigosRecuperacion(2);
       const usuario = crearUsuario({
         mfa_enabled: true,
         mfa_secret: TotpService.generarSecreto(),
         mfa_recovery_codes: hashes,
       });
-      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa' });
+      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-2' });
       Usuario.findByPk.mockResolvedValue(usuario);
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 31,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 300000),
+      });
       req.body = { mfa_token: 'valido', code: codigos[0] };
 
       await AuthController.verificarMfa(req, res);
 
       expect(usuario.update).toHaveBeenCalledWith(expect.objectContaining({
         mfa_recovery_codes: [hashes[1]],
-      }));
+      }), { transaction: mockTx });
       expect(SessionService.crearSesion).toHaveBeenCalled();
+    });
+
+    test('rechaza MFA cuando la cuenta está bloqueada (429)', async () => {
+      const usuario = crearUsuario({
+        mfa_enabled: true,
+        mfa_secret: TotpService.generarSecreto(),
+        locked_until: new Date(Date.now() + 10 * 60 * 1000),
+        estaBloqueado: () => true,
+      });
+      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-3' });
+      Usuario.findByPk.mockResolvedValue(usuario);
+      req.body = { mfa_token: 'valido', code: '123456' };
+
+      await AuthController.verificarMfa(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CUENTA_BLOQUEADA' }));
+    });
+
+    test('registra intento fallido al ingresar código MFA inválido', async () => {
+      const usuario = crearUsuario({
+        mfa_enabled: true,
+        mfa_secret: TotpService.generarSecreto(),
+        failed_login_attempts: 0,
+      });
+      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-4' });
+      Usuario.findByPk.mockResolvedValue(usuario);
+      TokenAuth.findOne.mockResolvedValue({
+        id_token: 32,
+        id_usuario: 1,
+        expira_at: new Date(Date.now() + 300000),
+      });
+      req.body = { mfa_token: 'valido', code: '000000' };
+
+      await AuthController.verificarMfa(req, res);
+
+      expect(usuario.update).toHaveBeenCalledWith({ failed_login_attempts: 1 }, { transaction: mockTx });
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'MFA_INVALIDO' }));
+    });
+
+    test('rechaza reutilización de mfa_token ya consumido', async () => {
+      const secreto = TotpService.generarSecreto();
+      const usuario = crearUsuario({ mfa_enabled: true, mfa_secret: secreto });
+      jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-ya-usado' });
+      Usuario.findByPk.mockResolvedValue(usuario);
+      TokenAuth.findOne.mockResolvedValue(null);
+      req.body = { mfa_token: 'reusado', code: TotpService.codigoActual(secreto) };
+
+      await AuthController.verificarMfa(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'MFA_TOKEN_INVALIDO' }));
+      expect(SessionService.crearSesion).not.toHaveBeenCalled();
     });
   });
 
@@ -510,6 +684,18 @@ describe('AuthController (endurecido)', () => {
 
       const cuerpo = res.json.mock.calls[0][0];
       expect(cuerpo.data[0]).toMatchObject({ id: 'sesion-1', actual: true });
+    });
+
+    test('revocarSesionPorId rechaza IDs no UUID con 404 sin consultar PostgreSQL', async () => {
+      const { Sesion } = require('../../../src/models');
+      req.usuario = crearUsuario();
+      req.params = { id: 'no-es-uuid' };
+
+      await AuthController.revocarSesionPorId(req, res);
+
+      expect(Sesion.findOne).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(404);
+      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'NO_ENCONTRADA' }));
     });
 
     test('lista eventos de autenticación del usuario', async () => {

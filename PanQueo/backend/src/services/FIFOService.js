@@ -1,11 +1,59 @@
 const { Op } = require('sequelize');
 const {
-  LoteIngrediente, Ingrediente, RecetaIngrediente, Pedido, DetallePedido,
+  LoteIngrediente, Ingrediente, RecetaIngrediente, Pedido, DetallePedido, ConsumoLote,
 } = require('../models');
-const ConsumoLote = require('../models/ConsumoLote');
 const sequelize = require('../config/database');
 
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const redondear2 = (n) => Math.round(n * 100) / 100;
+
 class FIFOService {
+  /**
+   * Agrega los requerimientos de ingredientes para una lista de líneas [{ id_receta, cantidad }].
+   */
+  async agregarRequerimientosDeLineas(lineas, { transaction, strict = false } = {}) {
+    if (!Array.isArray(lineas) || lineas.length === 0) {
+      return new Map();
+    }
+
+    const recetaIds = [...new Set(lineas.map((l) => Number(l.id_receta)))];
+    const recetaIngredientes = await RecetaIngrediente.findAll({
+      where: { id_receta: { [Op.in]: recetaIds } },
+      include: [{ model: Ingrediente }],
+      ...(transaction ? { transaction } : {}),
+    });
+
+    if (strict && recetaIngredientes.length === 0) {
+      throw new Error('Las recetas del pedido no tienen ingredientes registrados');
+    }
+
+    // Agregación: el mismo ingrediente puede venir de varias recetas en el pedido
+    const requerimientos = new Map(); // id_ingrediente -> { cantidad, nombre, unidad }
+    for (const linea of lineas) {
+      const idReceta = Number(linea.id_receta);
+      const cantidadLinea = parseFloat(linea.cantidad);
+      const mult = Number.isFinite(cantidadLinea) && cantidadLinea > 0 ? cantidadLinea : 1;
+      const ingredientesReceta = recetaIngredientes.filter((ri) => Number(ri.id_receta) === idReceta);
+
+      if (strict && ingredientesReceta.length === 0) {
+        throw new Error(`La receta ID ${idReceta} no tiene ingredientes registrados`);
+      }
+
+      for (const ri of ingredientesReceta) {
+        const necesita = redondear2(parseFloat(ri.cantidad_requerida) * mult);
+        const actual = requerimientos.get(ri.id_ingrediente) || {
+          cantidad: 0,
+          nombre: ri.Ingrediente?.nombre_ing || `ID ${ri.id_ingrediente}`,
+          unidad: ri.Ingrediente?.unidad_medida || '',
+        };
+        actual.cantidad = redondear2(actual.cantidad + necesita);
+        requerimientos.set(ri.id_ingrediente, actual);
+      }
+    }
+
+    return requerimientos;
+  }
+
   /**
    * Construye el requerimiento agregado de ingredientes de un pedido.
    * Fuente de verdad: pedido_detalles (multi-receta, con cantidad por receta).
@@ -28,71 +76,53 @@ class FIFOService {
       lineas = [{ id_receta: pedido.id_receta, cantidad: 1 }];
     }
 
-    const recetaIds = [...new Set(lineas.map((l) => l.id_receta))];
-    const recetaIngredientes = await RecetaIngrediente.findAll({
-      where: { id_receta: { [Op.in]: recetaIds } },
-      include: [{ model: Ingrediente }],
-      transaction,
-    });
-
-    if (recetaIngredientes.length === 0) {
-      throw new Error('Las recetas del pedido no tienen ingredientes registrados');
-    }
-
-    // Agregación: el mismo ingrediente puede venir de varias recetas en el pedido
-    const requerimientos = new Map(); // id_ingrediente -> { cantidad, nombre }
-    for (const linea of lineas) {
-      const ingredientesReceta = recetaIngredientes.filter((ri) => ri.id_receta === linea.id_receta);
-      if (ingredientesReceta.length === 0) {
-        throw new Error(`La receta ID ${linea.id_receta} no tiene ingredientes registrados`);
-      }
-      for (const ri of ingredientesReceta) {
-        const necesita = Math.round(parseFloat(ri.cantidad_requerida) * linea.cantidad * 100) / 100;
-        const actual = requerimientos.get(ri.id_ingrediente) || {
-          cantidad: 0,
-          nombre: ri.Ingrediente?.nombre_ing || `ID ${ri.id_ingrediente}`,
-        };
-        actual.cantidad = Math.round((actual.cantidad + necesita) * 100) / 100;
-        requerimientos.set(ri.id_ingrediente, actual);
-      }
-    }
-
-    return requerimientos;
+    return this.agregarRequerimientosDeLineas(lineas, { transaction, strict: true });
   }
 
   /**
-   * Implementa FIFO para consumir ingredientes de lotes.
-   * Ordena por fecha_venc ASC, consume el lote más antiguo primero.
-   * Si un lote no cubre la cantidad, toma el total y sigue con el siguiente.
-   * Si no hay suficiente stock total, hace rollback y lanza error.
+   * Implementa FEFO (FIFO por vencimiento) para consumir ingredientes de lotes NO vencidos.
+   * Bloquea pedido y lotes con FOR UPDATE en PostgreSQL para evitar condiciones de carrera.
+   * Idempotente vía estado del pedido + verificación real en `consumos_lote`.
    */
   async consumirIngredientes(idPedido, options = {}) {
     const transaction = options.transaction || await sequelize.transaction();
-    let ownTransaction = !options.transaction;
+    const ownTransaction = !options.transaction;
 
     try {
-      const pedido = await Pedido.findByPk(idPedido, { transaction });
+      const pedido = options.pedido || await Pedido.findByPk(idPedido, {
+        transaction,
+        lock: transaction.LOCK?.UPDATE,
+      });
       if (!pedido) throw new Error('Pedido no encontrado');
 
-      // Idempotencia (Regla 1): el inventario solo se descuenta una vez por pedido
-      if (pedido.estado_entrega === 'En Cocina') {
+      // Idempotencia real: verifica tanto estado como registros existentes en consumos_lote
+      const consumosExistentes = await ConsumoLote.count({
+        where: { id_pedido: idPedido },
+        transaction,
+      });
+      if (pedido.estado_entrega === 'En Cocina' || consumosExistentes > 0) {
         throw new Error('El pedido ya fue procesado a "En Cocina": el descuento de inventario ya se realizó');
+      }
+      if (pedido.estado_entrega !== 'Por Preparar') {
+        throw new Error(`No se puede descontar inventario de un pedido en estado "${pedido.estado_entrega}"`);
       }
 
       const requerimientos = await this.construirRequerimientos(idPedido, transaction);
       const ingredientIds = [...requerimientos.keys()];
+      const hoy = hoyVET();
 
-      // Obtener todos los lotes necesarios en una sola consulta ordenados por fecha_venc ASC (FIFO)
+      // Solo lotes útiles NO vencidos (fecha_venc >= hoyVET), con bloqueo pesimista
       const todosLosLotes = await LoteIngrediente.findAll({
         where: {
           id_ingrediente: { [Op.in]: ingredientIds },
           cantidad_actual: { [Op.gt]: 0 },
+          fecha_venc: { [Op.gte]: hoy },
         },
-        order: [['fecha_venc', 'ASC']],
+        order: [['fecha_venc', 'ASC'], ['id_lote', 'ASC']],
+        lock: transaction.LOCK?.UPDATE,
         transaction,
       });
 
-      // Agrupar lotes por id_ingrediente
       const lotesMap = new Map();
       for (const lote of todosLosLotes) {
         if (!lotesMap.has(lote.id_ingrediente)) {
@@ -101,10 +131,12 @@ class FIFOService {
         lotesMap.get(lote.id_ingrediente).push(lote);
       }
 
-      // 1. Validar primero que todos los ingredientes tengan stock suficiente
+      // 1. Validar stock útil suficiente para todos los ingredientes
       for (const [idIngrediente, req] of requerimientos.entries()) {
         const lotes = lotesMap.get(idIngrediente) || [];
-        const stockTotal = lotes.reduce((sum, l) => sum + parseFloat(l.cantidad_actual), 0);
+        const stockTotal = redondear2(
+          lotes.reduce((sum, l) => sum + parseFloat(l.cantidad_actual), 0)
+        );
 
         if (stockTotal < req.cantidad) {
           throw new Error(
@@ -114,51 +146,56 @@ class FIFOService {
         }
       }
 
-      // 2. Descontar en memoria y recolectar lotes modificados + trazabilidad
+      // 2. Descontar en memoria redondeando en cada paso para evitar residuos < 0.01
       const lotesModificados = [];
       const consumosParaLog = [];
       for (const [idIngrediente, req] of requerimientos.entries()) {
-        let cantidadRequerida = req.cantidad;
+        let cantidadRequerida = redondear2(req.cantidad);
         const lotes = lotesMap.get(idIngrediente) || [];
 
         for (const lote of lotes) {
           if (cantidadRequerida <= 0) break;
 
-          const disponible = parseFloat(lote.cantidad_actual);
+          const disponible = redondear2(parseFloat(lote.cantidad_actual));
+          if (disponible <= 0) continue;
+
           let consumido;
           if (disponible >= cantidadRequerida) {
-            lote.cantidad_actual = (disponible - cantidadRequerida).toFixed(2);
+            lote.cantidad_actual = redondear2(disponible - cantidadRequerida).toFixed(2);
             consumido = cantidadRequerida;
             cantidadRequerida = 0;
           } else {
             lote.cantidad_actual = 0;
             consumido = disponible;
-            cantidadRequerida -= disponible;
+            cantidadRequerida = redondear2(cantidadRequerida - disponible);
           }
+
+          const consumidoRedondeado = redondear2(consumido);
+          if (consumidoRedondeado <= 0) continue;
+
           lotesModificados.push(lote);
-          // Trazabilidad FEFO (Fase 3.4): registrar qué lote alimentó este pedido
           consumosParaLog.push({
             id_pedido: idPedido,
             id_lote: lote.id_lote,
             id_ingrediente: lote.id_ingrediente,
-            cantidad_consumida: Math.round(consumido * 100) / 100,
+            cantidad_consumida: consumidoRedondeado,
           });
         }
       }
 
-      // 3. Guardar en paralelo solo los lotes modificados
-      if (lotesModificados.length > 0) {
-        await Promise.all(lotesModificados.map((lote) => lote.save({ transaction })));
+      // 3. Guardar lotes modificados secuencialmente en la misma conexión transaccional de Postgres
+      for (const lote of lotesModificados) {
+        await lote.save({ transaction });
       }
-
-      // 4. Log de trazabilidad FEFO dentro de la misma transacción
       if (consumosParaLog.length > 0) {
         await ConsumoLote.bulkCreate(consumosParaLog, { transaction });
       }
 
-      // Actualizar estado del pedido
+      // 4. Actualizar estado del pedido (sin doble UPDATE si el caller guarda la misma instancia)
       pedido.estado_entrega = 'En Cocina';
-      await pedido.save({ transaction });
+      if (!options.skipPedidoSave) {
+        await pedido.save({ transaction });
+      }
 
       if (ownTransaction) await transaction.commit();
       return { success: true, message: 'Ingredientes consumidos correctamente' };
@@ -168,19 +205,20 @@ class FIFOService {
     }
   }
 
-  async verificarStockSuficiente(idReceta) {
-    const recetaIngredientes = await RecetaIngrediente.findAll({
-      where: { id_receta: idReceta },
-      include: [{ model: Ingrediente }],
-    });
+  /**
+   * Verifica stock útil NO vencido acumulando ingredientes compartidos entre múltiples recetas.
+   * @param {Array<{ id_receta: number, cantidad?: number }>} items
+   */
+  async verificarStockMultiReceta(items) {
+    const requerimientos = await this.agregarRequerimientosDeLineas(items, { strict: false });
 
-    if (recetaIngredientes.length === 0) {
+    if (requerimientos.size === 0) {
       return { suficiente: true, detalles: [] };
     }
 
-    const ingredientIds = recetaIngredientes.map((ri) => ri.id_ingrediente);
+    const ingredientIds = [...requerimientos.keys()];
+    const hoy = hoyVET();
 
-    // Consulta agregada única para sumar stock disponible por ingrediente
     const stockTotales = await LoteIngrediente.findAll({
       attributes: [
         'id_ingrediente',
@@ -189,6 +227,7 @@ class FIFOService {
       where: {
         id_ingrediente: { [Op.in]: ingredientIds },
         cantidad_actual: { [Op.gt]: 0 },
+        fecha_venc: { [Op.gte]: hoy },
       },
       group: ['id_ingrediente'],
       raw: true,
@@ -196,24 +235,38 @@ class FIFOService {
 
     const stockMap = new Map();
     for (const item of stockTotales) {
-      stockMap.set(item.id_ingrediente, parseFloat(item.total_stock || 0));
+      stockMap.set(Number(item.id_ingrediente), redondear2(parseFloat(item.total_stock || 0)));
     }
 
-    const resultados = recetaIngredientes.map((ri) => {
-      const cantidadRequerida = parseFloat(ri.cantidad_requerida);
-      const stockDisponible = stockMap.get(ri.id_ingrediente) || 0;
-
-      return {
-        ingrediente: ri.Ingrediente?.nombre_ing || `ID ${ri.id_ingrediente}`,
-        requerido: cantidadRequerida,
+    const detalles = [];
+    for (const [idIngrediente, req] of requerimientos.entries()) {
+      const stockDisponible = stockMap.get(Number(idIngrediente)) || 0;
+      detalles.push({
+        id_ingrediente: idIngrediente,
+        ingrediente: req.nombre,
+        unidad: req.unidad,
+        requerido: req.cantidad,
         disponible: stockDisponible,
-        suficiente: stockDisponible >= cantidadRequerida,
-      };
-    });
+        suficiente: stockDisponible >= req.cantidad,
+      });
+    }
 
     return {
-      suficiente: resultados.every((r) => r.suficiente),
-      detalles: resultados,
+      suficiente: detalles.every((d) => d.suficiente),
+      detalles,
+    };
+  }
+
+  async verificarStockSuficiente(idReceta) {
+    const resultado = await this.verificarStockMultiReceta([{ id_receta: idReceta, cantidad: 1 }]);
+    return {
+      suficiente: resultado.suficiente,
+      detalles: resultado.detalles.map(({ ingrediente, requerido, disponible, suficiente }) => ({
+        ingrediente,
+        requerido,
+        disponible,
+        suficiente,
+      })),
     };
   }
 }

@@ -42,18 +42,28 @@ export const useData = (endpoint, cacheKey, options = {}) => {
         if (typeof opts.transform === "function") {
           responseData = opts.transform(responseData);
         } else if (responseData && !Array.isArray(responseData)) {
-          if (Array.isArray(responseData.pedidos)) {
-            responseData = responseData.pedidos;
-          } else if (Array.isArray(responseData.clientes)) {
-            responseData = responseData.clientes;
-          } else if (Array.isArray(responseData.ingredientes)) {
-            responseData = responseData.ingredientes;
-          } else if (Array.isArray(responseData.recetas)) {
-            responseData = responseData.recetas;
-          } else if (Array.isArray(responseData.listas)) {
-            responseData = responseData.listas;
-          } else if (Array.isArray(responseData.rows)) {
-            responseData = responseData.rows;
+          // No desenvolver objetos de reporte/resumen que contienen métricas junto a listas
+          const isReportSummary =
+            responseData.totalProducido !== undefined ||
+            responseData.producidosPorReceta !== undefined ||
+            responseData.totalLotesVencidos !== undefined ||
+            responseData.totalRegistros !== undefined ||
+            responseData.totalAbonado !== undefined;
+
+          if (!isReportSummary) {
+            if (Array.isArray(responseData.pedidos)) {
+              responseData = responseData.pedidos;
+            } else if (Array.isArray(responseData.clientes)) {
+              responseData = responseData.clientes;
+            } else if (Array.isArray(responseData.ingredientes)) {
+              responseData = responseData.ingredientes;
+            } else if (Array.isArray(responseData.recetas)) {
+              responseData = responseData.recetas;
+            } else if (Array.isArray(responseData.listas)) {
+              responseData = responseData.listas;
+            } else if (Array.isArray(responseData.rows)) {
+              responseData = responseData.rows;
+            }
           }
         }
 
@@ -63,21 +73,31 @@ export const useData = (endpoint, cacheKey, options = {}) => {
         }
       } catch (err) {
         console.warn(`Error fetching ${endpoint}:`, err.message);
-        setIsOffline(true);
-        if (!opts.silentFail) {
-          setError(err.message || "Error de conexión");
-        }
+        const hasHttpResponse = Boolean(err.response || err.status);
 
-        // Intentar cargar de caché si falla la red
-        if (cacheKey) {
-          try {
-            const cached = await getItem(cacheKey);
-            if (cached) {
-              setData(cached);
-              setError(null);
+        if (hasHttpResponse) {
+          // Errores HTTP 4xx/5xx del servidor NO son estado offline ni se ocultan con caché vieja
+          setIsOffline(false);
+          if (!opts.silentFail) {
+            setError(err.message || `Error del servidor (${err.status})`);
+          }
+        } else {
+          setIsOffline(true);
+          if (!opts.silentFail) {
+            setError(err.message || "Error de conexión");
+          }
+
+          // Intentar cargar de caché solo cuando falla la conectividad de red
+          if (cacheKey) {
+            try {
+              const cached = await getItem(cacheKey);
+              if (cached) {
+                setData(cached);
+                setError(null);
+              }
+            } catch (cacheErr) {
+              console.warn("Error reading cache:", cacheErr);
             }
-          } catch (cacheErr) {
-            console.warn("Error reading cache:", cacheErr);
           }
         }
       } finally {

@@ -14,8 +14,13 @@
   --pq-on-surface-muted: #4f4632;
   --pq-outline: #827660;
   --pq-primary-container: #ffc107;
-  --pq-on-primary-container: #6d5100;
+  --pq-on-primary-container: #261a00;
   --pq-error-container: #ffdad6;
+  --pq-on-error-container: #93000a;
+  --pq-success-text: #1b5e20;
+  --pq-danger-text: #ba1a1a;
+  --pq-warn-text: #8c5300;
+  --pq-accent-text: #785900;
   --pq-shadow: 0 1px 3px rgba(0, 0, 0, 0.07);
 }
 
@@ -31,9 +36,108 @@ html.dark {
   --pq-primary-container: #ffc107;
   --pq-on-primary-container: #261a00;
   --pq-error-container: #5c1a1a;
+  --pq-on-error-container: #ffb4ab;
+  --pq-success-text: #7ce17b;
+  --pq-danger-text: #ff8a80;
+  --pq-warn-text: #ffd76f;
+  --pq-accent-text: #fabd00;
   --pq-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
   /* Widgets nativos (selects, ranges, scrollbars) integrados al tema oscuro */
   color-scheme: dark;
+}
+
+::selection {
+  background: rgba(255, 193, 7, 0.35);
+  color: inherit;
+}
+
+/* Foco visible WCAG 2.4.7 en todos los controles interactivos */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #785900 !important;
+  outline-offset: 2px;
+}
+html.dark :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline-color: #fabd00 !important;
+}
+
+/* Numeración tabular en KPIs y totales */
+.kpi-value, .pq-money-dual, .pq-money-bs, #new-order-total {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Botón secundario (MFA "Generar secreto", tasas manuales, etc.) */
+.btn-secondary {
+  background: var(--pq-surface-2);
+  color: var(--pq-on-surface);
+  border: 1px solid rgba(120, 89, 0, 0.25);
+}
+.btn-secondary:hover { background: var(--pq-surface-3); }
+html.dark .btn-secondary {
+  background: var(--pq-surface-2);
+  color: var(--pq-on-surface);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+html.dark .btn-secondary:hover { background: var(--pq-surface-3); }
+
+/* Botones de ícono con área táctil accesible (>=40px) */
+.top-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 999px; border: 0;
+  background: transparent; color: var(--pq-on-surface-muted);
+  cursor: pointer; flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+}
+.top-icon-btn:hover { background: var(--pq-surface-1); color: var(--pq-accent-text); }
+.top-icon-btn .material-symbols-outlined { font-size: 22px; }
+html.dark .top-icon-btn { color: var(--pq-on-surface); }
+html.dark .top-icon-btn:hover { background: var(--pq-surface-2); color: #fabd00; }
+
+.pq-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 38px; min-height: 38px; padding: 6px;
+  border: 0; border-radius: 10px; background: transparent; cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.pq-icon-btn:hover { background: rgba(120, 89, 0, 0.1); }
+html.dark .pq-icon-btn:hover { background: rgba(250, 189, 0, 0.14); }
+
+/* Quick items como <button> accesibles */
+button.quick-item {
+  width: 100%; border: 0; border-bottom: 1px solid #f0eded;
+  background: transparent; text-align: left; font: inherit; color: inherit;
+}
+button.quick-item:last-child { border-bottom: none; }
+
+/* Menú "Más" móvil/tablet (<1024px) */
+.pq-more-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+.pq-more-item {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 52px; padding: 12px 14px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 14px;
+  background: var(--pq-surface-1);
+  color: var(--pq-on-surface);
+  font-family: Inter, sans-serif; font-size: 13px; font-weight: 600;
+  text-align: left; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.pq-more-item:hover {
+  background: rgba(255, 193, 7, 0.16);
+  border-color: rgba(255, 193, 7, 0.5);
+}
+.pq-more-item .material-symbols-outlined {
+  color: var(--pq-accent-text);
+  font-size: 22px;
+  flex-shrink: 0;
+}
+html.dark .pq-more-item {
+  background: var(--pq-surface-2);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 /* ---------- MODO OSCURO: overrides de clases Tailwind del MVP ---------- */
@@ -51,17 +155,33 @@ html.dark .text-on-surface { color: var(--pq-on-surface) !important; }
 html.dark .text-on-surface-variant { color: var(--pq-on-surface-muted) !important; }
 html.dark .text-outline { color: var(--pq-outline) !important; }
 html.dark .text-secondary { color: var(--pq-on-surface-muted) !important; }
-html.dark .border-surface-variant { border-color: var(--pq-surface-3) !important; }
+html.dark .border-surface-variant { border-color: rgba(255, 255, 255, 0.12) !important; }
 html.dark .border-outline-variant { border-color: var(--pq-outline) !important; }
 html.dark .bg-surface { background-color: var(--pq-bg) !important; }
 html.dark .bg-\[\#FFF8E1\] { background-color: rgba(255, 193, 7, 0.15) !important; }
 html.dark .bg-\[\#FFC107\] { background-color: #ffc107 !important; color: #261a00 !important; }
 html.dark .text-\[\#757575\] { color: var(--pq-on-surface-muted) !important; }
+html.dark .text-primary { color: #fabd00 !important; }
+html.dark .text-error { color: #ff8a80 !important; }
+html.dark .text-tertiary { color: #7ce17b !important; }
 html.dark .bg-gray-100 { background-color: var(--pq-surface-3) !important; }
 html.dark .text-gray-600 { color: var(--pq-on-surface-muted) !important; }
 html.dark .bg-blue-50 { background-color: rgba(33, 150, 243, 0.18) !important; }
-html.dark .border-surface-variant { border-color: rgba(255, 255, 255, 0.12) !important; }
-html.dark .card-shadow { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
+html.dark .bg-blue-100 { background-color: rgba(33, 150, 243, 0.22) !important; }
+html.dark .text-blue-600, html.dark .text-blue-700 { color: #82b1ff !important; }
+html.dark .input-focus-effect:focus-within { background-color: rgba(255, 193, 7, 0.08) !important; }
+html.dark .input-underline:focus { background: rgba(255, 193, 7, 0.1) !important; }
+html.dark .btn-outline { border-color: var(--pq-outline); color: var(--pq-on-surface); }
+html.dark .btn-outline:hover { background: var(--pq-surface-2); }
+html.dark .app-name { color: #fabd00; }
+html.dark .auth-card h2, html.dark .auth-subtitle, html.dark .auth-footer-text { color: var(--pq-on-surface); }
+html.dark .auth-footer-text a, html.dark .forgot-link { color: #fabd00; }
+html.dark .security-badge { background: rgba(255, 193, 7, 0.12); border-color: rgba(255, 193, 7, 0.3); }
+html.dark .security-check, html.dark .security-text { color: #ffd76f; }
+html.dark .inactive-pill { background-color: var(--pq-surface-2) !important; color: var(--pq-on-surface-muted) !important; }
+html.dark .bottom-nav .nav-item { color: var(--pq-on-surface-muted); }
+html.dark .bottom-nav .nav-item.active { background: #ffc107; color: #261a00; }
+html.dark .card-shadow { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); border-color: rgba(255, 255, 255, 0.06); }
 html.dark .kpi-card { background: var(--pq-surface); }
 html.dark .kpi-yellow .kpi-value { color: #ffd76f; }
 html.dark .kpi-red .kpi-value { color: #ff8a80; }
@@ -97,12 +217,6 @@ html.dark .greeting { color: #fabd00; }
 html.dark .greeting-sub { color: var(--pq-on-surface-muted); }
 /* Barra superior (donde están perfil y tasa BCV): iconos y bordes visibles */
 html.dark .top-bar .app-title { color: #fabd00; }
-html.dark .top-bar .notif-icon { color: var(--pq-on-surface); }
-html.dark .top-bar .notif-icon:hover { color: #fabd00; }
-html.dark .currency-toggle { background: var(--pq-surface-2); color: var(--pq-on-surface-muted); }
-html.dark .currency-toggle .curr-btn.active { background: #ffc107; color: #261a00; }
-/* Sheet de la tasa BCV: su color está puesto inline (#785900), se revierte aquí */
-html.dark #pq-tasa-current { color: #fabd00 !important; }
 /* Tab Perfil */
 html.dark .profile-card, html.dark .stats-card, html.dark .quick-access {
   background: var(--pq-surface) !important;
@@ -186,6 +300,7 @@ html.dark .pq-sidebar-footer { background: var(--pq-surface-2); }
 
 @media (min-width: 1024px) {
   .pq-sidebar { display: flex; }
+  .pq-mobile-menu-btn { display: none; }
   /* La app deja de ser una columna de teléfono y ocupa el escritorio */
   #main-app { max-width: none; }
   #main-app > .top-bar { margin-left: 250px; }
@@ -202,9 +317,13 @@ html.dark .pq-sidebar-footer { background: var(--pq-surface-2); }
   #main-app > .main-content .fixed.bottom-24.right-4 { bottom: 24px; }
 }
 
-/* Banda intermedia (tablet/chica de escritorio): columnas más respirables */
+/* Banda intermedia (tablet/chica de escritorio): columnas alineadas */
 @media (min-width: 561px) and (max-width: 1023px) {
-  #main-app, #main-app > .main-content { max-width: 620px; }
+  #main-app,
+  #main-app > .main-content,
+  #main-app > .bottom-nav,
+  .full-screen-view,
+  .pq-order-bar { max-width: 620px; }
 }
 
 /* Wrapper de vistas full-screen: transparente fuera de desktop */
@@ -252,8 +371,9 @@ html.dark .pq-sidebar-footer { background: var(--pq-surface-2); }
     border-bottom: 1px solid rgba(0, 0, 0, 0.07);
     border-radius: 20px 20px 0 0;
   }
-  /* La barra flotante del nuevo pedido queda anclada al viewport */
-  .fsv-panel .fixed.bottom-24 { bottom: 40px; }
+  /* La barra flotante del nuevo pedido coincide con el ancho del modal desktop */
+  .fsv-panel .pq-order-bar-wrap { bottom: 24px; }
+  .fsv-panel .pq-order-bar { max-width: 632px; }
 }
 
 /* ---------- CAMPOS DE FORMULARIO EN SHEETS ---------- */
@@ -309,26 +429,22 @@ html.dark .input-icon, html.dark .input-eye { color: var(--pq-on-surface-muted);
 html.dark .pq-rep-tab.active { color: #fabd00; }
 
 /* ---------- PILA DE MONEDA (BIMONEDA) ---------- */
-.pq-rate-pill {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.pq-currency-tag { white-space: nowrap; }
 .theme-toggle-btn {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; border-radius: 999px; border: 0; cursor: pointer;
-  background: var(--pq-surface-1); color: var(--pq-on-surface);
+  width: 40px; height: 40px; border-radius: 999px; border: 0; cursor: pointer;
+  background: var(--pq-surface-1); color: var(--pq-on-surface); flex-shrink: 0;
 }
-.theme-toggle-btn .material-symbols-outlined { font-size: 19px; }
+.theme-toggle-btn .material-symbols-outlined { font-size: 20px; }
 
 .pq-rate-pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 6px 12px; border-radius: 999px; cursor: pointer; user-select: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; user-select: none;
+  white-space: nowrap; flex-shrink: 0;
   background: var(--pq-surface-1);
   border: 1px solid rgba(0, 0, 0, 0.08);
   font-size: 12px; color: var(--pq-on-surface-muted);
 }
-@media (max-width: 480px) { .pq-rate-pill { font-size: 10px; padding: 5px 9px; gap: 6px; } }
+@media (max-width: 480px) { .pq-rate-pill { font-size: 10px; padding: 3px 8px; gap: 4px; } }
 /* En pantallas muy angostas se oculta la etiqueta de modo para que quepan USD y EUR */
 @media (max-width: 420px) { .pq-currency-tag { display: none; } }
 html.dark .pq-rate-pill { background: var(--pq-surface-2); border-color: rgba(255,255,255,0.08); }
@@ -340,7 +456,7 @@ html.dark .pq-rate-symbol { color: #fabd00; }
 html.dark .pq-rate-sep { background: rgba(255, 255, 255, 0.14); }
 /* Chips de tasa: el activo es la tasa con la que se calculan los Bs. */
 button.pq-rate-item {
-  background: none; border: 0; margin: 0; padding: 2px 7px; border-radius: 999px;
+  background: none; border: 0; margin: 0; padding: 5px 8px; min-height: 30px; border-radius: 999px;
   font: inherit; color: inherit; cursor: pointer; line-height: 1.2;
   transition: background 0.15s ease, color 0.15s ease;
 }
@@ -356,11 +472,12 @@ html.dark button.pq-rate-item.active { background: #fabd00; }
 }
 .pq-rate-dot.off { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.16); }
 .pq-currency-tag {
-  padding: 2px 8px; border-radius: 999px; background: #ffc107; color: #261a00;
+  white-space: nowrap; border: 0; cursor: pointer; min-height: 28px;
+  padding: 4px 9px; border-radius: 999px; background: #ffc107; color: #261a00;
   font-weight: 700; font-size: 10px;
 }
 .pq-money-dual { display: flex; flex-direction: column; gap: 1px; align-items: flex-end; }
-.pq-money-bs { font-size: 0.72em; opacity: 0.65; font-weight: 500; }
+.pq-money-bs { font-size: 0.76em; color: var(--pq-on-surface-muted); font-weight: 500; }
 
 /* ---------- SHEET DE TASAS BCV ---------- */
 .pq-tasa-grid {
@@ -501,9 +618,12 @@ html.dark .pq-tasa-card strong { color: #fabd00; }
 .pq-sheet h3 { font-family: Poppins, sans-serif; font-size: 17px; margin-bottom: 4px; }
 .pq-sheet .pq-sheet-sub { font-size: 12px; color: var(--pq-on-surface-muted); margin-bottom: 14px; }
 .pq-sheet-close {
-  position: absolute; top: 12px; right: 12px; border: 0; background: transparent;
-  cursor: pointer; color: var(--pq-on-surface-muted); border-radius: 999px; padding: 4px;
+  position: absolute; top: 8px; right: 8px; border: 0; background: transparent;
+  cursor: pointer; color: var(--pq-on-surface-muted); border-radius: 999px;
+  min-width: 40px; min-height: 40px;
+  display: inline-flex; align-items: center; justify-content: center;
 }
+.pq-sheet-close:hover { background: var(--pq-surface-1); color: var(--pq-on-surface); }
 
 /* ---------- AUTENTICACIÓN: avisos, enlaces de desarrollo y seguridad ---------- */
 .auth-container > .error-message,
@@ -521,17 +641,6 @@ html.dark .auth-notice.is-error { background: #3a1b1b; color: #ffb4ab; border-co
 .auth-hint { font-size: 12px; line-height: 1.45; color: #625f4d; margin: 2px 0 6px; }
 html.dark .auth-hint { color: var(--pq-on-surface-muted); }
 .auth-link-row { text-align: center; margin-top: 10px; }
-
-.dev-link-panel {
-  width: min(420px, 100%); margin: 12px auto 0; padding: 14px;
-  border-radius: 14px; border: 1px dashed #ffc107; background: #fffdf2;
-  font-size: 13px; color: #4a4636;
-}
-.dev-link-panel > p:first-child { font-weight: 700; margin-bottom: 8px; }
-.dev-link-panel code { display: block; word-break: break-all; font-size: 12px; background: rgba(0,0,0,0.05); padding: 8px; border-radius: 8px; }
-.dev-link-actions { display: flex; gap: 8px; margin: 10px 0 6px; flex-wrap: wrap; }
-html.dark .dev-link-panel { background: #2a2618; border-color: #6b5a1f; color: #f0e6c8; }
-html.dark .dev-link-panel code { background: rgba(255,255,255,0.08); }
 
 .pq-input {
   width: 100%; box-sizing: border-box; padding: 12px 14px;
@@ -592,5 +701,16 @@ html.dark .sec-danger-btn { border-color: #7a3a37; color: #ffb4ab; }
 .sec-event-dot { width: 8px; height: 8px; border-radius: 50%; background: #4caf50; flex-shrink: 0; }
 .sec-event-dot.is-error { background: #ba1a1a; }
 .sec-status { font-weight: 700; }
-.sec-status.is-on { color: #1b7a36; }
+.sec-status.is-on { color: var(--pq-success-text); }
+
+/* ---------- ACCESIBILIDAD: MOVIMIENTO REDUCIDO (WCAG 2.3.3) ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .sprinkle { display: none !important; }
+}
 

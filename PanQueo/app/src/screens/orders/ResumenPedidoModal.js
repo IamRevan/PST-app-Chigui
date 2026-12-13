@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   Alert,
   ScrollView,
   TextInput,
-  ActivityIndicator,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input } from "../../components/ui";
@@ -15,6 +14,7 @@ import { SheetModal, CenterModal } from "../../components/ui/Modal";
 import { colors, typography, spacing, borderRadius } from "../../lib/theme";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
+import { hoyLocalISO } from "../../lib/utils/constants";
 import { useCurrency } from "../../lib/currency";
 import { useClientes } from "../../lib/hooks/useClientes";
 
@@ -35,14 +35,21 @@ export const ResumenPedidoModal = ({
   const [clienteId, setClienteId] = useState(initialClienteId);
   const [delivery, setDelivery] = useState(false);
   const [direccion, setDireccion] = useState("");
-  const [fechaEntrega, setFechaEntrega] = useState(
-    new Date(Date.now() + 86400000).toISOString().split("T")[0],
-  );
+  const [fechaEntrega, setFechaEntrega] = useState(() => hoyLocalISO(1));
   const [estadoPago, setEstadoPago] = useState("Pendiente");
   const [montoAbonado, setMontoAbonado] = useState("");
   const [saving, setSaving] = useState(false);
   const [validatingStock, setValidatingStock] = useState(false);
   const [stockFaltantes, setStockFaltantes] = useState(null);
+
+  useEffect(() => {
+    if (visible) {
+      if (initialClienteId) setClienteId(String(initialClienteId));
+      setFechaEntrega(hoyLocalISO(1));
+      setStockFaltantes(null);
+      setShowClienteSelector(false);
+    }
+  }, [visible, initialClienteId]);
 
   const { format, formatDual } = useCurrency();
   const { data: rawClientes } = useClientes();
@@ -73,44 +80,85 @@ export const ResumenPedidoModal = ({
   };
 
   /**
-   * Validación preventiva de stock en frontend con FIFO (homologada con app.js web):
-   * La API `/recetas/:id/verificar-stock` verifica por 1 porción; aquí multiplicamos
-   * porción * cantidad pedida y alertamos si algún ingrediente no cubre el lote.
+   * Validación preventiva acumulativa FIFO multi-receta:
+   * 1. Intenta POST /pedidos/validar-stock en el servidor.
+   * 2. Fallback para backends sin el endpoint: acumula requerimientos por id_ingrediente
+   *    sumando todas las recetas seleccionadas antes de comparar contra el stock disponible.
    */
   const verificarStockPreventivo = async () => {
     setValidatingStock(true);
     try {
+      const detallesPayload = selected.map((item) => ({
+        id_receta: item.id_receta,
+        cantidad: item.cantidad,
+      }));
+
+      try {
+        const res = await apiClient.post(ENDPOINTS.PEDIDOS_VALIDAR_STOCK, {
+          detalles: detallesPayload,
+        });
+        const body = res.data?.data ?? res.data ?? {};
+        const listaFaltantes = Array.isArray(body.faltantes) ? body.faltantes : [];
+        if (body.suficiente === false || listaFaltantes.length > 0) {
+          return listaFaltantes.map((f) => ({
+            ingrediente: f.ingrediente || f.nombre || `Ingrediente #${f.id_ingrediente}`,
+            receta: f.receta || (Array.isArray(f.recetas) ? f.recetas.join(", ") : "Pedido combinado"),
+            requerido: parseFloat(f.requerido ?? 0),
+            disponible: parseFloat(f.disponible ?? 0),
+          }));
+        }
+        return [];
+      } catch (err) {
+        if (err.status && err.status !== 404 && err.status !== 405 && err.status !== 501) {
+          throw err;
+        }
+      }
+
       const checks = await Promise.all(
         selected.map(async (item) => {
-          try {
-            const res = await apiClient.get(
-              ENDPOINTS.RECETA_VERIFICAR_STOCK(item.id_receta),
-            );
-            return {
-              receta: item.nombre_receta || `Receta #${item.id_receta}`,
-              cantidad: item.cantidad,
-              detalles: res.data?.data?.detalles || res.data?.detalles || [],
-            };
-          } catch {
-            return { receta: item.nombre_receta, cantidad: item.cantidad, detalles: [] };
-          }
+          const res = await apiClient.get(
+            ENDPOINTS.RECETA_VERIFICAR_STOCK(item.id_receta),
+          );
+          return {
+            receta: item.nombre_receta || `Receta #${item.id_receta}`,
+            cantidad: item.cantidad,
+            detalles: res.data?.data?.detalles || res.data?.detalles || [],
+          };
         }),
       );
 
-      const faltantes = [];
+      // Acumular consumo por ingrediente a través de todas las recetas seleccionadas
+      const acumulado = new Map();
       checks.forEach(({ receta, cantidad, detalles }) => {
         detalles.forEach((x) => {
+          const key = x.id_ingrediente != null ? String(x.id_ingrediente) : String(x.ingrediente);
           const req = cantidad * parseFloat(x.requerido || 0);
           const disp = parseFloat(x.disponible || 0);
-          if (req > disp) {
-            faltantes.push({
+          const actual = acumulado.get(key);
+          if (actual) {
+            actual.requerido += req;
+            if (!actual.recetas.includes(receta)) actual.recetas.push(receta);
+          } else {
+            acumulado.set(key, {
               ingrediente: x.ingrediente || `Ingrediente #${x.id_ingrediente}`,
-              receta,
+              recetas: [receta],
               requerido: req,
               disponible: disp,
             });
           }
         });
+      });
+
+      const faltantes = [];
+      acumulado.forEach((item) => {
+        if (item.requerido > item.disponible) {
+          faltantes.push({
+            ingrediente: item.ingrediente,
+            receta: item.recetas.join(", "),
+            requerido: Number(item.requerido.toFixed(3)),
+            disponible: item.disponible,
+          });
+        }
       });
 
       return faltantes;
@@ -129,10 +177,18 @@ export const ResumenPedidoModal = ({
       return;
     }
 
-    // 1. Verificación preventiva FIFO
-    const faltantes = await verificarStockPreventivo();
-    if (faltantes.length > 0) {
-      setStockFaltantes(faltantes);
+    // 1. Verificación preventiva FIFO acumulativa
+    try {
+      const faltantes = await verificarStockPreventivo();
+      if (faltantes.length > 0) {
+        setStockFaltantes(faltantes);
+        return;
+      }
+    } catch (err) {
+      Alert.alert(
+        "No se pudo verificar el stock",
+        err.message || "Revisa tu conexión e intenta de nuevo.",
+      );
       return;
     }
 
@@ -174,7 +230,11 @@ export const ResumenPedidoModal = ({
 
   return (
     <>
-      <SheetModal visible={visible && !showClienteSelector} onClose={onClose} title="Confirmar Pedido">
+      <SheetModal
+        visible={visible && !showClienteSelector && !stockFaltantes}
+        onClose={onClose}
+        title="Confirmar Pedido"
+      >
         <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {/* Líneas de pedido */}
           <Text style={styles.sectionHeader}>Resumen de Productos</Text>
@@ -355,13 +415,16 @@ export const ResumenPedidoModal = ({
 
       {/* Modal de Error de Stock FIFO (Paridad view-stock-error web) */}
       <CenterModal
-        visible={!!stockFaltantes}
+        visible={Boolean(stockFaltantes)}
         onClose={() => setStockFaltantes(null)}
-        title="⚠️ Stock Insuficiente (FIFO)"
+        title="Stock Insuficiente (FIFO)"
       >
-        <Text style={styles.stockErrorDesc}>
-          No hay suficientes materias primas en el inventario para procesar las cantidades solicitadas:
-        </Text>
+        <View style={styles.stockErrorHeader}>
+          <MaterialIcons name="warning-amber" size={24} color={colors.error} />
+          <Text style={styles.stockErrorDesc}>
+            No hay suficientes materias primas en el inventario para procesar las cantidades solicitadas:
+          </Text>
+        </View>
         <ScrollView style={{ maxHeight: 220, marginVertical: spacing.sm }}>
           {(stockFaltantes || []).map((f, i) => (
             <View key={i} style={styles.stockErrorCard}>
@@ -495,7 +558,8 @@ const styles = StyleSheet.create({
   clientAvatarText: { ...typography.labelBold, color: colors.primary, fontSize: 14 },
   clientName: { ...typography.bodySm, fontWeight: "600", color: colors.onSurface },
   clientMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  stockErrorDesc: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13 },
+  stockErrorHeader: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginBottom: spacing.xs },
+  stockErrorDesc: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13, flex: 1 },
   stockErrorCard: {
     backgroundColor: "rgba(255,82,82,0.08)",
     padding: 10,

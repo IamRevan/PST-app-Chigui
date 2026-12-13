@@ -39,17 +39,17 @@ const normalizar = (valor) => String(valor || '').trim().toLowerCase();
  * @returns {{ok: boolean, codigo?: string, message?: string}}
  */
 const evaluarPolitica = (password, { email, nombre } = {}) => {
-  if (typeof password !== 'string' || password.length === 0) {
+  if (typeof password !== 'string' || password.trim().length === 0) {
     return { ok: false, codigo: 'PASSWORD_REQUERIDA', message: MENSAJES.requerida };
   }
 
   const min = config.auth.passwordMinLength;
   const max = config.auth.passwordMaxLength;
 
-  if (password.length < min) {
+  if (password.trim().length < min) {
     return { ok: false, codigo: 'PASSWORD_CORTA', message: MENSAJES.corta };
   }
-  if (password.length > max) {
+  if (Buffer.byteLength(password, 'utf8') > max) {
     return { ok: false, codigo: 'PASSWORD_LARGA', message: MENSAJES.larga };
   }
 

@@ -15,6 +15,8 @@ const RESPALDO_EUR = 'https://ve.dolarapi.com/v1/euros/oficial';
 
 const TIMEOUT_MS = parseInt(process.env.BCV_TIMEOUT_MS || '20000', 10);
 const CACHE_MS = parseInt(process.env.BCV_CACHE_MS || '300000', 10); // 5 min
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB máximo para prevenir OOM
+const HOSTS_PERMITIDOS = new Set(['www.bcv.org.ve', 'bcv.org.ve', 've.dolarapi.com']);
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -76,16 +78,27 @@ const peticion = (url, { rechazarNoSeguro = true, redirecciones = 0 } = {}) =>
       (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirecciones < 3) {
           res.resume();
-          const destino = new URL(res.headers.location, url).toString();
-          return resolve(peticion(destino, { rechazarNoSeguro, redirecciones: redirecciones + 1 }));
+          const destinoUrl = new URL(res.headers.location, url);
+          if (destinoUrl.protocol !== 'https:' || !HOSTS_PERMITIDOS.has(destinoUrl.hostname)) {
+            return reject(new Error('Redirección no permitida consultando el BCV'));
+          }
+          return resolve(peticion(destinoUrl.toString(), { rechazarNoSeguro, redirecciones: redirecciones + 1 }));
         }
         if (res.statusCode !== 200) {
           res.resume();
           return reject(new Error(`El BCV respondió con estado HTTP ${res.statusCode}`));
         }
         let datos = '';
+        let bytes = 0;
         res.setEncoding('utf8');
-        res.on('data', (chunk) => (datos += chunk));
+        res.on('data', (chunk) => {
+          bytes += Buffer.byteLength(chunk, 'utf8');
+          if (bytes > MAX_BODY_BYTES) {
+            req.destroy(new Error('Respuesta del BCV excede el límite permitido'));
+            return;
+          }
+          datos += chunk;
+        });
         res.on('end', () => resolve({ body: datos, url }));
       },
     );
@@ -113,15 +126,33 @@ const descargarBCV = async () => {
 };
 
 const consultarRespaldo = async () => {
-  const [usdRes, eurRes] = await Promise.all([peticion(RESPALDO_USD), peticion(RESPALDO_EUR)]);
-  const usd = JSON.parse(usdRes.body);
-  const eur = JSON.parse(eurRes.body);
+  const [usdOutcome, eurOutcome] = await Promise.allSettled([
+    peticion(RESPALDO_USD),
+    peticion(RESPALDO_EUR),
+  ]);
+  if (usdOutcome.status !== 'fulfilled') {
+    throw usdOutcome.reason || new Error('El respaldo no respondió para USD');
+  }
+  const usd = JSON.parse(usdOutcome.value.body);
   const usdValor = parseFloat(usd?.promedio);
-  const eurValor = parseFloat(eur?.promedio);
-  if (!Number.isFinite(usdValor)) throw new Error('El respaldo no devolvió una tasa USD válida');
+  if (!Number.isFinite(usdValor) || usdValor <= 0) {
+    throw new Error('El respaldo no devolvió una tasa USD válida');
+  }
+
+  let eurValor = null;
+  if (eurOutcome.status === 'fulfilled') {
+    try {
+      const eur = JSON.parse(eurOutcome.value.body);
+      const parsedEur = parseFloat(eur?.promedio);
+      if (Number.isFinite(parsedEur) && parsedEur > 0) eurValor = parsedEur;
+    } catch (_) {
+      eurValor = null;
+    }
+  }
+
   return {
     usd: usdValor,
-    eur: Number.isFinite(eurValor) ? eurValor : null,
+    eur: eurValor,
     fechaValor: (usd?.fechaActualizacion || '').slice(0, 10) || null,
     fuente: 'dolarapi (respaldo oficial)',
     url: RESPALDO_USD,

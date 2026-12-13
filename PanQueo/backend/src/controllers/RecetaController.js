@@ -1,6 +1,33 @@
-const { Receta, RecetaIngrediente, Ingrediente, DetallePedido } = require('../models');
+const { Receta, RecetaIngrediente, Ingrediente, DetallePedido, Pedido } = require('../models');
 const AsistenteService = require('../services/AsistenteService');
 const sequelize = require('../config/database');
+
+const pickRecetaFields = (body) => {
+  const out = {};
+  for (const k of ['nombre_receta', 'instrucciones', 'rendimiento', 'precio_sugerido']) {
+    if (body[k] !== undefined) out[k] = body[k];
+  }
+  return out;
+};
+
+const validarIngredientes = (ingredientes) => {
+  const vistos = new Set();
+  for (const ing of ingredientes) {
+    const idIng = Number(ing?.id_ingrediente);
+    const cant = parseFloat(ing?.cantidad_requerida);
+    if (!Number.isInteger(idIng) || idIng <= 0) {
+      return 'Cada ingrediente debe tener un id_ingrediente válido';
+    }
+    if (!Number.isFinite(cant) || cant <= 0) {
+      return 'La cantidad requerida de cada ingrediente debe ser mayor a cero';
+    }
+    if (vistos.has(idIng)) {
+      return 'No se pueden duplicar ingredientes en la misma receta';
+    }
+    vistos.add(idIng);
+  }
+  return null;
+};
 
 exports.listar = async (req, res) => {
   try {
@@ -37,15 +64,29 @@ exports.obtener = async (req, res) => {
 exports.crear = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { ingredientes, ...data } = req.body;
+    const { ingredientes } = req.body;
+    const data = pickRecetaFields(req.body);
+
+    if (!data.nombre_receta || !String(data.nombre_receta).trim()) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'El nombre de la receta es requerido' });
+    }
+
+    if (Array.isArray(ingredientes) && ingredientes.length > 0) {
+      const errMsg = validarIngredientes(ingredientes);
+      if (errMsg) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: errMsg });
+      }
+    }
 
     const receta = await Receta.create(data, { transaction });
 
-    if (ingredientes && ingredientes.length > 0) {
+    if (Array.isArray(ingredientes) && ingredientes.length > 0) {
       const recetaIngs = ingredientes.map((ing) => ({
         id_receta: receta.id_receta,
         id_ingrediente: ing.id_ingrediente,
-        cantidad_requerida: ing.cantidad_requerida,
+        cantidad_requerida: parseFloat(ing.cantidad_requerida),
       }));
       await RecetaIngrediente.bulkCreate(recetaIngs, { transaction });
     }
@@ -65,6 +106,10 @@ exports.crear = async (req, res) => {
 
 exports.simularCosto = async (req, res) => {
   try {
+    const receta = await Receta.findByPk(req.params.id);
+    if (!receta) {
+      return res.status(404).json({ status: 'error', message: 'Receta no encontrada' });
+    }
     const resultado = await AsistenteService.sugerirPrecios(req.params.id);
     res.json({ status: 'success', data: resultado });
   } catch (error) {
@@ -75,7 +120,8 @@ exports.simularCosto = async (req, res) => {
 exports.actualizar = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { ingredientes, ...data } = req.body;
+    const { ingredientes } = req.body;
+    const data = pickRecetaFields(req.body);
     const receta = await Receta.findByPk(req.params.id, { transaction });
 
     if (!receta) {
@@ -83,16 +129,26 @@ exports.actualizar = async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Receta no encontrada' });
     }
 
+    if (Array.isArray(ingredientes) && ingredientes.length > 0) {
+      const errMsg = validarIngredientes(ingredientes);
+      if (errMsg) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: errMsg });
+      }
+    }
+
     await receta.update(data, { transaction });
 
-    if (ingredientes) {
+    if (Array.isArray(ingredientes)) {
       await RecetaIngrediente.destroy({ where: { id_receta: receta.id_receta }, transaction });
-      const recetaIngs = ingredientes.map((ing) => ({
-        id_receta: receta.id_receta,
-        id_ingrediente: ing.id_ingrediente,
-        cantidad_requerida: ing.cantidad_requerida,
-      }));
-      await RecetaIngrediente.bulkCreate(recetaIngs, { transaction });
+      if (ingredientes.length > 0) {
+        const recetaIngs = ingredientes.map((ing) => ({
+          id_receta: receta.id_receta,
+          id_ingrediente: ing.id_ingrediente,
+          cantidad_requerida: parseFloat(ing.cantidad_requerida),
+        }));
+        await RecetaIngrediente.bulkCreate(recetaIngs, { transaction });
+      }
     }
 
     await transaction.commit();
@@ -119,7 +175,7 @@ exports.verificarStock = async (req, res) => {
   }
 };
 
-// DELETE /recetas/:id — elimina un producto si no está asociado a pedidos.
+// DELETE /recetas/:id — elimina un producto si no está asociado a pedidos (multi-receta o legacy).
 exports.eliminar = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
@@ -129,13 +185,14 @@ exports.eliminar = async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Producto no encontrado' });
     }
 
-    const usadaEnPedidos = await DetallePedido.count({
-      where: { id_receta: receta.id_receta },
-      transaction,
-    });
-    if (usadaEnPedidos > 0) {
+    const [usadaEnDetalles, usadaEnPedidosLegacy] = await Promise.all([
+      DetallePedido.count({ where: { id_receta: receta.id_receta }, transaction }),
+      Pedido.count({ where: { id_receta: receta.id_receta }, transaction }),
+    ]);
+
+    if (usadaEnDetalles > 0 || usadaEnPedidosLegacy > 0) {
       await transaction.rollback();
-      return res.status(400).json({
+      return res.status(409).json({
         status: 'error',
         message: 'No se puede eliminar: este producto está asociado a pedidos.',
       });

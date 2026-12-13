@@ -1,6 +1,47 @@
 const { ListaCompra, DetalleListaCompra, Ingrediente, LoteIngrediente } = require('../models');
 const sequelize = require('../config/database');
 
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+
+const sumarMesesISO = (fechaISO, meses) => {
+  const fecha = new Date(`${fechaISO}T00:00:00Z`);
+  fecha.setUTCMonth(fecha.getUTCMonth() + meses);
+  return fecha.toISOString().slice(0, 10);
+};
+
+const normalizarFechaISO = (valor) => {
+  if (!valor) return null;
+  const str = String(valor).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const d = new Date(`${str}T00:00:00Z`);
+    return Number.isNaN(d.getTime()) ? null : str;
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10);
+};
+
+const validarDetalles = (detalles) => {
+  for (const d of detalles) {
+    const sugerida = parseFloat(d.cantidad_sugerida);
+    if (!Number.isFinite(sugerida) || sugerida <= 0) {
+      return 'Cada detalle debe tener una cantidad sugerida mayor a cero';
+    }
+    if (d.cantidad_comprada != null) {
+      const comprada = parseFloat(d.cantidad_comprada);
+      if (!Number.isFinite(comprada) || comprada < 0) {
+        return 'La cantidad comprada debe ser mayor o igual a cero';
+      }
+    }
+    if (d.precio_estimado_unitario != null) {
+      const precio = parseFloat(d.precio_estimado_unitario);
+      if (!Number.isFinite(precio) || precio < 0) {
+        return 'El precio estimado unitario debe ser mayor o igual a cero';
+      }
+    }
+  }
+  return null;
+};
+
 exports.listarListas = async (req, res) => {
   try {
     const { estado } = req.query;
@@ -25,17 +66,34 @@ exports.listarListas = async (req, res) => {
 exports.crearLista = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { detalles, ...data } = req.body;
+    const { detalles, observaciones, fecha_creacion } = req.body;
 
-    const lista = await ListaCompra.create(data, { transaction });
+    if (Array.isArray(detalles) && detalles.length > 0) {
+      const errMsg = validarDetalles(detalles);
+      if (errMsg) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: errMsg });
+      }
+    }
 
-    if (detalles && detalles.length > 0) {
+    const payload = {
+      estado_lista: 'Borrador',
+      observaciones: observaciones ?? null,
+    };
+    if (fecha_creacion) {
+      const fechaISO = normalizarFechaISO(fecha_creacion);
+      if (fechaISO) payload.fecha_creacion = fechaISO;
+    }
+
+    const lista = await ListaCompra.create(payload, { transaction });
+
+    if (Array.isArray(detalles) && detalles.length > 0) {
       const detalleData = detalles.map((d) => ({
         id_lista: lista.id_lista,
         id_ingrediente: d.id_ingrediente,
-        cantidad_sugerida: d.cantidad_sugerida,
+        cantidad_sugerida: parseFloat(d.cantidad_sugerida),
         cantidad_comprada: d.cantidad_comprada != null ? parseFloat(d.cantidad_comprada) : 0,
-        precio_estimado_unitario: d.precio_estimado_unitario,
+        precio_estimado_unitario: d.precio_estimado_unitario != null ? parseFloat(d.precio_estimado_unitario) : null,
       }));
       await DetalleListaCompra.bulkCreate(detalleData, { transaction });
     }
@@ -57,19 +115,37 @@ exports.actualizarLista = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const { estado_lista, observaciones, detalles } = req.body;
-    const lista = await ListaCompra.findByPk(req.params.id, { transaction });
+    const lista = await ListaCompra.findByPk(req.params.id, {
+      transaction,
+      lock: transaction.LOCK?.UPDATE,
+    });
 
     if (!lista) {
       await transaction.rollback();
       return res.status(404).json({ status: 'error', message: 'Lista no encontrada' });
     }
 
-    // Regla: una lista Completada solo puede cambiar estado/observaciones
-    if (lista.estado_lista === 'Completada' && detalles) {
+    // Bloquea cualquier modificación de ítems o reversión de estado en listas Completadas (RF-02)
+    if (lista.estado_lista === 'Completada') {
+      if (detalles) {
+        await transaction.rollback();
+        return res.status(400).json({
+          status: 'error',
+          message: 'La lista está Completada: sus ítems ya están registrados como lotes',
+        });
+      }
+      if (estado_lista && estado_lista !== 'Completada') {
+        await transaction.rollback();
+        return res.status(400).json({
+          status: 'error',
+          message: 'No se puede revertir el estado de una lista Completada',
+        });
+      }
+    } else if (estado_lista === 'Completada') {
       await transaction.rollback();
       return res.status(400).json({
         status: 'error',
-        message: 'La lista está Completada: sus ítems ya están registrados como lotes',
+        message: 'Para completar la lista y generar los lotes utilice el endpoint /completar',
       });
     }
 
@@ -78,16 +154,10 @@ exports.actualizarLista = async (req, res) => {
     await lista.save({ transaction });
 
     if (Array.isArray(detalles)) {
-      // Reemplazo completo de los detalles (guardar borrador / marcar comprados)
-      for (const d of detalles) {
-        const cantidad = parseFloat(d.cantidad_sugerida);
-        if (!Number.isFinite(cantidad) || cantidad <= 0) {
-          await transaction.rollback();
-          return res.status(400).json({
-            status: 'error',
-            message: 'Cada detalle debe tener una cantidad sugerida mayor a cero',
-          });
-        }
+      const errMsg = validarDetalles(detalles);
+      if (errMsg) {
+        await transaction.rollback();
+        return res.status(400).json({ status: 'error', message: errMsg });
       }
       await DetalleListaCompra.destroy({ where: { id_lista: lista.id_lista }, transaction });
       await DetalleListaCompra.bulkCreate(
@@ -117,9 +187,10 @@ exports.actualizarLista = async (req, res) => {
 exports.completarLista = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
+    // FOR UPDATE en la tabla principal sin OUTER JOIN (compatible con PostgreSQL)
     const lista = await ListaCompra.findByPk(req.params.id, {
-      include: [{ model: DetalleListaCompra }],
       transaction,
+      lock: transaction.LOCK?.UPDATE,
     });
 
     if (!lista) {
@@ -127,7 +198,6 @@ exports.completarLista = async (req, res) => {
       return res.status(404).json({ status: 'error', message: 'Lista no encontrada' });
     }
 
-    // Idempotencia: no generar lotes duplicados si la lista ya fue completada
     if (lista.estado_lista === 'Completada') {
       await transaction.rollback();
       return res.status(400).json({
@@ -136,29 +206,46 @@ exports.completarLista = async (req, res) => {
       });
     }
 
+    const hoy = hoyVET();
+    const { fecha_venc } = req.body || {};
+    let fechaVencISO;
+    if (fecha_venc !== undefined && fecha_venc !== null && fecha_venc !== '') {
+      fechaVencISO = normalizarFechaISO(fecha_venc);
+      if (!fechaVencISO || fechaVencISO < hoy) {
+        await transaction.rollback();
+        return res.status(400).json({
+          status: 'error',
+          message: 'La fecha de vencimiento debe ser válida y posterior o igual a hoy',
+        });
+      }
+    } else {
+      fechaVencISO = sumarMesesISO(hoy, 6);
+    }
+
+    const detallesLista = await DetalleListaCompra.findAll({
+      where: { id_lista: lista.id_lista },
+      transaction,
+    });
+
     lista.estado_lista = 'Completada';
     await lista.save({ transaction });
 
-    // Crear lotes basados en items comprados.
-    // Cantidad: se usa cantidad_comprada; si no fue registrada, cae a cantidad_sugerida
-    // (regla 3FN: el total se calcula en runtime, no se guarda).
-    const detallesLista = lista.DetalleListaCompras || [];
-    const { fecha_venc } = req.body; // opcional: vencimiento sugerido desde la app
-    const fechaVenc = fecha_venc
-      ? new Date(fecha_venc)
-      : new Date(new Date().setMonth(new Date().getMonth() + 6)); // TODO: vencimiento por ingrediente
-
     const lotesToCreate = [];
     for (const detalle of detallesLista) {
-      const cantidad = parseFloat(detalle.cantidad_comprada) || parseFloat(detalle.cantidad_sugerida) || 0;
-      if (cantidad > 0) {
+      // Si cantidad_comprada está definida (incluyendo explícitamente 0), respetarla sin caer a sugerida
+      const cantidad = detalle.cantidad_comprada != null
+        ? parseFloat(detalle.cantidad_comprada)
+        : (parseFloat(detalle.cantidad_sugerida) || 0);
+
+      if (Number.isFinite(cantidad) && cantidad > 0) {
         lotesToCreate.push({
           id_ingrediente: detalle.id_ingrediente,
           cantidad_actual: cantidad,
           cantidad_inicial: cantidad,
-          fecha_ingreso: new Date(),
-          fecha_venc: fechaVenc,
+          fecha_ingreso: hoy,
+          fecha_venc: fechaVencISO,
           precio_compra_unitario: detalle.precio_estimado_unitario,
+          moneda: detalle.moneda || 'USD',
         });
       }
     }

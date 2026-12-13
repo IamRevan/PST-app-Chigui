@@ -31,10 +31,17 @@ describe('PasswordPolicy', () => {
       expect(resultado.message).toBe(MENSAJES.corta);
     });
 
-    test('rechaza más de 72 caracteres (límite de bcrypt)', () => {
+    test('rechaza más de 72 bytes UTF-8 (límite de bcrypt) y contraseñas solo con espacios', () => {
       const resultado = evaluarPolitica('a'.repeat(73));
       expect(resultado.ok).toBe(false);
       expect(resultado.codigo).toBe('PASSWORD_LARGA');
+
+      // 37 caracteres 'é' ocupan 74 bytes UTF-8 aunque length sea 37
+      const resultadoUtf8 = evaluarPolitica('é'.repeat(37));
+      expect(resultadoUtf8.ok).toBe(false);
+      expect(resultadoUtf8.codigo).toBe('PASSWORD_LARGA');
+
+      expect(evaluarPolitica('            ').codigo).toBe('PASSWORD_REQUERIDA');
     });
 
     test('rechaza contraseñas comunes', () => {

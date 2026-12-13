@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useCallback } from "react";
 import {
   View,
   Text,
@@ -6,16 +6,15 @@ import {
   ScrollView,
   TouchableOpacity,
   ActivityIndicator,
+  RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Card, Badge, Button } from "../../components/ui";
 import {
   colors,
   typography,
   spacing,
   borderRadius,
-  shadows,
 } from "../../lib/theme";
 import {
   useReportesProduccion,
@@ -36,14 +35,30 @@ const TABS = [
 
 export const ReportesScreen = ({ navigation }) => {
   const [activeTab, setActiveTab] = useState("produccion");
+  const [refreshing, setRefreshing] = useState(false);
 
-  const { data: rawProd, loading: loadingProd } = useReportesProduccion();
-  const { data: rawMermas, loading: loadingMermas } = useReportesMermas();
-  const { data: rawTraz, loading: loadingTraz } = useReportesTrazabilidad();
-  const { data: rawBalance, loading: loadingBalance } = useReportesBalance();
-  const { data: rawHistorial, loading: loadingHistorial } = usePedidosEntregados();
+  const { data: rawProd, loading: loadingProd, refetch: refetchProd } = useReportesProduccion();
+  const { data: rawMermas, loading: loadingMermas, refetch: refetchMermas } = useReportesMermas();
+  const { data: rawTraz, loading: loadingTraz, refetch: refetchTraz } = useReportesTrazabilidad();
+  const { data: rawBalance, loading: loadingBalance, refetch: refetchBalance } = useReportesBalance();
+  const { data: rawHistorial, loading: loadingHistorial, refetch: refetchHistorial } = usePedidosEntregados();
 
-  const { format, formatDual } = useCurrency();
+  const { formatDual } = useCurrency();
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refetchProd(),
+        refetchMermas(),
+        refetchTraz(),
+        refetchBalance(),
+        refetchHistorial(),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchProd, refetchMermas, refetchTraz, refetchBalance, refetchHistorial]);
 
   const produccion = rawProd || {};
   const mermas = rawMermas || {};
@@ -66,12 +81,22 @@ export const ReportesScreen = ({ navigation }) => {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -96,6 +121,8 @@ export const ReportesScreen = ({ navigation }) => {
                 style={[styles.tabBtn, active && styles.tabBtnActive]}
                 onPress={() => setActiveTab(t.key)}
                 activeOpacity={0.7}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
               >
                 <MaterialIcons
                   name={t.icon}
@@ -170,7 +197,7 @@ export const ReportesScreen = ({ navigation }) => {
 
             <View style={styles.valueAtRiskBox}>
               <Text style={styles.valueAtRiskLabel}>Valor Financiero en Riesgo</Text>
-              <Text style={styles.valueAtRiskAmount}>
+              <Text style={styles.valueAtRiskAmount} numberOfLines={2} adjustsFontSizeToFit>
                 {formatDual(mermas.mermaValorEstimado || 0)}
               </Text>
               <Text style={styles.valueAtRiskSub}>Según precio de compra de los lotes</Text>
@@ -182,7 +209,7 @@ export const ReportesScreen = ({ navigation }) => {
             ) : lotesVencidos.length === 0 ? (
               <View style={styles.emptyCard}>
                 <MaterialIcons name="verified" size={36} color={colors.tertiary} />
-                <Text style={styles.emptyText}>Sin mermas: ningún lote vencido con stock disponible. 🎉</Text>
+                <Text style={styles.emptyText}>Sin mermas: ningún lote vencido con stock disponible.</Text>
               </View>
             ) : (
               lotesVencidos.map((l) => (
@@ -254,9 +281,12 @@ export const ReportesScreen = ({ navigation }) => {
                 <View key={r.id_consumo || i} style={styles.trazItemCard}>
                   <View style={styles.trazItemTop}>
                     <Text style={styles.trazItemIng}>{r.ingrediente}</Text>
-                    <Text style={styles.trazItemQty}>
-                      {r.cantidad_consumida} {r.fefo ? "" : " ⚠️"}
-                    </Text>
+                    <View style={styles.trazQtyRow}>
+                      <Text style={styles.trazItemQty}>{r.cantidad_consumida}</Text>
+                      {!r.fefo && (
+                        <MaterialIcons name="warning-amber" size={14} color={colors.error} />
+                      )}
+                    </View>
                   </View>
                   <View style={styles.trazItemBottom}>
                     <Text style={styles.trazItemMeta}>
@@ -286,12 +316,18 @@ export const ReportesScreen = ({ navigation }) => {
           <View style={styles.tabBody}>
             <View style={styles.revenueCard}>
               <Text style={styles.revenueLabel}>Ingresos Totales Cobrados</Text>
-              <Text style={styles.revenueValue}>{formatDual(balance.totalAbonado || 0)}</Text>
+              <Text style={styles.revenueValue} numberOfLines={2} adjustsFontSizeToFit>
+                {formatDual(balance.totalAbonado || 0)}
+              </Text>
             </View>
 
             <View style={styles.kpiRow}>
               <View style={[styles.kpiCard, { borderColor: `${colors.error}40` }]}>
-                <Text style={[styles.kpiValue, { color: colors.error }]}>
+                <Text
+                  style={[styles.kpiValue, { color: colors.error }]}
+                  numberOfLines={2}
+                  adjustsFontSizeToFit
+                >
                   {formatDual(balance.balancePendiente || 0)}
                 </Text>
                 <Text style={styles.kpiLabel}>Pendiente por Cobrar</Text>
@@ -311,7 +347,7 @@ export const ReportesScreen = ({ navigation }) => {
                 <Text style={styles.kpiSub}>Historial completo</Text>
               </View>
               <View style={styles.kpiCard}>
-                <Text style={styles.kpiValue}>
+                <Text style={styles.kpiValueDual} numberOfLines={2} adjustsFontSizeToFit>
                   {formatDual(
                     historial.reduce(
                       (s, p) => s + (parseFloat(p.costo_total || 0) || 0),
@@ -346,7 +382,9 @@ export const ReportesScreen = ({ navigation }) => {
                       {p.estado_pago || "—"}
                     </Text>
                   </View>
-                  <Text style={styles.histItemTotal}>{formatDual(p.costo_total || 0)}</Text>
+                  <Text style={styles.histItemTotal} numberOfLines={2}>
+                    {formatDual(p.costo_total || 0)}
+                  </Text>
                 </View>
               ))
             )}
@@ -413,7 +451,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 2,
   },
-  kpiValue: { ...typography.headlineMd, fontSize: 20, color: colors.primary },
+  kpiValue: { ...typography.headlineMd, fontSize: 20, color: colors.primary, textAlign: "center" },
+  kpiValueDual: { ...typography.titleSm, fontSize: 15, color: colors.primary, textAlign: "center" },
   kpiLabel: { ...typography.labelCaption, fontWeight: "700", color: colors.onSurface, fontSize: 11 },
   kpiSub: { ...typography.metadata, fontSize: 10, color: colors.onSurfaceVariant, textAlign: "center" },
   barItemCard: {
@@ -472,7 +511,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   trazItemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  trazItemIng: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
+  trazQtyRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  trazItemIng: { ...typography.bodySm, color: colors.onSurface },
   trazItemQty: { ...typography.labelBold, color: colors.primary, fontSize: 12 },
   trazItemBottom: { flexDirection: "row", justifyContent: "space-between" },
   trazItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
@@ -516,5 +556,12 @@ const styles = StyleSheet.create({
   },
   histItemTitle: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
   histItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11, marginTop: 2 },
-  histItemTotal: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
+  histItemTotal: {
+    ...typography.labelBold,
+    color: colors.primary,
+    fontSize: 12,
+    flexShrink: 1,
+    maxWidth: "45%",
+    textAlign: "right",
+  },
 });

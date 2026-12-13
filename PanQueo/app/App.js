@@ -20,7 +20,7 @@ import { AppNavigator } from './src/navigation/AppNavigator';
 export default function App() {
   // Carga de fuentes de marca (Inter + Poppins) antes de renderizar.
   // Expo mantiene el splash nativo visible mientras fontsLoaded es false.
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Poppins_500Medium,
     Poppins_600SemiBold,
     Poppins_700Bold,
@@ -30,12 +30,13 @@ export default function App() {
     Inter_700Bold,
   });
 
-  if (!fontsLoaded) {
+  if (!fontsLoaded && !fontError) {
     return <StatusBar style="dark" />;
   }
 
   return (
     <SafeAreaProvider style={{ flex: 1 }}>
+      <StatusBar style="dark" />
       <AuthProvider>
         <CurrencyProvider>
           <AppNavigator />

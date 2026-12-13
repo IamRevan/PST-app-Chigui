@@ -17,7 +17,7 @@ module.exports = {
   test: {
     username: process.env.DB_ADMIN_USER || process.env.DB_USER || 'postgres',
     password: process.env.DB_ADMIN_PASSWORD || process.env.DB_PASSWORD,
-    database: process.env.DB_NAME || 'panqueo_test',
+    database: process.env.DB_TEST_NAME || 'panqueo_test',
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT, 10) || 5432,
     dialect: 'postgres',
@@ -48,7 +48,7 @@ module.exports = {
     dialectOptions: {
       ssl: {
         require: true,
-        rejectUnauthorized: false,
+        rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
       },
     },
   },

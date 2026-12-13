@@ -9,7 +9,7 @@ import {
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button, Input, ErrorMessage } from "../../components/ui";
+import { Button, ErrorMessage } from "../../components/ui";
 import {
   colors,
   typography,
@@ -96,6 +96,8 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -117,7 +119,12 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
             onChangeText={setSearch}
           />
           {search ? (
-            <TouchableOpacity onPress={() => setSearch("")}>
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
               <MaterialIcons name="close" size={18} color={colors.outline} />
             </TouchableOpacity>
           ) : null}
@@ -157,9 +164,14 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
                   <View style={styles.productInfo}>
                     <Text style={styles.productName}>{receta.nombre_receta}</Text>
                     <View style={styles.metaBadgeRow}>
-                      <Text style={styles.metaBadge}>
-                        {numIngs === 0 ? "⚠️ sin ingredientes" : `${numIngs} ingred.`}
-                      </Text>
+                      <View style={styles.metaBadgeChip}>
+                        {numIngs === 0 && (
+                          <MaterialIcons name="warning-amber" size={12} color={colors.error} />
+                        )}
+                        <Text style={[styles.metaBadgeText, numIngs === 0 && { color: colors.error }]}>
+                          {numIngs === 0 ? "Sin ingredientes" : `${numIngs} ingred.`}
+                        </Text>
+                      </View>
                       <Text style={styles.metaBadge}>{receta.rendimiento || "1 porción"}</Text>
                     </View>
                     <Text style={styles.productPrice}>
@@ -174,6 +186,9 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
                       <TouchableOpacity
                         style={styles.stepperBtn}
                         onPress={() => updateCantidad(receta.id_receta, -1)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Disminuir cantidad de ${receta.nombre_receta}`}
                       >
                         <MaterialIcons name="remove" size={16} color={colors.onSurface} />
                       </TouchableOpacity>
@@ -181,13 +196,16 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
                       <TouchableOpacity
                         style={[styles.stepperBtn, styles.stepperBtnPlus]}
                         onPress={() => updateCantidad(receta.id_receta, 1)}
+                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Aumentar cantidad de ${receta.nombre_receta}`}
                       >
                         <MaterialIcons name="add" size={16} color={colors.onPrimaryContainer} />
                       </TouchableOpacity>
                     </View>
 
                     <View style={styles.priceRow}>
-                      <Text style={styles.priceLabel}>P. Unit ($):</Text>
+                      <Text style={styles.priceLabel}>P. Unit:</Text>
                       <Text style={styles.priceValue}>
                         {format(isSelected.precio_unitario || receta.precio_sugerido || 0)}
                       </Text>
@@ -197,6 +215,9 @@ export const NuevoPedidoScreen = ({ navigation, route }) => {
                   <TouchableOpacity
                     style={styles.addBtn}
                     onPress={() => toggleProduct(receta)}
+                    hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Agregar ${receta.nombre_receta} al pedido`}
                   >
                     <MaterialIcons name="add" size={20} color={colors.primary} />
                   </TouchableOpacity>
@@ -292,7 +313,21 @@ const styles = StyleSheet.create({
   productIconSelected: { backgroundColor: `${colors.primaryContainer}40` },
   productInfo: { flex: 1, gap: 2 },
   productName: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
-  metaBadgeRow: { flexDirection: "row", gap: 4 },
+  metaBadgeRow: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
+  metaBadgeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    backgroundColor: colors.surfaceContainerLow,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: borderRadius.full,
+  },
+  metaBadgeText: {
+    ...typography.metadata,
+    fontSize: 10,
+    color: colors.onSurfaceVariant,
+  },
   metaBadge: {
     ...typography.metadata,
     fontSize: 10,

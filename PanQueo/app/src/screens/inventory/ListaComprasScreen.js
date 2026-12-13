@@ -188,9 +188,7 @@ export const ListaComprasScreen = ({ navigation }) => {
         return;
       }
       // 2. Completar: backend genera LOTES_INGREDIENTES (RF-02) en transacción
-      await apiClient.patch(
-        ENDPOINTS.LISTA_COMPRA_BY_ID(idLista) + "/completar",
-      );
+      await apiClient.patch(ENDPOINTS.LISTA_COMPRA_COMPLETAR(idLista));
       Alert.alert(
         "Éxito",
         "Lista convertida en adquisición. Se han creado los lotes de inventario.",
@@ -224,6 +222,8 @@ export const ListaComprasScreen = ({ navigation }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -232,6 +232,8 @@ export const ListaComprasScreen = ({ navigation }) => {
             onPress={() => setShowAdd(true)}
             style={styles.addBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Agregar ítem a la lista de compras"
           >
             <MaterialIcons name="add-circle" size={26} color={colors.primary} />
           </TouchableOpacity>
@@ -334,7 +336,11 @@ export const ListaComprasScreen = ({ navigation }) => {
         >
           Ingrediente
         </Text>
-        <ScrollView style={{ maxHeight: 150, marginBottom: spacing.md }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          style={{ maxHeight: 150, marginBottom: spacing.md }}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+        >
           {ingredientes?.map((i) => (
             <TouchableOpacity
               key={i.id_ingrediente}

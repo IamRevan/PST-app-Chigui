@@ -12,6 +12,22 @@ const entero = (valor, porDefecto) => {
   return Number.isFinite(n) && n > 0 ? n : porDefecto;
 };
 
+const enteroNoNegativo = (valor, porDefecto) => {
+  if (valor === undefined || valor === null || valor === '') return porDefecto;
+  const n = parseInt(valor, 10);
+  return Number.isFinite(n) && n >= 0 ? n : porDefecto;
+};
+
+const parsearTrustProxy = (valor, porDefecto) => {
+  if (valor === undefined || valor === null || String(valor).trim() === '') return porDefecto;
+  const limpio = String(valor).trim();
+  const lower = limpio.toLowerCase();
+  if (lower === 'true') return true;
+  if (lower === 'false') return false;
+  if (/^\d+$/.test(limpio)) return parseInt(limpio, 10);
+  return limpio;
+};
+
 const lista = (valor) => String(valor || '')
   .split(',')
   .map((item) => item.trim())
@@ -23,6 +39,14 @@ const booleano = (valor, porDefecto = false) => {
 };
 
 const smtpPort = entero(process.env.SMTP_PORT, 587);
+const cookieSecure = process.env.AUTH_COOKIE_SECURE !== undefined && process.env.AUTH_COOKIE_SECURE !== ''
+  ? process.env.AUTH_COOKIE_SECURE === 'true'
+  : esProduccion;
+const cookieSameSite = String(process.env.AUTH_COOKIE_SAMESITE || 'lax').trim().toLowerCase();
+
+if (cookieSameSite === 'none' && !cookieSecure) {
+  throw new Error('AUTH_COOKIE_SAMESITE=none requiere AUTH_COOKIE_SECURE=true');
+}
 
 module.exports = {
   port: process.env.PORT || 3000,
@@ -41,14 +65,12 @@ module.exports = {
     sessionCookieName: process.env.AUTH_SESSION_COOKIE || 'pq_session',
     csrfCookieName: process.env.AUTH_CSRF_COOKIE || 'pq_csrf',
     // Secure solo tiene sentido con HTTPS; en local (http) debe quedar desactivado.
-    cookieSecure: process.env.AUTH_COOKIE_SECURE
-      ? process.env.AUTH_COOKIE_SECURE === 'true'
-      : esProduccion,
-    cookieSameSite: process.env.AUTH_COOKIE_SAMESITE || 'lax',
+    cookieSecure,
+    cookieSameSite,
     enforceHttps: process.env.AUTH_ENFORCE_HTTPS
       ? process.env.AUTH_ENFORCE_HTTPS === 'true'
       : esProduccion,
-    trustProxy: process.env.TRUST_PROXY || (esProduccion ? 1 : false),
+    trustProxy: parsearTrustProxy(process.env.TRUST_PROXY, esProduccion ? 1 : false),
     corsOrigins: lista(process.env.CORS_ORIGINS),
     appUrl: process.env.APP_URL || (esProduccion ? 'https://app.panqueo.com' : 'http://localhost:5500'),
 
@@ -68,7 +90,7 @@ module.exports = {
 
     // MFA TOTP
     mfaIssuer: process.env.AUTH_MFA_ISSUER || 'PanQueo',
-    mfaWindow: entero(process.env.AUTH_MFA_WINDOW, 1),
+    mfaWindow: enteroNoNegativo(process.env.AUTH_MFA_WINDOW, 1),
     mfaTokenTtl: process.env.AUTH_MFA_TOKEN_TTL || '5m',
   },
   mail: {

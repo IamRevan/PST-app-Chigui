@@ -5,6 +5,7 @@ const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
 const routes = require('./routes');
 const config = require('./config/config');
+const { sequelize } = require('./models');
 const { requireHttps } = require('./middleware/security');
 
 const app = express();
@@ -55,8 +56,17 @@ app.use(cookieParser());
 
 app.use('/api', routes);
 
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'success', message: 'PanQueo API funcionando', version: '1.0.0' });
+app.get('/api/health', async (req, res) => {
+  try {
+    await sequelize.query('SELECT 1');
+    return res.json({ status: 'success', message: 'PanQueo API funcionando', version: '1.0.0' });
+  } catch (error) {
+    return res.status(503).json({
+      status: 'error',
+      code: 'DB_NO_DISPONIBLE',
+      message: 'Base de datos no disponible',
+    });
+  }
 });
 
 app.use((req, res) => {

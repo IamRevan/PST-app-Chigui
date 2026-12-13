@@ -5,6 +5,7 @@ import { Card, Badge, Loading, ErrorMessage } from '../../components/ui';
 import { colors, typography, spacing, borderRadius } from '../../lib/theme';
 import { useIngredienteById } from '../../lib/hooks/useInventario';
 import { useCurrency } from '../../lib/currency';
+import { parseFechaLocal } from '../../lib/utils/constants';
 
 /**
  * Historial de un ingrediente — trazabilidad por lotes (RF-01):
@@ -21,6 +22,19 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
   if (!ingredienteId) {
     return (
       <ScreenWrapper>
+        <View style={styles.headerRow}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.backBtn}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+          >
+            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+          </TouchableOpacity>
+          <Text style={styles.title}>Historial y Lotes</Text>
+          <View style={{ width: 44 }} />
+        </View>
         <Text style={styles.emptyText}>Selecciona un producto</Text>
       </ScreenWrapper>
     );
@@ -33,6 +47,19 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
   if (error || !ingrediente) {
     return (
       <ScreenWrapper>
+        <View style={styles.headerRow}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.backBtn}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
+          >
+            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+          </TouchableOpacity>
+          <Text style={styles.title}>Historial y Lotes</Text>
+          <View style={{ width: 44 }} />
+        </View>
         <ErrorMessage message={error || 'Ingrediente no encontrado'} />
       </ScreenWrapper>
     );
@@ -45,8 +72,11 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
 
   const loteStatus = (lote) => {
     const cantidad = parseFloat(lote.cantidad_actual || 0);
-    if (cantidad <= 0) return { label: 'Agotado', variant: 'neutral' };
-    const diasRestantes = Math.ceil((new Date(lote.fecha_venc) - new Date()) / 86400000);
+    if (cantidad <= 0) return { label: 'Agotado', variant: 'default' };
+    const fechaVencLocal = parseFechaLocal(lote.fecha_venc);
+    const diasRestantes = fechaVencLocal
+      ? Math.ceil((fechaVencLocal.getTime() - Date.now()) / 86400000)
+      : 999;
     if (diasRestantes <= 0) {
       return { label: 'Vencido', variant: 'critical' };
     }
@@ -64,6 +94,8 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -150,8 +182,7 @@ const styles = StyleSheet.create({
   movCard: { padding: spacing.md },
   movHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.xs },
   typeBadge: { paddingHorizontal: spacing.base, paddingVertical: 2, borderRadius: borderRadius.full },
-  typeText: { ...typography.labelCaption, fontWeight: '700' },
-  movQty: { ...typography.labelBold, color: colors.onSurface },
+  typeText: { ...typography.labelCaption },
   movFrom: { ...typography.bodySm, color: colors.onSurfaceVariant, marginBottom: spacing.xs },
   movFooter: { flexDirection: 'row', justifyContent: 'space-between' },
   movDate: { ...typography.metadata, color: colors.outline },

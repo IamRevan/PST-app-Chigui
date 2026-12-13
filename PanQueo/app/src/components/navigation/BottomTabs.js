@@ -146,6 +146,8 @@ const HeaderRight = () => {
           onPress={() => setShowCurrency(true)}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`Cambiar tasa o moneda, actual ${getPillLabel()}`}
         >
           <MaterialIcons name="currency-exchange" size={14} color={colors.primary} />
           <Text style={styles.currencyPill}>{getPillLabel()}</Text>
@@ -155,6 +157,8 @@ const HeaderRight = () => {
           style={styles.iconButton}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel="Notificaciones"
         >
           <MaterialIcons name="notifications-none" size={22} color={colors.onSurfaceVariant} />
         </TouchableOpacity>
@@ -162,6 +166,9 @@ const HeaderRight = () => {
           style={styles.avatar}
           onPress={() => navigation.navigate('Perfil')}
           activeOpacity={0.7}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel="Ir a mi perfil"
         >
           <Image source={require('../../../assets/sparkle.png')} style={styles.avatarImage} />
         </TouchableOpacity>
@@ -584,14 +591,8 @@ const styles = StyleSheet.create({
   tasaFieldLabel: {
     ...typography.labelCaption,
     color: colors.onSurfaceVariant,
-    fontWeight: '600',
     marginTop: spacing.xs,
     marginBottom: 3,
-  },
-  tasaInputRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xs,
   },
   tasaInput: {
     width: '100%',

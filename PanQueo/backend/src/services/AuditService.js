@@ -2,9 +2,8 @@ const { AuthEvento } = require('../models');
 
 const ipDe = (req) => {
   if (!req) return null;
-  const forwarded = req.headers?.['x-forwarded-for'];
-  const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded) || req.ip || req.socket?.remoteAddress || '';
-  return String(ip).split(',')[0].trim().slice(0, 64) || null;
+  const ip = req.ip || req.socket?.remoteAddress || '';
+  return String(ip).trim().slice(0, 64) || null;
 };
 
 const userAgentDe = (req) => String(req?.headers?.['user-agent'] || '')

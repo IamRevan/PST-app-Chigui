@@ -6,6 +6,8 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
@@ -17,6 +19,7 @@ import {
   borderRadius,
 } from "../../lib/theme";
 import { useInventario } from "../../lib/hooks/useInventario";
+import { useCurrency } from "../../lib/currency";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 
@@ -25,6 +28,7 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
   const esEdicion = Boolean(recetaEditar?.id_receta);
 
   const { data: ingredientesDisponibles, loading } = useInventario();
+  const { tasa } = useCurrency();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [portions, setPortions] = useState("");
@@ -55,10 +59,14 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
   }, [recetaEditar]);
 
   const addIngredient = () => {
-    if (!selectedIngredient || !quantity) return;
+    const qtyNum = parseFloat(quantity);
+    if (!selectedIngredient || !Number.isFinite(qtyNum) || qtyNum <= 0) {
+      Alert.alert("Cantidad inválida", "Selecciona un ingrediente e ingresa una cantidad mayor a 0.");
+      return;
+    }
     setIngredients([
       ...ingredients,
-      { ...selectedIngredient, quantity: parseFloat(quantity) },
+      { ...selectedIngredient, quantity: qtyNum },
     ]);
     setSelectedIngredient(null);
     setQuantity("");
@@ -69,7 +77,7 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
     setIngredients(ingredients.filter((i) => i.id_ingrediente !== id));
   };
 
-  // Calcula el costo neto sumando (cantidad × precio del lote más reciente).
+  // Calcula el costo neto en USD normalizando la moneda de cada lote con la tasa BCV vigente.
   const calcularCosto = async () => {
     try {
       const res = await apiClient.get(ENDPOINTS.LOTES, { params: { limit: 500 } });
@@ -85,25 +93,44 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
         }
       }
 
+      const tasaUsd = parseFloat(tasa);
       let costo = 0;
       let sinPrecio = false;
+      let faltaTasaParaBs = false;
       for (const i of ingredients) {
         const lote = ultimoPorIng.get(i.id_ingrediente);
         if (lote) {
-          costo += (parseFloat(i.quantity) || 0) * parseFloat(lote.precio_compra_unitario);
+          const precioRaw = parseFloat(lote.precio_compra_unitario);
+          const monedaLote = String(lote.moneda || "USD").toUpperCase();
+          let precioUsd = precioRaw;
+          if (monedaLote === "BS" || monedaLote === "VES") {
+            if (Number.isFinite(tasaUsd) && tasaUsd > 0) {
+              precioUsd = precioRaw / tasaUsd;
+            } else {
+              faltaTasaParaBs = true;
+              sinPrecio = true;
+              continue;
+            }
+          }
+          costo += (parseFloat(i.quantity) || 0) * precioUsd;
         } else {
           sinPrecio = true;
         }
       }
 
       setPrecio(costo > 0 ? costo.toFixed(2) : "");
-      if (sinPrecio) {
+      if (faltaTasaParaBs) {
+        Alert.alert(
+          "Tasa BCV requerida",
+          "Hay lotes registrados en Bolívares. Sincroniza la tasa BCV para convertirlos a USD."
+        );
+      } else if (sinPrecio) {
         Alert.alert(
           "Costo calculado parcialmente",
-          "Se calcularon los ingredientes con precio. Registra precios de compra en los lotes para el resto."
+          "Se calcularon los ingredientes con precio (normalizados a USD). Registra precios de compra en los lotes para el resto."
         );
       } else if (costo > 0) {
-        Alert.alert("Costo calculado", "El costo neto se calculó desde los ingredientes.");
+        Alert.alert("Costo calculado", "El costo neto en USD se calculó desde los lotes recientes.");
       } else {
         Alert.alert("Sin datos", "Registra precios de compra en los lotes para calcular el costo.");
       }
@@ -154,6 +181,10 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
 
   return (
     <ScreenWrapper>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
@@ -164,6 +195,8 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -202,6 +235,8 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
               <TouchableOpacity
                 onPress={() => removeIngredient(ing.id_ingrediente)}
                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Quitar ${ing.nombre_ing}`}
               >
                 <MaterialIcons name="close" size={20} color={colors.error} />
               </TouchableOpacity>
@@ -325,6 +360,7 @@ export const NuevaRecetaScreen = ({ navigation, route }) => {
           />
         </View>
       </ScrollView>
+      </KeyboardAvoidingView>
     </ScreenWrapper>
   );
 };

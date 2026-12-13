@@ -1,29 +1,45 @@
 const { Op } = require('sequelize');
-const { Ingrediente, LoteIngrediente, Pedido, Receta, HistorialTasaCambio } = require('../models');
+const {
+  Ingrediente, LoteIngrediente, RecetaIngrediente, ConsumoLote, sequelize,
+} = require('../models');
+const { obtenerTasaVigente } = require('./TasaCambioService');
+
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const redondear2 = (n) => Math.round(n * 100) / 100;
+
+const convertirAUsd = (monto, moneda, tasaUsd, tasaEur) => {
+  if (moneda === 'Bs') {
+    return tasaUsd && tasaUsd > 0 ? monto / tasaUsd : 0;
+  }
+  if (moneda === 'EUR') {
+    return tasaUsd && tasaUsd > 0 && tasaEur && tasaEur > 0
+      ? monto * (tasaEur / tasaUsd)
+      : monto;
+  }
+  return monto;
+};
 
 class AsistenteService {
   async predecirCompra() {
-    const { RecetaIngrediente, Pedido, sequelize } = require('../models');
-
-    // 1. Fetch all ingredients
     const ingredientes = await Ingrediente.findAll();
     if (!ingredientes || ingredientes.length === 0) {
       return [];
     }
 
-    // 2. Fetch total count of qualifying orders once for average calculation
-    const recetasUsadas = await Pedido.count({
-      where: {
-        estado_entrega: { [Op.in]: ['En Cocina', 'Listo', 'Entregado'] },
-      },
-    });
+    const hoy = hoyVET();
+    const DIAS_VENTANA = 30;
+    const desde = new Date(Date.now() - DIAS_VENTANA * 24 * 60 * 60 * 1000);
 
-    // 3. Batch aggregate total stock per ingredient
+    // Stock útil NO vencido por ingrediente
     const stockGrouped = await LoteIngrediente.findAll({
       attributes: [
         'id_ingrediente',
         [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('cantidad_actual')), 0), 'stockActual'],
       ],
+      where: {
+        cantidad_actual: { [Op.gt]: 0 },
+        fecha_venc: { [Op.gte]: hoy },
+      },
       group: ['id_ingrediente'],
       raw: true,
     });
@@ -33,89 +49,66 @@ class AsistenteService {
       stockMap.set(Number(item.id_ingrediente), Number(item.stockActual || item.get?.('stockActual') || 0));
     }
 
-    // 4. Batch aggregate total consumed quantity per ingredient from qualifying orders
-    const consumoGrouped = await RecetaIngrediente.findAll({
+    // Consumo real de los últimos 30 días desde ConsumoLote (sin joins rotos)
+    const consumoGrouped = await ConsumoLote.findAll({
       attributes: [
         'id_ingrediente',
-        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('cantidad_requerida')), 0), 'totalConsumido'],
+        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('cantidad_consumida')), 0), 'totalConsumido'],
+        [sequelize.fn('MIN', sequelize.col('created_at')), 'primerConsumo'],
       ],
-      include: [{
-        model: Pedido,
-        attributes: [],
-        where: {
-          estado_entrega: { [Op.in]: ['En Cocina', 'Listo', 'Entregado'] },
-        },
-      }],
-      group: ['RecetaIngrediente.id_ingrediente'],
+      where: {
+        created_at: { [Op.gte]: desde },
+      },
+      group: ['id_ingrediente'],
       raw: true,
     });
 
+    const ahoraMs = Date.now();
     const consumoMap = new Map();
     for (const item of consumoGrouped) {
-      consumoMap.set(Number(item.id_ingrediente), Number(item.totalConsumido || item.get?.('totalConsumido') || 0));
+      const total = Number(item.totalConsumido || item.get?.('totalConsumido') || 0);
+      const primer = item.primerConsumo || item.get?.('primerConsumo');
+      const diasReales = primer
+        ? Math.min(DIAS_VENTANA, Math.max(1, Math.round((ahoraMs - new Date(primer).getTime()) / (1000 * 60 * 60 * 24))))
+        : DIAS_VENTANA;
+      consumoMap.set(Number(item.id_ingrediente), redondear2(total / diasReales));
     }
 
-    // 5. Build predictions in memory
     const predicciones = [];
-
     for (const ing of ingredientes) {
-      const stockActual = stockMap.get(ing.id_ingrediente) || 0;
-      const totalConsumido = consumoMap.get(ing.id_ingrediente) || 0;
-      const consumoPromedio = recetasUsadas > 0 ? totalConsumido / recetasUsadas : 0;
-      const stockMinimo = parseFloat(ing.stock_minimo);
+      const stockActual = redondear2(stockMap.get(Number(ing.id_ingrediente)) || 0);
+      const consumoPromedio = consumoMap.get(Number(ing.id_ingrediente)) || 0;
+      const stockMinimo = parseFloat(ing.stock_minimo) || 0;
       const sugerido = Math.max(0, (consumoPromedio * 7) - stockActual);
 
       if (sugerido > 0 || stockActual <= stockMinimo) {
         predicciones.push({
           ingrediente: ing.nombre_ing,
-          stockActual: parseFloat(stockActual),
+          stockActual,
           stockMinimo,
           consumoPromedioDiario: consumoPromedio,
-          sugeridoComprar: Math.ceil(sugerido * 100) / 100,
+          sugeridoComprar: redondear2(sugerido),
           critico: stockActual <= stockMinimo,
         });
       }
     }
 
-    return predicciones.sort((a, b) => b.critico - a.critico);
-  }
-
-  async calcularConsumoPromedioDiario(idIngrediente) {
-    const { RecetaIngrediente, Pedido, sequelize } = require('../models');
-    const result = await RecetaIngrediente.findOne({
-      attributes: [
-        [sequelize.fn('COALESCE', sequelize.fn('SUM', sequelize.col('cantidad_requerida')), 0), 'total_consumido'],
-      ],
-      include: [{
-        model: Pedido,
-        attributes: [],
-        where: {
-          estado_entrega: { [Op.in]: ['En Cocina', 'Listo', 'Entregado'] },
-        },
-      }],
-      where: { id_ingrediente: idIngrediente },
-      raw: true,
-    });
-
-    const totalConsumido = parseFloat(result?.total_consumido || 0);
-    const recetasUsadas = await Pedido.count({
-      where: {
-        estado_entrega: { [Op.in]: ['En Cocina', 'Listo', 'Entregado'] },
-      },
-    });
-
-    return recetasUsadas > 0 ? totalConsumido / recetasUsadas : 0;
+    return predicciones.sort((a, b) => Number(b.critico) - Number(a.critico));
   }
 
   async detectarAnomalias(recetaId, cantidadRealUsada, ingredienteId) {
-    const recetaIng = await require('../models').RecetaIngrediente.findOne({
+    const cantidadReal = parseFloat(cantidadRealUsada);
+    if (!Number.isFinite(cantidadReal) || cantidadReal < 0) return null;
+
+    const recetaIng = await RecetaIngrediente.findOne({
       where: { id_receta: recetaId, id_ingrediente: ingredienteId },
     });
-
     if (!recetaIng) return null;
 
     const cantidadTeorica = parseFloat(recetaIng.cantidad_requerida);
-    const diferencia = ((cantidadRealUsada - cantidadTeorica) / cantidadTeorica) * 100;
+    if (!Number.isFinite(cantidadTeorica) || cantidadTeorica <= 0) return null;
+
+    const diferencia = ((cantidadReal - cantidadTeorica) / cantidadTeorica) * 100;
 
     if (diferencia > 20) {
       return {
@@ -130,14 +123,20 @@ class AsistenteService {
   }
 
   async sugerirPrecios(idReceta) {
-    const { RecetaIngrediente, Ingrediente, LoteIngrediente } = require('../models');
     const recetaIngs = await RecetaIngrediente.findAll({
       where: { id_receta: idReceta },
       include: [{ model: Ingrediente }],
     });
 
-    let costoTotal = 0;
-    let monedaUsada = 'USD';
+    const tasaReg = await obtenerTasaVigente();
+    const tasaUsd = tasaReg && parseFloat(tasaReg.valor_bs_por_usd) > 0
+      ? parseFloat(tasaReg.valor_bs_por_usd)
+      : null;
+    const tasaEur = tasaReg && parseFloat(tasaReg.valor_bs_por_eur) > 0
+      ? parseFloat(tasaReg.valor_bs_por_eur)
+      : null;
+
+    let costoEnUsd = 0;
 
     if (recetaIngs.length > 0) {
       const ingredientIds = recetaIngs.map((ri) => ri.id_ingrediente);
@@ -145,7 +144,7 @@ class AsistenteService {
         where: {
           id_ingrediente: { [Op.in]: ingredientIds },
         },
-        order: [['fecha_ingreso', 'DESC']],
+        order: [['fecha_ingreso', 'DESC'], ['id_lote', 'DESC']],
       });
 
       const ultimosLotesMap = new Map();
@@ -157,17 +156,18 @@ class AsistenteService {
 
       for (const ri of recetaIngs) {
         const ultimoLote = ultimosLotesMap.get(ri.id_ingrediente);
-        if (ultimoLote && ultimoLote.precio_compra_unitario) {
-          costoTotal += parseFloat(ri.cantidad_requerida) * parseFloat(ultimoLote.precio_compra_unitario);
-          if (ultimoLote.moneda === 'Bs') monedaUsada = 'Bs';
+        if (ultimoLote && ultimoLote.precio_compra_unitario != null) {
+          const precioUnitario = parseFloat(ultimoLote.precio_compra_unitario);
+          const cantidad = parseFloat(ri.cantidad_requerida);
+          if (Number.isFinite(precioUnitario) && Number.isFinite(cantidad)) {
+            const precioUsd = convertirAUsd(precioUnitario, ultimoLote.moneda || 'USD', tasaUsd, tasaEur);
+            costoEnUsd += cantidad * precioUsd;
+          }
         }
       }
     }
 
-    const tasaActual = await this.obtenerTasaActual() || 1;
-    const costoEnBs = monedaUsada === 'Bs' ? costoTotal : costoTotal * tasaActual;
-    const costoEnUsd = monedaUsada === 'USD' ? costoTotal : costoTotal / tasaActual;
-
+    const costoEnBs = tasaUsd ? costoEnUsd * tasaUsd : 0;
     const precioMinimoUsd = costoEnUsd * 1.2;
     const precioSugeridoUsd = costoEnUsd * 1.35;
     const precioMinimoBs = costoEnBs * 1.2;
@@ -175,27 +175,20 @@ class AsistenteService {
 
     return {
       costoProduccion: {
-        USD: Math.ceil(costoEnUsd * 100) / 100,
-        Bs: Math.ceil(costoEnBs * 100) / 100,
+        USD: redondear2(costoEnUsd),
+        Bs: redondear2(costoEnBs),
       },
       precioMinimoRecomendado: {
-        USD: Math.ceil(precioMinimoUsd * 100) / 100,
-        Bs: Math.ceil(precioMinimoBs * 100) / 100,
+        USD: redondear2(precioMinimoUsd),
+        Bs: redondear2(precioMinimoBs),
       },
       precioSugerido: {
-        USD: Math.ceil(precioSugeridoUsd * 100) / 100,
-        Bs: Math.ceil(precioSugeridoBs * 100) / 100,
+        USD: redondear2(precioSugeridoUsd),
+        Bs: redondear2(precioSugeridoBs),
       },
       margenMinimo: '20%',
-      tasaCambioUsada: tasaActual,
+      tasaCambioUsada: tasaUsd,
     };
-  }
-
-  async obtenerTasaActual() {
-    const tasa = await HistorialTasaCambio.findOne({
-      order: [['fecha_registro', 'DESC']],
-    });
-    return tasa ? parseFloat(tasa.valor_bs_por_usd) : null;
   }
 }
 

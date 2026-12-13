@@ -5,11 +5,12 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
+  RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Card, Badge, Button } from "../../components/ui";
+import { Card, Badge } from "../../components/ui";
 import {
   colors,
   typography,
@@ -21,14 +22,25 @@ import { useAuth } from "../../auth/AuthContext";
 import { usePedidos } from "../../lib/hooks/usePedidos";
 import { useAlertasStockBajo } from "../../lib/hooks/useInventario";
 import { useCurrency } from "../../lib/currency";
+import { hoyLocalISO } from "../../lib/utils/constants";
 import { CalculadoraModal } from "../recipes/CalculadoraModal";
 
 export const DashboardScreen = ({ navigation }) => {
   const { user } = useAuth();
   const { data: rawPedidos, loading: loadingPedidos, refetch } = usePedidos();
   const { data: rawStockBajo, refetch: refetchStock } = useAlertasStockBajo();
-  const { format, formatDual } = useCurrency();
+  const { format } = useCurrency();
   const [showCalculadora, setShowCalculadora] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetch(), refetchStock()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch, refetchStock]);
 
   // Refresca al volver a la pantalla (pedidos y stock al día)
   useFocusEffect(
@@ -45,12 +57,7 @@ export const DashboardScreen = ({ navigation }) => {
     (p) => p.estado_entrega === "En Cocina",
   );
 
-  // Fecha local (toISOString() usa UTC y se desfasa en la tarde/noche de Venezuela).
-  const hoyLocal = (() => {
-    const d = new Date();
-    const dos = (n) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
-  })();
+  const hoyLocal = hoyLocalISO();
   // Paridad con la web: "Entrega Hoy" = pedidos con fecha_entrega igual a hoy.
   const entregaHoy = pedidos.filter(
     (p) => (p.fecha_entrega || "").slice(0, 10) === hoyLocal,
@@ -109,10 +116,18 @@ export const DashboardScreen = ({ navigation }) => {
   ];
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper edges={[]}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         {/* Saludo y Encabezado de la cocina */}
         <View style={styles.greeting}>
@@ -122,13 +137,6 @@ export const DashboardScreen = ({ navigation }) => {
             </Text>
             <Text style={styles.greetingSub}>Resumen y operaciones del día</Text>
           </View>
-          <TouchableOpacity
-            style={styles.avatarButton}
-            onPress={() => navigation.navigate("Perfil")}
-            activeOpacity={0.7}
-          >
-            <MaterialIcons name="account-circle" size={32} color={colors.primary} />
-          </TouchableOpacity>
         </View>
 
         {/* Matriz de Métricas principales */}
@@ -142,14 +150,16 @@ export const DashboardScreen = ({ navigation }) => {
               ]}
               onPress={m.onPress}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={`${m.label}: ${m.value}`}
             >
               <View style={styles.metricHeader}>
                 <MaterialIcons name={m.iconName} size={22} color={m.textColor} />
               </View>
-              <Text style={[styles.metricValue, { color: m.textColor }]}>
+              <Text style={[styles.metricValue, { color: m.textColor }]} numberOfLines={2} adjustsFontSizeToFit>
                 {m.value}
               </Text>
-              <Text style={[styles.metricLabel, { color: `${m.textColor}CC` }]}>
+              <Text style={[styles.metricLabel, { color: m.textColor }]}>
                 {m.label}
               </Text>
             </TouchableOpacity>
@@ -157,11 +167,13 @@ export const DashboardScreen = ({ navigation }) => {
         </View>
 
         {/* Accesos Rápidos Operativos */}
-        <View style={styles.quickActionsRow}>
+        <View style={styles.quickActionsGrid}>
           <TouchableOpacity
             style={[styles.quickActionBtn, styles.quickActionPrimary]}
             onPress={() => navigation.navigate("NuevoPedido")}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Nuevo Pedido"
           >
             <MaterialIcons name="add-shopping-cart" size={20} color={colors.onPrimaryContainer} />
             <Text style={styles.quickActionPrimaryText}>Nuevo Pedido</Text>
@@ -169,8 +181,21 @@ export const DashboardScreen = ({ navigation }) => {
 
           <TouchableOpacity
             style={styles.quickActionBtn}
+            onPress={() => navigation.navigate("Recipes")}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Productos y Recetas"
+          >
+            <MaterialIcons name="cake" size={20} color={colors.primary} />
+            <Text style={styles.quickActionText}>Productos</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.quickActionBtn}
             onPress={() => setShowCalculadora(true)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Calculadora de precios"
           >
             <MaterialIcons name="calculate" size={20} color={colors.primary} />
             <Text style={styles.quickActionText}>Calculadora</Text>
@@ -180,6 +205,8 @@ export const DashboardScreen = ({ navigation }) => {
             style={styles.quickActionBtn}
             onPress={() => navigation.navigate("Reportes")}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Reportes y auditoría"
           >
             <MaterialIcons name="insert-chart" size={20} color={colors.primary} />
             <Text style={styles.quickActionText}>Reportes</Text>
@@ -286,23 +313,24 @@ const styles = StyleSheet.create({
   metricHeader: { flexDirection: "row", alignItems: "center" },
   metricValue: { ...typography.headlineMd, fontSize: 18 },
   metricLabel: { ...typography.labelCaption, fontSize: 11, fontWeight: "600" },
-  quickActionsRow: {
+  quickActionsGrid: {
     flexDirection: "row",
-    gap: spacing.xs,
+    flexWrap: "wrap",
+    gap: spacing.sm,
     marginBottom: spacing.lg,
   },
   quickActionBtn: {
-    flex: 1,
+    width: "48%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    height: 44,
+    gap: 8,
+    minHeight: 48,
     borderRadius: borderRadius.md,
     backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
     borderColor: colors.surfaceVariant,
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
   },
   quickActionPrimary: {
     backgroundColor: colors.primaryContainer,

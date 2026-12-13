@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button } from '../../components/ui';
 import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
@@ -9,10 +10,14 @@ export const PedidoExitosoScreen = ({ navigation, route }) => {
 
   return (
     <ScreenWrapper>
-      <View style={styles.container}>
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+      >
         <View style={styles.successIcon}>
           <View style={styles.iconCircle}>
-            <Text style={styles.iconEmoji}>✅</Text>
+            <MaterialIcons name="check-circle" size={52} color={colors.onTertiaryContainer} />
           </View>
         </View>
 
@@ -33,7 +38,7 @@ export const PedidoExitosoScreen = ({ navigation, route }) => {
             <View style={styles.items}>
               {detalles.map((d, i) => (
                 <View key={d.id_detalle || i} style={styles.itemRow}>
-                  <Text style={styles.itemIcon}>🎂</Text>
+                  <MaterialIcons name="cake" size={20} color={colors.primary} />
                   <View style={styles.itemInfo}>
                     <Text style={styles.itemName}>
                       {d.Receta?.nombre_receta || `Receta #${d.id_receta}`}
@@ -46,7 +51,7 @@ export const PedidoExitosoScreen = ({ navigation, route }) => {
           )}
 
           <View style={styles.fifoNotice}>
-            <Text style={styles.fifoIcon}>📦</Text>
+            <MaterialIcons name="inventory-2" size={18} color={colors.onPrimaryContainer} />
             <Text style={styles.fifoText}>
               El descuento FIFO de ingredientes se aplicará al pasar el pedido a "En Cocina".
             </Text>
@@ -65,13 +70,14 @@ export const PedidoExitosoScreen = ({ navigation, route }) => {
             onPress={() => navigation.navigate('Tabs', { screen: 'Dashboard' })}
           />
         </View>
-      </View>
+      </ScrollView>
     </ScreenWrapper>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.gutter, gap: spacing.md },
+  scroll: { flex: 1 },
+  container: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.gutter, paddingVertical: spacing.xl, gap: spacing.md },
   successIcon: { marginBottom: spacing.md },
   iconCircle: {
     width: 96,
@@ -82,7 +88,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     ...shadows.md,
   },
-  iconEmoji: { fontSize: 48 },
   title: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
   subtitle: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', maxWidth: 320 },
   summaryCard: {
@@ -97,11 +102,10 @@ const styles = StyleSheet.create({
   },
   orderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   orderId: { ...typography.labelBold, color: colors.outline },
-  statusBadge: { backgroundColor: '#DBEAFE', paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: 999 },
-  statusText: { fontSize: 12, fontWeight: '700', color: '#1D4ED8', textTransform: 'uppercase' },
+  statusBadge: { backgroundColor: colors.enCocinaBg, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: 999 },
+  statusText: { ...typography.labelCaption, color: colors.enCocina, textTransform: 'uppercase' },
   items: { gap: spacing.sm },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  itemIcon: { fontSize: 20 },
   itemInfo: { flex: 1 },
   itemName: { ...typography.bodyMd, color: colors.onSurface },
   itemQty: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
@@ -115,7 +119,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryContainer,
   },
-  fifoIcon: { fontSize: 16 },
   fifoText: { ...typography.bodySm, color: colors.onPrimaryContainer, flex: 1 },
   actions: { width: '100%', gap: spacing.sm, marginTop: spacing.md },
 });

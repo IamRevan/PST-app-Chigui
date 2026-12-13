@@ -8,6 +8,19 @@ import {
 import { getItem, setItem, removeItem } from "../lib/utils/storage";
 import { STORAGE_KEYS } from "../lib/utils/constants";
 import apiClient from "../lib/api/client";
+import { ENDPOINTS } from "../lib/api/endpoints";
+
+// Endpoints de reautenticación o credenciales donde un 401 significa contraseña/código
+// incorrecto, NO una sesión expirada.
+const REAUTH_PATHS = [
+  "/auth/cambiar-password",
+  "/auth/mfa/iniciar",
+  "/auth/mfa/desactivar",
+  "/auth/cambiar-email",
+  "/auth/login",
+  "/auth/mfa/verificar",
+  "/auth/logout",
+];
 
 const AuthContext = createContext(null);
 
@@ -58,7 +71,17 @@ export const AuthProvider = ({ children }) => {
     await setItem(STORAGE_KEYS.USER_DATA, userData);
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (skipServerRevoke = false) => {
+    if (!skipServerRevoke) {
+      try {
+        const storedToken = await getItem(STORAGE_KEYS.AUTH_TOKEN);
+        if (storedToken) {
+          await apiClient.post(ENDPOINTS.LOGOUT);
+        }
+      } catch {
+        // Fallo silencioso si no hay red o la sesión ya expiró en servidor
+      }
+    }
     setToken(null);
     setUser(null);
     await removeItem(STORAGE_KEYS.AUTH_TOKEN);
@@ -70,13 +93,20 @@ export const AuthProvider = ({ children }) => {
     await setItem(STORAGE_KEYS.USER_DATA, userData);
   }, []);
 
-  // Interceptor para desloguear si otra petición da 401
+  // Interceptor para desloguear si otra petición da 401 por sesión inválida/expirada
   useEffect(() => {
     const interceptor = apiClient.interceptors.response.use(
       (response) => response,
       async (error) => {
         if (error.status === 401) {
-          await logout();
+          const code = error.data?.code;
+          const url = String(error.url || "");
+          const isReauthError =
+            code === "PASSWORD_INCORRECTA" ||
+            REAUTH_PATHS.some((path) => url.includes(path));
+          if (!isReauthError) {
+            await logout(true);
+          }
         }
         return Promise.reject(error);
       },

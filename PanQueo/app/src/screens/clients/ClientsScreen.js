@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
@@ -24,8 +25,18 @@ import { useClientes } from "../../lib/hooks/useClientes";
 export const ClientsScreen = ({ navigation }) => {
   const [search, setSearch] = useState("");
   const [showModal, setShowModal] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const { data: rawClients, loading, refetch } = useClientes();
   const clients = Array.isArray(rawClients) ? rawClients : (rawClients?.clientes || []);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
 
   // Refresca al volver a la pantalla (nuevo cliente, etc.)
   useFocusEffect(
@@ -47,10 +58,18 @@ export const ClientsScreen = ({ navigation }) => {
   const getInitial = (name) => (name || "?").charAt(0).toUpperCase();
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper edges={[]}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.header}>
           <View>
@@ -74,7 +93,12 @@ export const ClientsScreen = ({ navigation }) => {
             onChangeText={setSearch}
           />
           {search ? (
-            <TouchableOpacity onPress={() => setSearch("")}>
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
               <MaterialIcons name="close" size={18} color={colors.outline} />
             </TouchableOpacity>
           ) : null}

@@ -4,11 +4,10 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Button } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
-import apiClient from '../../lib/api/client';
-import { ENDPOINTS } from '../../lib/api/endpoints';
 import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 
 const MENU_ITEMS = [
+  { label: 'Productos y Recetas', icon: 'cake', route: 'Recipes' },
   { label: 'Configuración y Servidor', icon: 'settings', route: 'Configuracion' },
   { label: 'Seguridad de la Cuenta', icon: 'security', route: 'Seguridad' },
   { label: 'Reportes y Auditoría FEFO', icon: 'insert-chart', route: 'Reportes' },
@@ -23,24 +22,29 @@ export const ProfileScreen = ({ navigation }) => {
 
   const esGestor = Boolean(user && (user.rol === 'admin' || user.rol === 'desarrollador'));
   const menuItems = esGestor
-    ? [...MENU_ITEMS.slice(0, 2), MENU_ADMIN, ...MENU_ITEMS.slice(2)]
+    ? [...MENU_ITEMS.slice(0, 3), MENU_ADMIN, ...MENU_ITEMS.slice(3)]
     : MENU_ITEMS;
+
+  const nombreCompleto =
+    [user?.nombre, user?.apellido].filter(Boolean).join(' ').trim() || 'Chef PanQueo';
+  const correoMostrar = user?.email || 'Sin correo registrado';
+  const telefonoMostrar = user?.telefono || 'Sin teléfono registrado';
+  const rolMostrar = user?.rol || 'vendedor';
+  const identificadorMostrar =
+    user?.email || (user?.id != null ? `ID #${user.id}` : '—');
 
   const cerrarSesion = async () => {
     if (saliendo) return;
     setSaliendo(true);
     try {
-      // Revoca la sesión en el servidor antes de borrar el Bearer local.
-      await apiClient.post(ENDPOINTS.LOGOUT);
-    } catch (error) {
-      console.warn('[perfil] logout:', error.message);
-    } finally {
       await logout();
+    } finally {
+      setSaliendo(false);
     }
   };
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper edges={[]}>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
         <Card style={styles.profileCard}>
           <View style={styles.avatarContainer}>
@@ -49,19 +53,19 @@ export const ProfileScreen = ({ navigation }) => {
             </View>
           </View>
           <View style={styles.profileInfo}>
-            <Text style={styles.name}>{user?.nombre || 'Chef PanQueo'}</Text>
+            <Text style={styles.name}>{nombreCompleto}</Text>
             <View style={styles.roleBadge}>
-              <Text style={styles.roleText}>{user?.rol || 'Administrador'}</Text>
+              <Text style={styles.roleText}>{rolMostrar}</Text>
             </View>
           </View>
           <View style={styles.contactInfo}>
             <View style={styles.contactRow}>
               <MaterialIcons name="email" size={16} color={colors.primary} />
-              <Text style={styles.contactText}>{user?.correo || 'usuario@panqueo.com'}</Text>
+              <Text style={styles.contactText}>{correoMostrar}</Text>
             </View>
             <View style={styles.contactRow}>
               <MaterialIcons name="phone" size={16} color={colors.primary} />
-              <Text style={styles.contactText}>{user?.telefono || '+58 000 000 0000'}</Text>
+              <Text style={styles.contactText}>{telefonoMostrar}</Text>
             </View>
           </View>
           <Button
@@ -76,12 +80,14 @@ export const ProfileScreen = ({ navigation }) => {
           <Text style={styles.statsTitle}>INFORMACIÓN DEL SISTEMA</Text>
           <View style={styles.statRow}>
             <Text style={styles.statLabel}>Identificador</Text>
-            <Text style={styles.statValue}>{user?.usuario || 'panqueo_admin'}</Text>
+            <Text style={styles.statValue} numberOfLines={1}>
+              {identificadorMostrar}
+            </Text>
           </View>
           <View style={styles.statRow}>
             <Text style={styles.statLabel}>Rol Operativo</Text>
             <View style={styles.levelBadge}>
-              <Text style={styles.levelText}>{user?.rol || 'Administrador'}</Text>
+              <Text style={styles.levelText}>{rolMostrar}</Text>
             </View>
           </View>
         </Card>
@@ -93,6 +99,8 @@ export const ProfileScreen = ({ navigation }) => {
               style={[styles.menuItem, i < menuItems.length - 1 && styles.menuItemBorder]}
               onPress={() => navigation.navigate(item.route)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
             >
               <View style={styles.menuIcon}>
                 <MaterialIcons name={item.icon} size={22} color={colors.primary} />
@@ -108,6 +116,8 @@ export const ProfileScreen = ({ navigation }) => {
           onPress={cerrarSesion}
           disabled={saliendo}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Cerrar Sesión"
         >
           <MaterialIcons name="logout" size={18} color={colors.error} />
           <Text style={styles.logoutText}>{saliendo ? 'Cerrando sesión…' : 'Cerrar Sesión'}</Text>

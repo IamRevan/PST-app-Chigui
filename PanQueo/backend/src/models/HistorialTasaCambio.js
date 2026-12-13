@@ -13,7 +13,7 @@ const HistorialTasaCambio = sequelize.define('HistorialTasaCambio', {
     defaultValue: DataTypes.NOW,
   },
   valor_bs_por_usd: {
-    type: DataTypes.DECIMAL(10, 4),
+    type: DataTypes.DECIMAL(14, 4),
     allowNull: false,
   },
   // Tasa oficial del euro publicada por el BCV (Bs por 1 EUR)

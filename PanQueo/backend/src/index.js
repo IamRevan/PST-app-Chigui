@@ -1,23 +1,42 @@
 const app = require('./app');
 const { sequelize } = require('./models');
 const config = require('./config/config');
-const { iniciarSincronizacionTasas } = require('./services/TasaSyncScheduler');
+const { iniciarSincronizacionTasas, detenerSincronizacionTasas } = require('./services/TasaSyncScheduler');
 const EmailService = require('./services/EmailService');
+
+let server = null;
+let cerrando = false;
+
+const apagar = async (senal) => {
+  if (cerrando) return;
+  cerrando = true;
+  console.log(`[server] Señal ${senal} recibida. Cerrando servidor...`);
+  detenerSincronizacionTasas();
+
+  try {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+    await sequelize.close();
+    process.exit(0);
+  } catch (error) {
+    console.error('[server] Error durante el cierre:', error);
+    process.exit(1);
+  }
+};
+
+process.on('SIGTERM', () => apagar('SIGTERM'));
+process.on('SIGINT', () => apagar('SIGINT'));
 
 const start = async () => {
   try {
     await sequelize.authenticate();
     console.log('Conexión a PostgreSQL establecida correctamente');
 
-    if (config.nodeEnv === 'development') {
-      await sequelize.sync({ alter: false });
-      console.log('Modelos sincronizados (development mode)');
-    }
-
-    app.listen(config.port, () => {
+    server = app.listen(config.port, () => {
       console.log(`PanQueo API corriendo en puerto ${config.port}`);
       console.log(`Entorno: ${config.nodeEnv}`);
-      console.log(`Usar "npm run migrate" para ejecutar migraciones`);
+      console.log('Usar "npm run migrate" para ejecutar migraciones');
     });
 
     // Tasas BCV (USD y EUR): consulta al arrancar y luego cada hora

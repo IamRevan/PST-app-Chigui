@@ -24,6 +24,11 @@ const Usuario = sequelize.define('Usuario', {
     unique: true,
     validate: { isEmail: true },
   },
+  pending_email: {
+    type: DataTypes.STRING,
+    allowNull: true,
+    validate: { isEmail: true },
+  },
   telefono: {
     type: DataTypes.STRING,
     allowNull: false,

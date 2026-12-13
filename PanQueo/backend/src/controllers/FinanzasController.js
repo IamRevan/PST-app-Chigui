@@ -1,5 +1,5 @@
 const { HistorialTasaCambio } = require('../models');
-const { sincronizarDesdeBCV } = require('../services/TasaCambioService');
+const { sincronizarDesdeBCV, obtenerTasaVigente, hoyVET } = require('../services/TasaCambioService');
 
 const serializar = (tasa) => ({
   id_tasa: tasa.id_tasa,
@@ -17,12 +17,7 @@ const serializar = (tasa) => ({
 
 exports.tasaActual = async (req, res) => {
   try {
-    const tasa = await HistorialTasaCambio.findOne({
-      order: [
-        ['fecha_registro', 'DESC'],
-        ['id_tasa', 'DESC'],
-      ],
-    });
+    const tasa = await obtenerTasaVigente();
     res.json({
       status: 'success',
       data: tasa ? serializar(tasa) : { valor_bs_por_usd: null, valor_bs_por_eur: null, mensaje: 'No hay tasa registrada' },
@@ -39,7 +34,8 @@ exports.tasaActual = async (req, res) => {
 exports.sincronizarTasa = async (req, res) => {
   try {
     const forzar = req.body?.forzar !== false;
-    const resultado = await sincronizarDesdeBCV({ forzar });
+    const sobrescribirManual = req.body?.sobrescribir_manual === true || req.body?.forzar === true;
+    const resultado = await sincronizarDesdeBCV({ forzar, sobrescribirManual });
     res.json({
       status: 'success',
       data: serializar(resultado.tasa),
@@ -51,16 +47,17 @@ exports.sincronizarTasa = async (req, res) => {
       },
     });
   } catch (error) {
+    console.error('[finanzas] sincronizarTasa:', error);
     res.status(502).json({
       status: 'error',
-      message: error.message || 'No se pudo sincronizar con el BCV',
+      message: 'No se pudo sincronizar con el BCV. Intenta de nuevo más tarde.',
     });
   }
 };
 
 exports.registrarTasa = async (req, res) => {
   try {
-    const { valor_bs_por_usd, valor_bs_por_eur, fuente_referencia } = req.body;
+    const { valor_bs_por_usd, valor_bs_por_eur, fuente_referencia } = req.body || {};
     const usd = parseFloat(valor_bs_por_usd);
     const eur = valor_bs_por_eur === undefined || valor_bs_por_eur === null || valor_bs_por_eur === ''
       ? null
@@ -73,17 +70,54 @@ exports.registrarTasa = async (req, res) => {
       return res.status(400).json({ status: 'error', message: 'La tasa EUR debe ser un número mayor a 0' });
     }
 
-    const hoy = new Date().toISOString().slice(0, 10);
-    const tasa = await HistorialTasaCambio.create({
-      valor_bs_por_usd: usd,
-      valor_bs_por_eur: eur,
-      fuente_referencia: fuente_referencia || 'Manual',
-      fecha_registro: hoy,
-      fecha_valor: hoy,
-      sincronizado_en: null,
+    const hoy = hoyVET();
+    const fuente = String(fuente_referencia || 'Manual').trim() || 'Manual';
+
+    const existente = await HistorialTasaCambio.findOne({
+      where: { fecha_valor: hoy },
+      order: [['id_tasa', 'DESC']],
     });
 
-    res.status(201).json({ status: 'success', data: serializar(tasa) });
+    if (existente) {
+      const cambios = {
+        valor_bs_por_usd: usd,
+        fuente_referencia: fuente,
+        fecha_registro: hoy,
+        sincronizado_en: null,
+      };
+      if (eur !== null) cambios.valor_bs_por_eur = eur;
+      await existente.update(cambios);
+      return res.status(200).json({ status: 'success', data: serializar(existente) });
+    }
+
+    try {
+      const tasa = await HistorialTasaCambio.create({
+        valor_bs_por_usd: usd,
+        valor_bs_por_eur: eur,
+        fuente_referencia: fuente,
+        fecha_registro: hoy,
+        fecha_valor: hoy,
+        sincronizado_en: null,
+      });
+
+      return res.status(201).json({ status: 'success', data: serializar(tasa) });
+    } catch (error) {
+      if (error?.name !== 'SequelizeUniqueConstraintError') throw error;
+      const concurrente = await HistorialTasaCambio.findOne({
+        where: { fecha_valor: hoy },
+        order: [['id_tasa', 'DESC']],
+      });
+      if (!concurrente) throw error;
+      const cambios = {
+        valor_bs_por_usd: usd,
+        fuente_referencia: fuente,
+        fecha_registro: hoy,
+        sincronizado_en: null,
+      };
+      if (eur !== null) cambios.valor_bs_por_eur = eur;
+      await concurrente.update(cambios);
+      return res.status(200).json({ status: 'success', data: serializar(concurrente) });
+    }
   } catch (error) {
     res.status(500).json({ status: 'error', message: 'Error al registrar tasa' });
   }

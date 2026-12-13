@@ -17,7 +17,7 @@ export const AlertasVencimientoScreen = ({ navigation }) => {
 
   const getCriticidad = (dias) => {
     if (dias <= 3) return { label: "CRÍTICO", variant: "critical", color: colors.error };
-    if (dias <= 7) return { label: "PRÓXIMO", variant: "warning", color: "#FF9800" };
+    if (dias <= 7) return { label: "PRÓXIMO", variant: "warning", color: colors.pendiente };
     return { label: "VIGILANCIA", variant: "default", color: colors.onSurfaceVariant };
   };
 
@@ -38,6 +38,8 @@ export const AlertasVencimientoScreen = ({ navigation }) => {
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
             hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
@@ -57,7 +59,7 @@ export const AlertasVencimientoScreen = ({ navigation }) => {
             <Text style={styles.summaryLabel}>Críticos (≤ 3d)</Text>
           </View>
           <View style={styles.summaryCard}>
-            <Text style={[styles.summaryValue, { color: "#FF9800" }]}>
+            <Text style={[styles.summaryValue, { color: colors.pendiente }]}>
               {proximos.length}
             </Text>
             <Text style={styles.summaryLabel}>Próximos (4-7d)</Text>

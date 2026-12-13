@@ -1,5 +1,24 @@
 const { Op } = require('sequelize');
-const { Pedido, Receta, RecetaIngrediente, Ingrediente, ConsumoLote, LoteIngrediente, DetallePedido } = require('../models');
+const {
+  Pedido, Receta, Ingrediente, ConsumoLote, LoteIngrediente, DetallePedido, sequelize,
+} = require('../models');
+const { obtenerTasaVigente } = require('../services/TasaCambioService');
+
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const fechaVETDe = (fecha) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date(fecha));
+const redondear2 = (n) => Math.round(n * 100) / 100;
+
+const convertirAUsd = (monto, moneda, tasaUsd, tasaEur) => {
+  if (moneda === 'Bs') {
+    return tasaUsd && tasaUsd > 0 ? monto / tasaUsd : 0;
+  }
+  if (moneda === 'EUR') {
+    return tasaUsd && tasaUsd > 0 && tasaEur && tasaEur > 0
+      ? monto * (tasaEur / tasaUsd)
+      : monto;
+  }
+  return monto;
+};
 
 exports.produccion = async (req, res) => {
   try {
@@ -7,6 +26,10 @@ exports.produccion = async (req, res) => {
     const where = {};
     if (fecha_inicio && fecha_fin) {
       where.fecha_entrega = { [Op.between]: [fecha_inicio, fecha_fin] };
+    } else if (fecha_inicio) {
+      where.fecha_entrega = { [Op.gte]: fecha_inicio };
+    } else if (fecha_fin) {
+      where.fecha_entrega = { [Op.lte]: fecha_fin };
     }
 
     const pedidos = await Pedido.findAll({
@@ -23,14 +46,12 @@ exports.produccion = async (req, res) => {
     for (const p of pedidos) {
       const detalles = p.DetallePedidos || p.pedido_detalles || [];
       if (detalles.length > 0) {
-        // Multi-receta: cada línea de pedido_detalles aporta su cantidad
         for (const d of detalles) {
           const nombre = d.Receta?.nombre_receta || 'Sin receta';
-          const unidades = Math.round((parseFloat(d.cantidad) || 1) * 100) / 100;
-          producidosPorReceta[nombre] = Math.round(((producidosPorReceta[nombre] || 0) + unidades) * 100) / 100;
+          const unidades = redondear2(parseFloat(d.cantidad) || 1);
+          producidosPorReceta[nombre] = redondear2((producidosPorReceta[nombre] || 0) + unidades);
         }
       } else {
-        // Legacy: pedido con id_receta único
         const nombre = p.Receta?.nombre_receta || 'Sin receta';
         producidosPorReceta[nombre] = (producidosPorReceta[nombre] || 0) + 1;
       }
@@ -51,21 +72,38 @@ exports.produccion = async (req, res) => {
 
 exports.mermas = async (req, res) => {
   try {
-    const { LoteIngrediente } = require('../models');
-    const ahora = new Date();
+    const hoy = hoyVET();
     const lotesVencidos = await LoteIngrediente.findAll({
       where: {
-        fecha_venc: { [Op.lt]: ahora },
+        fecha_venc: { [Op.lt]: hoy },
         cantidad_actual: { [Op.gt]: 0 },
       },
       include: [{ model: Ingrediente }],
       order: [['fecha_venc', 'DESC']],
     });
 
-    const mermaTotal = lotesVencidos.reduce((sum, l) => sum + parseFloat(l.cantidad_actual), 0);
-    const mermaValor = lotesVencidos.reduce((sum, l) => {
-      if (l.precio_compra_unitario) {
-        return sum + parseFloat(l.cantidad_actual) * parseFloat(l.precio_compra_unitario);
+    const requiereTasa = lotesVencidos.some(
+      (l) => l.precio_compra_unitario != null && (l.moneda === 'Bs' || l.moneda === 'EUR')
+    );
+    let tasaUsd = null;
+    let tasaEur = null;
+    if (requiereTasa) {
+      const tasaReg = await obtenerTasaVigente();
+      tasaUsd = tasaReg && parseFloat(tasaReg.valor_bs_por_usd) > 0
+        ? parseFloat(tasaReg.valor_bs_por_usd)
+        : null;
+      tasaEur = tasaReg && parseFloat(tasaReg.valor_bs_por_eur) > 0
+        ? parseFloat(tasaReg.valor_bs_por_eur)
+        : null;
+    }
+
+    const mermaTotal = redondear2(
+      lotesVencidos.reduce((sum, l) => sum + parseFloat(l.cantidad_actual), 0)
+    );
+    const mermaValorUsd = lotesVencidos.reduce((sum, l) => {
+      if (l.precio_compra_unitario != null) {
+        const monto = parseFloat(l.cantidad_actual) * parseFloat(l.precio_compra_unitario);
+        return sum + convertirAUsd(monto, l.moneda || 'USD', tasaUsd, tasaEur);
       }
       return sum;
     }, 0);
@@ -75,7 +113,7 @@ exports.mermas = async (req, res) => {
       data: {
         totalLotesVencidos: lotesVencidos.length,
         mermaTotal,
-        mermaValorEstimado: Math.ceil(mermaValor * 100) / 100,
+        mermaValorEstimado: redondear2(mermaValorUsd),
         lotes: lotesVencidos,
       },
     });
@@ -91,6 +129,8 @@ exports.trazabilidad = async (req, res) => {
     if (ingrediente) where.id_ingrediente = Number(ingrediente);
     if (pedido) where.id_pedido = Number(pedido);
 
+    const limitNum = Math.min(200, Math.max(1, Number(limit) || 50));
+
     const consumos = await ConsumoLote.findAll({
       where,
       include: [
@@ -99,14 +139,10 @@ exports.trazabilidad = async (req, res) => {
         { model: Pedido, attributes: ['id_pedido', 'id_cliente', 'fecha_entrega'] },
       ],
       order: [['created_at', 'DESC'], ['id_consumo', 'DESC']],
-      limit: Math.min(Number(limit) || 50, 200),
+      limit: limitNum,
     });
 
-    // Auditoría FEFO de la sesión: ¿alguno de los lotes consumidos era
-    // consumible mientras existía otro más antiguo disponible? (Regla 9)
     const fechaConsumoDe = (c) => c.createdAt || c.created_at;
-    // Los lotes consumidos en el MISMO pedido/operación se agotan por orden FIFO
-    // entre sí: no cuentan como "omitidos" más antiguos.
     const lotesDeSuPropiaOperacion = new Map();
     for (const c of consumos) {
       const key = `${c.id_pedido ?? 'ajuste'}|${c.id_ingrediente}|${fechaConsumoDe(c)}`;
@@ -117,31 +153,69 @@ exports.trazabilidad = async (req, res) => {
     }
 
     const lotesPorIngrediente = new Map();
+    const ultimaConsumoPorLote = new Map();
     const ingredienteIds = [...new Set(consumos.map((c) => c.id_ingrediente))];
     if (ingredienteIds.length > 0) {
       const todosLosLotes = await LoteIngrediente.findAll({
         where: { id_ingrediente: { [Op.in]: ingredienteIds } },
         order: [['fecha_venc', 'ASC']],
       });
+
+      const lotesAgotadosIds = [];
       for (const lote of todosLosLotes) {
         if (!lotesPorIngrediente.has(lote.id_ingrediente)) {
           lotesPorIngrediente.set(lote.id_ingrediente, []);
         }
         lotesPorIngrediente.get(lote.id_ingrediente).push(lote);
+        if (parseFloat(lote.cantidad_actual) <= 0) {
+          lotesAgotadosIds.push(lote.id_lote);
+        }
+      }
+
+      // Para lotes hoy en 0, solo tenían stock al momento de `c` si tuvieron algún consumo posterior a `c`
+      if (lotesAgotadosIds.length > 0 && sequelize?.fn) {
+        const ultimosConsumos = await ConsumoLote.findAll({
+          attributes: [
+            'id_lote',
+            [sequelize.fn('MAX', sequelize.col('created_at')), 'ultimo_consumo'],
+          ],
+          where: { id_lote: { [Op.in]: lotesAgotadosIds } },
+          group: ['id_lote'],
+          raw: true,
+        });
+        for (const u of ultimosConsumos) {
+          if (u.ultimo_consumo) {
+            ultimaConsumoPorLote.set(Number(u.id_lote), new Date(u.ultimo_consumo).getTime());
+          }
+        }
       }
     }
 
     const registros = consumos.map((c) => {
       const fechaConsumo = fechaConsumoDe(c);
+      const fechaConsumoMs = new Date(fechaConsumo).getTime();
+      const fechaConsumoISO = fechaVETDe(fechaConsumo);
       const key = `${c.id_pedido ?? 'ajuste'}|${c.id_ingrediente}|${fechaConsumo}`;
       const mismosDelPedido = lotesDeSuPropiaOperacion.get(key) || new Set();
       const losLotes = lotesPorIngrediente.get(c.id_ingrediente) || [];
-      const masAntiguosDisponibles = losLotes.filter((l) =>
-        !mismosDelPedido.has(l.id_lote) &&
-        l.id_lote !== c.id_lote &&
-        new Date(l.fecha_venc) < new Date(c.LoteIngrediente?.fecha_venc || l.fecha_venc) &&
-        new Date(l.fecha_ingreso) <= fechaConsumo
-      );
+      const vencConsumido = c.LoteIngrediente?.fecha_venc ? String(c.LoteIngrediente.fecha_venc).slice(0, 10) : null;
+
+      const masAntiguosDisponibles = vencConsumido
+        ? losLotes.filter((l) => {
+            if (mismosDelPedido.has(l.id_lote) || l.id_lote === c.id_lote) return false;
+            const vencLote = String(l.fecha_venc).slice(0, 10);
+            const ingresoLote = String(l.fecha_ingreso).slice(0, 10);
+            // Debe vencer antes que el consumido, NO estar ya vencido al consumo, y haber ingresado antes/ese día
+            if (vencLote >= vencConsumido) return false;
+            if (vencLote < fechaConsumoISO) return false;
+            if (ingresoLote > fechaConsumoISO) return false;
+            // Debe haber tenido stock disponible en el momento del consumo
+            if (parseFloat(l.cantidad_actual) > 0) return true;
+            const ultimoConsumoMs = ultimaConsumoPorLote.get(Number(l.id_lote));
+            return Boolean(ultimoConsumoMs && ultimoConsumoMs > fechaConsumoMs);
+          })
+        : [];
+
       return {
         id_consumo: c.id_consumo,
         ingrediente: c.Ingrediente?.nombre_ing || `ID ${c.id_ingrediente}`,
@@ -165,7 +239,7 @@ exports.trazabilidad = async (req, res) => {
       status: 'success',
       data: {
         totalRegistros: registros.length,
-        totalConsumido: Math.ceil(totalConsumido * 100) / 100,
+        totalConsumido: redondear2(totalConsumido),
         violacionesFEFO,
         registros,
       },
@@ -196,9 +270,9 @@ exports.balancePedidos = async (req, res) => {
       status: 'success',
       data: {
         ...totales,
-        totalVentas: Math.ceil(totales.totalVentas * 100) / 100,
-        totalAbonado: Math.ceil(totales.totalAbonado * 100) / 100,
-        balancePendiente: Math.ceil((totales.totalVentas - totales.totalAbonado) * 100) / 100,
+        totalVentas: redondear2(totales.totalVentas),
+        totalAbonado: redondear2(totales.totalAbonado),
+        balancePendiente: redondear2(totales.totalVentas - totales.totalAbonado),
         totalPedidos: pedidos.length,
       },
     });

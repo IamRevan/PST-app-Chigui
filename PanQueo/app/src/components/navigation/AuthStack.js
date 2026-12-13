@@ -1,5 +1,5 @@
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { colors, typography } from '../../lib/theme';
+import { colors } from '../../lib/theme';
 
 const Stack = createNativeStackNavigator();
 

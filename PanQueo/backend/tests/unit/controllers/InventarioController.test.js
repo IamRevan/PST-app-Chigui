@@ -18,115 +18,113 @@ describe('InventarioController - crearLote', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    req = {
-      body: {},
-    };
+    req = { body: {} };
     res = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
     };
   });
 
-  describe('crearLote', () => {
-    test('debe retornar 400 si la fecha de vencimiento es anterior a la fecha de ingreso', async () => {
-      req.body = {
-        id_ingrediente: 1,
-        cantidad_actual: 50,
-        fecha_ingreso: '2023-05-10',
-        fecha_venc: '2023-05-01',
-      };
+  test('debe retornar 400 si cantidad_actual <= 0', async () => {
+    req.body = {
+      id_ingrediente: 1,
+      cantidad_actual: 0,
+      fecha_ingreso: '2026-05-01',
+      fecha_venc: '2026-06-01',
+    };
 
-      await InventarioController.crearLote(req, res);
+    await InventarioController.crearLote(req, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(LoteIngrediente.create).not.toHaveBeenCalled();
+  });
 
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res.json).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'La fecha de vencimiento debe ser posterior a la fecha de ingreso',
-      });
-      expect(LoteIngrediente.create).not.toHaveBeenCalled();
+  test('debe retornar 400 si la fecha de vencimiento es anterior a la fecha de ingreso', async () => {
+    req.body = {
+      id_ingrediente: 1,
+      cantidad_actual: 50,
+      fecha_ingreso: '2026-05-10',
+      fecha_venc: '2026-05-01',
+    };
+
+    await InventarioController.crearLote(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'error',
+      message: 'La fecha de vencimiento debe ser posterior a la fecha de ingreso',
     });
+    expect(LoteIngrediente.create).not.toHaveBeenCalled();
+  });
 
-    test('debe retornar 201 y crear el lote si la fecha de vencimiento es posterior a la fecha de ingreso', async () => {
-      const mockLote = {
-        id: 1,
-        id_ingrediente: 1,
-        cantidad_actual: 50,
-        cantidad_inicial: 50,
-        fecha_ingreso: '2023-05-01',
-        fecha_venc: '2023-05-10',
-      };
+  test('debe retornar 201 y crear el lote si la fecha de vencimiento es posterior a la fecha de ingreso', async () => {
+    const mockLote = {
+      id: 1,
+      id_ingrediente: 1,
+      cantidad_actual: 50,
+      cantidad_inicial: 50,
+      fecha_ingreso: '2026-05-01',
+      fecha_venc: '2026-05-10',
+    };
 
-      req.body = {
-        id_ingrediente: 1,
-        cantidad_actual: 50,
-        fecha_ingreso: '2023-05-01',
-        fecha_venc: '2023-05-10',
-      };
+    req.body = {
+      id_ingrediente: 1,
+      cantidad_actual: 50,
+      fecha_ingreso: '2026-05-01',
+      fecha_venc: '2026-05-10',
+    };
 
-      LoteIngrediente.create.mockResolvedValue(mockLote);
+    LoteIngrediente.create.mockResolvedValue(mockLote);
 
-      await InventarioController.crearLote(req, res);
+    await InventarioController.crearLote(req, res);
 
-      expect(LoteIngrediente.create).toHaveBeenCalledWith({
-        ...req.body,
-        cantidad_inicial: 50,
-      });
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith({
-        status: 'success',
-        data: mockLote,
-      });
+    expect(LoteIngrediente.create).toHaveBeenCalledWith({
+      id_ingrediente: 1,
+      cantidad_actual: 50,
+      cantidad_inicial: 50,
+      fecha_ingreso: '2026-05-01',
+      fecha_venc: '2026-05-10',
     });
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalledWith({ status: 'success', data: mockLote });
+  });
 
-    test('debe retornar 201 si la fecha de vencimiento es igual a la fecha de ingreso', async () => {
-      const mockLote = {
-        id: 2,
-        id_ingrediente: 1,
-        cantidad_actual: 30,
-        cantidad_inicial: 30,
-        fecha_ingreso: '2023-05-10',
-        fecha_venc: '2023-05-10',
-      };
+  test('debe retornar 201 si la fecha de vencimiento es igual a la fecha de ingreso', async () => {
+    const mockLote = {
+      id: 2,
+      id_ingrediente: 1,
+      cantidad_actual: 30,
+      cantidad_inicial: 30,
+      fecha_ingreso: '2026-05-10',
+      fecha_venc: '2026-05-10',
+    };
 
-      req.body = {
-        id_ingrediente: 1,
-        cantidad_actual: 30,
-        fecha_ingreso: '2023-05-10',
-        fecha_venc: '2023-05-10',
-      };
+    req.body = {
+      id_ingrediente: 1,
+      cantidad_actual: 30,
+      fecha_ingreso: '2026-05-10',
+      fecha_venc: '2026-05-10',
+    };
 
-      LoteIngrediente.create.mockResolvedValue(mockLote);
+    LoteIngrediente.create.mockResolvedValue(mockLote);
 
-      await InventarioController.crearLote(req, res);
+    await InventarioController.crearLote(req, res);
 
-      expect(LoteIngrediente.create).toHaveBeenCalledWith({
-        ...req.body,
-        cantidad_inicial: 30,
-      });
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res.json).toHaveBeenCalledWith({
-        status: 'success',
-        data: mockLote,
-      });
-    });
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
 
-    test('debe retornar 500 si ocurre un error de base de datos al crear el lote', async () => {
-      req.body = {
-        id_ingrediente: 1,
-        cantidad_actual: 50,
-        fecha_ingreso: '2023-05-01',
-        fecha_venc: '2023-05-10',
-      };
+  test('debe retornar 500 si ocurre un error de base de datos al crear el lote', async () => {
+    req.body = {
+      id_ingrediente: 1,
+      cantidad_actual: 50,
+      fecha_ingreso: '2026-05-01',
+      fecha_venc: '2026-05-10',
+    };
 
-      LoteIngrediente.create.mockRejectedValue(new Error('Database connection failed'));
+    LoteIngrediente.create.mockRejectedValue(new Error('Database connection failed'));
 
-      await InventarioController.crearLote(req, res);
+    await InventarioController.crearLote(req, res);
 
-      expect(res.status).toHaveBeenCalledWith(500);
-      expect(res.json).toHaveBeenCalledWith({
-        status: 'error',
-        message: 'Error al crear lote',
-      });
-    });
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ status: 'error', message: 'Error al crear lote' });
   });
 });

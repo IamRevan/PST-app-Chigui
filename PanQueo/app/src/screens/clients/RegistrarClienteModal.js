@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { View, Text, StyleSheet } from "react-native";
+import { View, Text, StyleSheet, ScrollView } from "react-native";
 import { Button, Input } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import { colors, typography, spacing } from "../../lib/theme";
@@ -51,7 +51,7 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
 
   return (
     <SheetModal visible={visible} onClose={onClose} title="Registrar Cliente">
-      <View style={styles.content}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {error && <Text style={styles.errorText}>{error}</Text>}
 
         <Input
@@ -101,7 +101,7 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
             style={styles.cancelBtn}
           />
         </View>
-      </View>
+      </ScrollView>
     </SheetModal>
   );
 };

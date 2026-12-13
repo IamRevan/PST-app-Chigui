@@ -26,8 +26,8 @@ const opcionesCookieCsrf = (maxAgeMs) => ({
 
 const limpiarCookies = (res) => {
   if (!res?.clearCookie) return;
-  res.clearCookie(config.auth.sessionCookieName, { path: '/' });
-  res.clearCookie(config.auth.csrfCookieName, { path: '/' });
+  res.clearCookie(config.auth.sessionCookieName, opcionesCookieSesion());
+  res.clearCookie(config.auth.csrfCookieName, opcionesCookieCsrf());
 };
 
 /**
@@ -85,7 +85,7 @@ const revocarSesion = async (sesion, motivo = 'logout') => {
   await sesion.update({ revocada_at: new Date(), motivo_revocacion: motivo });
 };
 
-const revocarTodasLasSesiones = async (idUsuario, motivo = 'logout_global', exceptoId = null) => {
+const revocarTodasLasSesiones = async (idUsuario, motivo = 'logout_global', exceptoId = null, opciones = {}) => {
   const where = {
     id_usuario: idUsuario,
     revocada_at: null,
@@ -95,7 +95,10 @@ const revocarTodasLasSesiones = async (idUsuario, motivo = 'logout_global', exce
   }
   await Sesion.update(
     { revocada_at: new Date(), motivo_revocacion: motivo },
-    { where }
+    {
+      where,
+      ...(opciones.transaction ? { transaction: opciones.transaction } : {}),
+    }
   );
 };
 

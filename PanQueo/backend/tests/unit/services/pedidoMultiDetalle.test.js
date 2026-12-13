@@ -1,20 +1,31 @@
 process.env.NODE_ENV = 'test';
-process.env.DB_DIALECT = 'sqlite';
-// DB en memoria: los tests NUNCA deben tocar el database.sqlite de desarrollo
-process.env.DB_STORAGE = ':memory:';
 
-const { sequelize, Pedido, Receta, Ingrediente, RecetaIngrediente, LoteIngrediente, Cliente, DetallePedido } = require('../../../src/models');
+const {
+  sequelize, Pedido, Receta, Ingrediente, RecetaIngrediente, LoteIngrediente, Cliente, DetallePedido,
+} = require('../../../src/models');
 const fifoService = require('../../../src/services/FIFOService');
 
-describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', () => {
+const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const diasDesdeHoy = (delta) => {
+  const d = new Date(`${hoyVET()}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
+const limpiarTablas = async () => {
+  const tablas = Object.values(sequelize.models).map((m) => `"${m.getTableName()}"`).join(', ');
+  await sequelize.query(`TRUNCATE TABLE ${tablas} RESTART IDENTITY CASCADE;`);
+};
+
+describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia (PostgreSQL)', () => {
   let cliente;
 
   beforeAll(async () => {
-    await sequelize.sync({ force: true });
+    await sequelize.authenticate();
   });
 
   beforeEach(async () => {
-    await sequelize.sync({ force: true });
+    await limpiarTablas();
     cliente = await Cliente.create({
       nombre: 'Maria',
       apellido: 'Lujan',
@@ -32,21 +43,20 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
     const receta1 = await Receta.create({ nombre_receta: 'Pan Canilla', instrucciones: 'x' });
     const receta2 = await Receta.create({ nombre_receta: 'Pan Dulce', instrucciones: 'x' });
 
-    // receta1 necesita 10, receta2 necesita 5 -> total requerido 15 de Harina
     await RecetaIngrediente.create({ id_receta: receta1.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 10 });
     await RecetaIngrediente.create({ id_receta: receta2.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 5 });
 
     const loteViejo = await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 8, cantidad_actual: 8,
-      fecha_ingreso: '2025-01-01', fecha_venc: '2025-05-10',
+      fecha_ingreso: diasDesdeHoy(-10), fecha_venc: diasDesdeHoy(10),
     });
     const loteNuevo = await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 10, cantidad_actual: 10,
-      fecha_ingreso: '2025-01-02', fecha_venc: '2025-06-10',
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(30),
     });
 
     const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, fecha_entrega: '2025-02-01', costo_total: 40,
+      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 40,
     });
     await DetallePedido.bulkCreate([
       { id_pedido: pedido.id_pedido, id_receta: receta1.id_receta, cantidad: 1, precio_unitario: 25 },
@@ -58,7 +68,6 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
 
     await loteViejo.reload();
     await loteNuevo.reload();
-    // FIFO: primero se agota el lote con fecha_venc mas proxima (8), y el resto (7) del siguiente
     expect(parseFloat(loteViejo.cantidad_actual)).toBe(0);
     expect(parseFloat(loteNuevo.cantidad_actual)).toBe(3);
 
@@ -73,13 +82,14 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
 
     await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 6, cantidad_actual: 6,
-      fecha_ingreso: '2025-01-01', fecha_venc: '2025-05-10',
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
     });
 
-    const pedido = await Pedido.create({ id_cliente: cliente.id_cliente, fecha_entrega: '2025-02-01', costo_total: 30 });
+    const pedido = await Pedido.create({
+      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 30,
+    });
     await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 2, precio_unitario: 15 });
 
-    // cantidad 2 x 2 kg = 4 kg requeridos (de 6 disponibles)
     const res = await fifoService.consumirIngredientes(pedido.id_pedido);
     expect(res.success).toBe(true);
 
@@ -94,10 +104,12 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
 
     const lote = await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 10, cantidad_actual: 10,
-      fecha_ingreso: '2025-01-01', fecha_venc: '2025-05-10',
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
     });
 
-    const pedido = await Pedido.create({ id_cliente: cliente.id_cliente, fecha_entrega: '2025-02-01', costo_total: 20 });
+    const pedido = await Pedido.create({
+      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 20,
+    });
     await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 1, precio_unitario: 20 });
 
     await fifoService.consumirIngredientes(pedido.id_pedido);
@@ -106,7 +118,6 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
       .rejects.toThrow('El pedido ya fue procesado a "En Cocina"');
 
     await lote.reload();
-    // NO se desconto dos veces: sigue en 7 (10 - 3), no en 4
     expect(parseFloat(lote.cantidad_actual)).toBe(7);
   });
 
@@ -117,19 +128,20 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
 
     await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 3, cantidad_actual: 3,
-      fecha_ingreso: '2025-01-01', fecha_venc: '2025-05-10',
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
     });
 
-    const pedido = await Pedido.create({ id_cliente: cliente.id_cliente, fecha_entrega: '2025-02-01', costo_total: 15 });
+    const pedido = await Pedido.create({
+      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 15,
+    });
     await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 3, precio_unitario: 5 });
 
-    // Requerido 6 (2 x 3), disponible 3
     await expect(fifoService.consumirIngredientes(pedido.id_pedido))
       .rejects.toThrow('Stock insuficiente para Sal. Requerido: 6, Disponible: 3');
 
     const [lote] = await LoteIngrediente.findAll();
     await lote.reload();
-    expect(parseFloat(lote.cantidad_actual)).toBe(3); // rollback: nada se descontó
+    expect(parseFloat(lote.cantidad_actual)).toBe(3);
   });
 
   it('mantiene compatibilidad legacy: pedido con solo id_receta (sin detalles) consume cantidad 1', async () => {
@@ -139,12 +151,12 @@ describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia', 
 
     const lote = await LoteIngrediente.create({
       id_ingrediente: ing.id_ingrediente, cantidad_inicial: 9, cantidad_actual: 9,
-      fecha_ingreso: '2025-01-01', fecha_venc: '2025-05-10',
+      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
     });
 
     const pedido = await Pedido.create({
       id_cliente: cliente.id_cliente, id_receta: receta.id_receta,
-      fecha_entrega: '2025-02-01', costo_total: 25,
+      fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 25,
     });
 
     const res = await fifoService.consumirIngredientes(pedido.id_pedido);

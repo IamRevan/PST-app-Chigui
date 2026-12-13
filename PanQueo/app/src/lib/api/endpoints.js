@@ -2,7 +2,7 @@ export const ENDPOINTS = {
   // Auth
   LOGIN: "/api/auth/login",
   REGISTER: "/api/auth/register",
-  RESET_PASSWORD: "/api/auth/reset-password",
+  RESET_PASSWORD: "/api/auth/solicitar-recuperacion",
   PERFIL: "/api/auth/perfil",
 
   // Seguridad de la cuenta
@@ -29,6 +29,7 @@ export const ENDPOINTS = {
 
   // Orders
   PEDIDOS: "/api/pedidos",
+  PEDIDOS_VALIDAR_STOCK: "/api/pedidos/validar-stock",
   PEDIDOS_ENTREGADOS: "/api/pedidos?estado_entrega=Entregado&limit=200",
   PEDIDO_BY_ID: (id) => `/api/pedidos/${id}`,
   PEDIDO_ESTADO: (id) => `/api/pedidos/${id}/estado`,

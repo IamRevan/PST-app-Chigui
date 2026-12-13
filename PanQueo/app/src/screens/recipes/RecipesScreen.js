@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Button } from '../../components/ui';
@@ -34,6 +34,16 @@ export const RecipesScreen = () => {
   const [selectedRecetaId, setSelectedRecetaId] = useState(null);
   const [showDetalle, setShowDetalle] = useState(false);
   const [showCalculadora, setShowCalculadora] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch]);
 
   const handleOpenReceta = (id) => {
     setSelectedRecetaId(id);
@@ -76,6 +86,14 @@ export const RecipesScreen = () => {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.header}>
           <View style={styles.headerTitleRow}>
@@ -83,6 +101,8 @@ export const RecipesScreen = () => {
               onPress={() => navigation.goBack()}
               style={styles.backBtn}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Volver"
             >
               <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
             </TouchableOpacity>
@@ -96,6 +116,8 @@ export const RecipesScreen = () => {
               style={styles.calcBtn}
               onPress={() => handleOpenCalculadora(null)}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Abrir calculadora de precios"
             >
               <MaterialIcons name="calculate" size={18} color={colors.primary} />
               <Text style={styles.calcBtnText}>Calculadora</Text>
@@ -170,6 +192,8 @@ export const RecipesScreen = () => {
                     style={styles.actionEdit}
                     onPress={() => editarProducto(recipe)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Editar ${recipe.nombre_receta}`}
                   >
                     <MaterialIcons name="edit" size={16} color={colors.primary} />
                     <Text style={styles.actionEditText}>Editar</Text>
@@ -178,6 +202,8 @@ export const RecipesScreen = () => {
                     style={styles.actionDelete}
                     onPress={() => eliminarProducto(recipe)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Eliminar ${recipe.nombre_receta}`}
                   >
                     <MaterialIcons name="delete" size={16} color={colors.error} />
                     <Text style={styles.actionDeleteText}>Eliminar</Text>

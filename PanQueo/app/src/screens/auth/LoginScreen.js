@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
 import { useForm } from '../../lib/hooks/useForm';
@@ -139,7 +140,9 @@ export const LoginScreen = ({ navigation }) => {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.logoArea}>
-            <Text style={styles.logo}>🧁</Text>
+            <View style={styles.logoCircle}>
+              <MaterialIcons name="bakery-dining" size={44} color={colors.primary} />
+            </View>
             <Text style={styles.appName}>PanQueo</Text>
           </View>
           <View style={styles.card}>
@@ -161,65 +164,68 @@ export const LoginScreen = ({ navigation }) => {
 
             {mfaToken ? (
               <View style={styles.form}>
-                <View style={styles.inputGroup}>
-                  <Input
-                    value={mfaCode}
-                    onChangeText={setMfaCode}
-                    placeholder="123 456"
-                    keyboardType="number-pad"
-                    maxLength={11}
-                    autoComplete="one-time-code"
-                    textContentType="oneTimeCode"
-                    returnKeyType="done"
-                    onSubmitEditing={handleLogin}
-                  />
-                </View>
+                <Input
+                  label="Código de verificación o recuperación"
+                  value={mfaCode}
+                  onChangeText={setMfaCode}
+                  placeholder="123456 o XXXXX-XXXXX"
+                  keyboardType="default"
+                  autoCapitalize="characters"
+                  maxLength={11}
+                  autoComplete="one-time-code"
+                  textContentType="oneTimeCode"
+                  returnKeyType="done"
+                  onSubmitEditing={handleLogin}
+                />
                 <Button
                   title="Verificar"
                   onPress={handleLogin}
                   loading={loading}
                   style={styles.button}
                 />
-                <Text style={styles.centerLink} onPress={volverAlLogin}>
-                  Volver al inicio de sesión
-                </Text>
+                <TouchableOpacity
+                  onPress={volverAlLogin}
+                  style={styles.linkTouch}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.centerLink}>Volver al inicio de sesión</Text>
+                </TouchableOpacity>
               </View>
             ) : (
               <View style={styles.form}>
-                <View style={styles.inputGroup}>
-                  <Input
-                    value={values.email}
-                    onChangeText={(v) => handleChange('email', v)}
-                    onBlur={() => handleBlur('email')}
-                    placeholder="tucorreo@ejemplo.com"
-                    error={touched.email && errors.email}
-                    keyboardType="email-address"
-                    autoComplete="email"
-                    textContentType="username"
-                    returnKeyType="next"
-                  />
-                </View>
-                <View style={styles.inputGroup}>
-                  <Input
-                    value={values.password}
-                    onChangeText={(v) => handleChange('password', v)}
-                    onBlur={() => handleBlur('password')}
-                    placeholder="••••••••"
-                    error={touched.password && errors.password}
-                    secureTextEntry
-                    autoComplete="current-password"
-                    textContentType="password"
-                    returnKeyType="go"
-                    onSubmitEditing={handleLogin}
-                  />
-                </View>
+                <Input
+                  label="Correo electrónico"
+                  value={values.email}
+                  onChangeText={(v) => handleChange('email', v)}
+                  onBlur={() => handleBlur('email')}
+                  placeholder="tucorreo@ejemplo.com"
+                  error={touched.email && errors.email}
+                  keyboardType="email-address"
+                  autoComplete="email"
+                  textContentType="username"
+                  returnKeyType="next"
+                />
+                <Input
+                  label="Contraseña"
+                  value={values.password}
+                  onChangeText={(v) => handleChange('password', v)}
+                  onBlur={() => handleBlur('password')}
+                  placeholder="••••••••"
+                  error={touched.password && errors.password}
+                  secureTextEntry
+                  autoComplete="current-password"
+                  textContentType="password"
+                  returnKeyType="go"
+                  onSubmitEditing={handleLogin}
+                />
                 <View style={styles.utilities}>
-                  <Text
-                    style={styles.forgotLink}
+                  <TouchableOpacity
                     onPress={() => navigation?.navigate('ResetPassword')}
+                    style={styles.linkTouch}
+                    accessibilityRole="button"
                   >
-                    ¿Olvidaste tu contraseña?
-                  </Text>
+                    <Text style={styles.forgotLink}>¿Olvidaste tu contraseña?</Text>
+                  </TouchableOpacity>
                 </View>
                 <Button
                   title="Iniciar Sesión"
@@ -241,7 +247,7 @@ export const LoginScreen = ({ navigation }) => {
             </Text>
           </View>
           <View style={styles.securityBadge}>
-            <Text style={styles.securityIcon}>✓</Text>
+            <MaterialIcons name="verified-user" size={16} color={colors.primary} />
             <Text style={styles.securityText}>Sesión protegida</Text>
           </View>
         </ScrollView>
@@ -262,10 +268,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: spacing.xl,
   },
-  logo: { fontSize: 64 },
+  logoCircle: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    backgroundColor: colors.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.sm,
+  },
   appName: {
     ...typography.displayLgMobile,
-    color: colors.primaryContainer,
+    color: colors.primary,
     marginTop: spacing.base,
   },
   card: {
@@ -296,11 +310,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     borderRadius: borderRadius.md,
   },
-  form: { gap: spacing.lg },
-  inputGroup: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.outlineVariant,
-    paddingBottom: spacing.base,
+  form: { gap: spacing.sm },
+  linkTouch: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
   },
   utilities: {
     flexDirection: 'row',

@@ -6,11 +6,12 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Card, Badge } from "../../components/ui";
+import { Badge } from "../../components/ui";
 import {
   colors,
   typography,
@@ -30,10 +31,20 @@ export const InventoryScreen = ({ navigation }) => {
   const [showLoteModal, setShowLoteModal] = useState(false);
   const [selectedIngrediente, setSelectedIngrediente] = useState("");
   const [showIngModal, setShowIngModal] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const { data: rawIngredientes, loading, refetch } = useInventario();
   const ingredientes = Array.isArray(rawIngredientes) ? rawIngredientes : (rawIngredientes?.ingredientes || []);
   const { data: stockBajo, refetch: refetchStock } = useAlertasStockBajo();
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([refetch(), refetchStock()]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetch, refetchStock]);
 
   // Refresca al volver a la pantalla (stock actualizado al día)
   useFocusEffect(
@@ -60,10 +71,18 @@ export const InventoryScreen = ({ navigation }) => {
   };
 
   return (
-    <ScreenWrapper>
+    <ScreenWrapper edges={[]}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        }
       >
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
@@ -74,6 +93,8 @@ export const InventoryScreen = ({ navigation }) => {
             style={styles.nuevoIngBtn}
             onPress={() => setShowIngModal(true)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Agregar nuevo ingrediente"
           >
             <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
             <Text style={styles.nuevoIngText}>Ingrediente</Text>
@@ -91,7 +112,12 @@ export const InventoryScreen = ({ navigation }) => {
             onChangeText={setSearch}
           />
           {search ? (
-            <TouchableOpacity onPress={() => setSearch("")}>
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
               <MaterialIcons name="close" size={18} color={colors.outline} />
             </TouchableOpacity>
           ) : null}
@@ -144,8 +170,24 @@ export const InventoryScreen = ({ navigation }) => {
         <View style={styles.linksRow}>
           <TouchableOpacity
             style={styles.moduleLink}
+            onPress={() => navigation.navigate("Recipes")}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Productos y Recetas"
+          >
+            <View style={styles.linkLeft}>
+              <MaterialIcons name="cake" size={20} color={colors.primary} />
+              <Text style={styles.linkLabel}>Productos y Recetas</Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.moduleLink}
             onPress={() => navigation.navigate("AlertasVencimiento")}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Alertas de Vencimiento"
           >
             <View style={styles.linkLeft}>
               <MaterialIcons name="alarm" size={20} color={colors.primary} />
@@ -158,10 +200,12 @@ export const InventoryScreen = ({ navigation }) => {
             style={styles.moduleLink}
             onPress={() => navigation.navigate("ListaCompras")}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Lista de Compras"
           >
             <View style={styles.linkLeft}>
               <MaterialIcons name="shopping-cart" size={20} color={colors.primary} />
-              <Text style={styles.linkLabel}>Lista de Compras (RF-02)</Text>
+              <Text style={styles.linkLabel}>Lista de Compras</Text>
             </View>
             <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
           </TouchableOpacity>
@@ -277,6 +321,8 @@ export const InventoryScreen = ({ navigation }) => {
         }}
         activeOpacity={0.8}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        accessibilityRole="button"
+        accessibilityLabel="Registrar nuevo lote"
       >
         <MaterialIcons name="add" size={28} color={colors.white} />
       </TouchableOpacity>
@@ -301,14 +347,20 @@ export const InventoryScreen = ({ navigation }) => {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
-  header: { marginBottom: spacing.xs },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    marginBottom: spacing.xs,
+  },
   nuevoIngBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
     backgroundColor: colors.primaryContainer,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    minHeight: 40,
     borderRadius: borderRadius.full,
   },
   nuevoIngText: { ...typography.labelCaption, color: colors.onPrimaryContainer, fontWeight: "700" },
