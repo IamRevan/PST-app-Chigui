@@ -6,43 +6,44 @@
  * - No se ejecuta en entorno de pruebas.
  */
 
-const { sincronizarDesdeBCV } = require('./TasaCambioService');
+import { sincronizarDesdeBCV, SincronizarResultado } from './TasaCambioService';
 
 const INTERVALO_MIN = Math.max(5, parseInt(process.env.BCV_SYNC_INTERVAL_MIN || '60', 10) || 60);
 
-let temporizador = null;
+let temporizador: ReturnType<typeof setInterval> | null = null;
 let enEjecucion = false;
 
-const ejecutarSincronizacion = async (motivo) => {
+export const ejecutarSincronizacion = async (motivo: string): Promise<SincronizarResultado | null> => {
   if (enEjecucion) return null;
   enEjecucion = true;
   try {
     const resultado = await sincronizarDesdeBCV({ forzar: true, sobrescribirManual: false });
-    const usd = parseFloat(resultado.tasa.valor_bs_por_usd).toFixed(2);
+    const usd = parseFloat(String(resultado.tasa.valor_bs_por_usd)).toFixed(2);
     const eur = resultado.tasa.valor_bs_por_eur
-      ? parseFloat(resultado.tasa.valor_bs_por_eur).toFixed(2)
+      ? parseFloat(String(resultado.tasa.valor_bs_por_eur)).toFixed(2)
       : 'n/d';
     console.log(
       `[Tasas] ${motivo}: USD ${usd} Bs | EUR ${eur} Bs | fecha valor ${resultado.fechaValor} | fuente ${resultado.fuente}`,
     );
     return resultado;
-  } catch (error) {
-    console.warn(`[Tasas] Sincronización ${motivo} falló: ${error.message}`);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[Tasas] Sincronización ${motivo} falló: ${message}`);
     return null;
   } finally {
     enEjecucion = false;
   }
 };
 
-const iniciarSincronizacionTasas = () => {
+export const iniciarSincronizacionTasas = (): ReturnType<typeof setInterval> | null => {
   if (process.env.NODE_ENV === 'test') return null;
   if (temporizador) return temporizador;
 
   // Primera consulta sin bloquear el arranque del servidor
-  ejecutarSincronizacion('arranque');
+  void ejecutarSincronizacion('arranque');
 
   temporizador = setInterval(() => {
-    ejecutarSincronizacion('programada');
+    void ejecutarSincronizacion('programada');
   }, INTERVALO_MIN * 60 * 1000);
 
   if (typeof temporizador.unref === 'function') temporizador.unref();
@@ -50,12 +51,12 @@ const iniciarSincronizacionTasas = () => {
   return temporizador;
 };
 
-const detenerSincronizacionTasas = () => {
+export const detenerSincronizacionTasas = (): void => {
   if (temporizador) clearInterval(temporizador);
   temporizador = null;
 };
 
-module.exports = {
+export default {
   iniciarSincronizacionTasas,
   detenerSincronizacionTasas,
   ejecutarSincronizacion,

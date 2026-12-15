@@ -1,5 +1,5 @@
-const crypto = require('crypto');
-const config = require('../config/config');
+import crypto from 'crypto';
+import config from '../config/config';
 
 /**
  * Política de contraseñas moderna (NIST SP 800-63B / OWASP ASVS 2.1):
@@ -9,7 +9,18 @@ const config = require('../config/config');
  * - Bloqueo de contraseñas comprometidas mediante HIBP k-anonymity (opcional)
  */
 
-const CONTRASENAS_COMUNES = new Set([
+export interface PoliticaOpciones {
+  email?: string | null;
+  nombre?: string | null;
+}
+
+export interface PoliticaResultado {
+  ok: boolean;
+  codigo?: string;
+  message?: string;
+}
+
+export const CONTRASENAS_COMUNES = new Set<string>([
   '123456', '12345678', '123456789', '1234567890', '1234567', 'password',
   'password1', 'password123', 'contrasena', 'contraseña', 'qwerty', 'qwerty123',
   'abc123', '111111', '000000', 'iloveyou', 'admin', 'admin123', 'administrador',
@@ -23,7 +34,7 @@ const CONTRASENAS_COMUNES = new Set([
   '1q2w3e4r', '1qaz2wsx', 'zaq12wsx', 'asdfghjkl', 'zxcvbnm', 'aaaaaa',
 ]);
 
-const MENSAJES = {
+export const MENSAJES = {
   requerida: 'La contraseña es obligatoria.',
   corta: `La contraseña debe tener al menos ${config.auth.passwordMinLength} caracteres.`,
   larga: `La contraseña no puede superar los ${config.auth.passwordMaxLength} caracteres.`,
@@ -32,13 +43,15 @@ const MENSAJES = {
   comprometida: 'Esa contraseña apareció en filtraciones de datos conocidas. Elige una diferente.',
 };
 
-const normalizar = (valor) => String(valor || '').trim().toLowerCase();
+const normalizar = (valor: unknown): string => String(valor || '').trim().toLowerCase();
 
 /**
  * Validación local y sincrónica. No hace llamadas de red.
- * @returns {{ok: boolean, codigo?: string, message?: string}}
  */
-const evaluarPolitica = (password, { email, nombre } = {}) => {
+export const evaluarPolitica = (
+  password: unknown,
+  { email, nombre }: PoliticaOpciones = {}
+): PoliticaResultado => {
   if (typeof password !== 'string' || password.trim().length === 0) {
     return { ok: false, codigo: 'PASSWORD_REQUERIDA', message: MENSAJES.requerida };
   }
@@ -80,9 +93,8 @@ const evaluarPolitica = (password, { email, nombre } = {}) => {
  * Consulta HIBP con k-anonymity: solo se envía el prefijo SHA-1 de 5 caracteres.
  * Si el servicio no responde, se permite la contraseña (fail-open) para no
  * bloquear registros por una caída externa; queda registrado en consola.
- * @returns {Promise<boolean|null>} true comprometida, false no, null no verificable
  */
-const estaComprometida = async (password) => {
+export const estaComprometida = async (password: string): Promise<boolean | null> => {
   const sha1 = crypto.createHash('sha1').update(password).digest('hex').toUpperCase();
   const prefijo = sha1.slice(0, 5);
   const sufijo = sha1.slice(5);
@@ -106,8 +118,9 @@ const estaComprometida = async (password) => {
       }
     }
     return false;
-  } catch (error) {
-    console.warn(`[auth] No se pudo verificar la contraseña contra HIBP: ${error.message}`);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[auth] No se pudo verificar la contraseña contra HIBP: ${message}`);
     return null;
   } finally {
     clearTimeout(timer);
@@ -116,15 +129,17 @@ const estaComprometida = async (password) => {
 
 /**
  * Validación completa (local + filtraciones). Usar en registro y cambio de contraseña.
- * @returns {Promise<{ok: boolean, codigo?: string, message?: string}>}
  */
-const validarPassword = async (password, opciones = {}) => {
+export const validarPassword = async (
+  password: unknown,
+  opciones: PoliticaOpciones = {}
+): Promise<PoliticaResultado> => {
   const local = evaluarPolitica(password, opciones);
   if (!local.ok) return local;
 
   if (!config.auth.breachCheck) return { ok: true };
 
-  const comprometida = await estaComprometida(password);
+  const comprometida = await estaComprometida(password as string);
   if (comprometida === true) {
     return { ok: false, codigo: 'PASSWORD_COMPROMETIDA', message: MENSAJES.comprometida };
   }
@@ -132,7 +147,7 @@ const validarPassword = async (password, opciones = {}) => {
   return { ok: true };
 };
 
-module.exports = {
+export default {
   CONTRASENAS_COMUNES,
   MENSAJES,
   evaluarPolitica,

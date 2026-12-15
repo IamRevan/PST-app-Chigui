@@ -1,168 +1,220 @@
-process.env.NODE_ENV = 'test';
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    pedidos: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
+    pedido_detalles: {
+      findMany: jest.fn(),
+    },
+    receta_ingredientes: {
+      findMany: jest.fn(),
+    },
+    consumos_lote: {
+      count: jest.fn(),
+      createMany: jest.fn(),
+    },
+    lotes_ingredientes: {
+      update: jest.fn(),
+    },
+    movimientos_inventario: {
+      createMany: jest.fn(),
+    },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
 
-const {
-  sequelize, Pedido, Receta, Ingrediente, RecetaIngrediente, LoteIngrediente, Cliente, DetallePedido,
-} = require('../../../src/models');
+const prisma = require('../../../src/config/prisma').default;
 const fifoService = require('../../../src/services/FIFOService');
 
-const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
-const diasDesdeHoy = (delta) => {
-  const d = new Date(`${hoyVET()}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
-};
+const makeDecimal = (value) => ({
+  toNumber: () => value,
+  toString: () => String(value),
+});
 
-const limpiarTablas = async () => {
-  const tablas = Object.values(sequelize.models).map((m) => `"${m.getTableName()}"`).join(', ');
-  await sequelize.query(`TRUNCATE TABLE ${tablas} RESTART IDENTITY CASCADE;`);
-};
-
-describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia (PostgreSQL)', () => {
-  let cliente;
-
-  beforeAll(async () => {
-    await sequelize.authenticate();
-  });
-
-  beforeEach(async () => {
-    await limpiarTablas();
-    cliente = await Cliente.create({
-      nombre: 'Maria',
-      apellido: 'Lujan',
-      cedula: 'V-99887766',
-      telefono: '04141234567',
-    });
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
+describe('FIFOService - Pedidos multi-receta (pedido_detalles) e idempotencia (Prisma)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
   });
 
   it('agrega requerimientos cuando dos recetas del pedido comparten un ingrediente', async () => {
-    const ing = await Ingrediente.create({ nombre_ing: 'Harina', unidad_medida: 'Kg' });
-    const receta1 = await Receta.create({ nombre_receta: 'Pan Canilla', instrucciones: 'x' });
-    const receta2 = await Receta.create({ nombre_receta: 'Pan Dulce', instrucciones: 'x' });
-
-    await RecetaIngrediente.create({ id_receta: receta1.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 10 });
-    await RecetaIngrediente.create({ id_receta: receta2.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 5 });
-
-    const loteViejo = await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 8, cantidad_actual: 8,
-      fecha_ingreso: diasDesdeHoy(-10), fecha_venc: diasDesdeHoy(10),
+    prisma.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id_lote: 1, id_ingrediente: 10, cantidad_actual: makeDecimal(8) },
+        { id_lote: 2, id_ingrediente: 10, cantidad_actual: makeDecimal(10) },
+      ]);
+    prisma.pedidos.findUnique.mockResolvedValue({
+      id_pedido: 1,
+      id_receta: null,
+      estado_entrega: 'Por_Preparar',
     });
-    const loteNuevo = await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 10, cantidad_actual: 10,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(30),
-    });
-
-    const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 40,
-    });
-    await DetallePedido.bulkCreate([
-      { id_pedido: pedido.id_pedido, id_receta: receta1.id_receta, cantidad: 1, precio_unitario: 25 },
-      { id_pedido: pedido.id_pedido, id_receta: receta2.id_receta, cantidad: 1, precio_unitario: 15 },
+    prisma.consumos_lote.count.mockResolvedValue(0);
+    prisma.pedido_detalles.findMany.mockResolvedValue([
+      { id_pedido: 1, id_receta: 101, cantidad: makeDecimal(1) },
+      { id_pedido: 1, id_receta: 102, cantidad: makeDecimal(1) },
     ]);
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 101,
+        id_ingrediente: 10,
+        cantidad_requerida: makeDecimal(10),
+        ingredientes: { nombre_ing: 'Harina', unidad_medida: 'Kg' },
+      },
+      {
+        id_receta: 102,
+        id_ingrediente: 10,
+        cantidad_requerida: makeDecimal(5),
+        ingredientes: { nombre_ing: 'Harina', unidad_medida: 'Kg' },
+      },
+    ]);
+    prisma.lotes_ingredientes.update.mockResolvedValue({});
+    prisma.consumos_lote.createMany.mockResolvedValue({ count: 2 });
+    prisma.movimientos_inventario.createMany.mockResolvedValue({ count: 2 });
+    prisma.pedidos.update.mockResolvedValue({ id_pedido: 1, estado_entrega: 'En_Cocina' });
 
-    const res = await fifoService.consumirIngredientes(pedido.id_pedido);
+    const res = await fifoService.consumirIngredientes(1);
     expect(res.success).toBe(true);
 
-    await loteViejo.reload();
-    await loteNuevo.reload();
-    expect(parseFloat(loteViejo.cantidad_actual)).toBe(0);
-    expect(parseFloat(loteNuevo.cantidad_actual)).toBe(3);
-
-    await pedido.reload();
-    expect(pedido.estado_entrega).toBe('En Cocina');
+    expect(prisma.lotes_ingredientes.update).toHaveBeenNthCalledWith(1, {
+      where: { id_lote: 1 },
+      data: { cantidad_actual: 0, updated_at: expect.any(Date) },
+    });
+    expect(prisma.lotes_ingredientes.update).toHaveBeenNthCalledWith(2, {
+      where: { id_lote: 2 },
+      data: { cantidad_actual: 3, updated_at: expect.any(Date) },
+    });
+    expect(prisma.pedidos.update).toHaveBeenCalledWith({
+      where: { id_pedido: 1 },
+      data: { estado_entrega: 'En_Cocina', updated_at: expect.any(Date) },
+    });
   });
 
   it('multiplica el requerimiento por la cantidad de cada detalle', async () => {
-    const ing = await Ingrediente.create({ nombre_ing: 'Levadura', unidad_medida: 'Kg' });
-    const receta = await Receta.create({ nombre_receta: 'Pan Dulce', instrucciones: 'x' });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 2 });
-
-    await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 6, cantidad_actual: 6,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
+    prisma.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id_lote: 5, id_ingrediente: 20, cantidad_actual: makeDecimal(6) },
+      ]);
+    prisma.pedidos.findUnique.mockResolvedValue({
+      id_pedido: 2,
+      id_receta: 201,
+      estado_entrega: 'Por_Preparar',
     });
+    prisma.consumos_lote.count.mockResolvedValue(0);
+    prisma.pedido_detalles.findMany.mockResolvedValue([
+      { id_pedido: 2, id_receta: 201, cantidad: makeDecimal(2) },
+    ]);
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 201,
+        id_ingrediente: 20,
+        cantidad_requerida: makeDecimal(2),
+        ingredientes: { nombre_ing: 'Levadura', unidad_medida: 'Kg' },
+      },
+    ]);
+    prisma.lotes_ingredientes.update.mockResolvedValue({});
+    prisma.consumos_lote.createMany.mockResolvedValue({ count: 1 });
+    prisma.movimientos_inventario.createMany.mockResolvedValue({ count: 1 });
+    prisma.pedidos.update.mockResolvedValue({ id_pedido: 2, estado_entrega: 'En_Cocina' });
 
-    const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 30,
-    });
-    await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 2, precio_unitario: 15 });
-
-    const res = await fifoService.consumirIngredientes(pedido.id_pedido);
+    const res = await fifoService.consumirIngredientes(2);
     expect(res.success).toBe(true);
 
-    const [lote] = await LoteIngrediente.findAll();
-    expect(parseFloat(lote.cantidad_actual)).toBe(2);
+    expect(prisma.lotes_ingredientes.update).toHaveBeenCalledWith({
+      where: { id_lote: 5 },
+      data: { cantidad_actual: 2, updated_at: expect.any(Date) },
+    });
   });
 
   it('no vuelve a consumir si el pedido ya esta En Cocina (idempotencia / Regla 1)', async () => {
-    const ing = await Ingrediente.create({ nombre_ing: 'Azucar', unidad_medida: 'Kg' });
-    const receta = await Receta.create({ nombre_receta: 'Pan Francés', instrucciones: 'x' });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 3 });
-
-    const lote = await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 10, cantidad_actual: 10,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    prisma.pedidos.findUnique.mockResolvedValue({
+      id_pedido: 3,
+      id_receta: 301,
+      estado_entrega: 'En_Cocina',
     });
+    prisma.consumos_lote.count.mockResolvedValue(1);
 
-    const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 20,
-    });
-    await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 1, precio_unitario: 20 });
+    await expect(fifoService.consumirIngredientes(3)).rejects.toThrow(
+      'El pedido ya fue procesado a "En Cocina"',
+    );
 
-    await fifoService.consumirIngredientes(pedido.id_pedido);
-
-    await expect(fifoService.consumirIngredientes(pedido.id_pedido))
-      .rejects.toThrow('El pedido ya fue procesado a "En Cocina"');
-
-    await lote.reload();
-    expect(parseFloat(lote.cantidad_actual)).toBe(7);
+    expect(prisma.lotes_ingredientes.update).not.toHaveBeenCalled();
+    expect(prisma.consumos_lote.createMany).not.toHaveBeenCalled();
   });
 
   it('lanza error 400-style si el stock total no cubre el requerimiento agregado (Regla 3)', async () => {
-    const ing = await Ingrediente.create({ nombre_ing: 'Sal', unidad_medida: 'Kg' });
-    const receta = await Receta.create({ nombre_receta: 'Pan Canilla', instrucciones: 'x' });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 2 });
-
-    await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 3, cantidad_actual: 3,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
+    prisma.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id_lote: 8, id_ingrediente: 40, cantidad_actual: makeDecimal(3) },
+      ]);
+    prisma.pedidos.findUnique.mockResolvedValue({
+      id_pedido: 4,
+      id_receta: 401,
+      estado_entrega: 'Por_Preparar',
     });
+    prisma.consumos_lote.count.mockResolvedValue(0);
+    prisma.pedido_detalles.findMany.mockResolvedValue([
+      { id_pedido: 4, id_receta: 401, cantidad: makeDecimal(3) },
+    ]);
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 401,
+        id_ingrediente: 40,
+        cantidad_requerida: makeDecimal(2),
+        ingredientes: { nombre_ing: 'Sal', unidad_medida: 'Kg' },
+      },
+    ]);
 
-    const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 15,
-    });
-    await DetallePedido.create({ id_pedido: pedido.id_pedido, id_receta: receta.id_receta, cantidad: 3, precio_unitario: 5 });
+    await expect(fifoService.consumirIngredientes(4)).rejects.toThrow(
+      'Stock insuficiente para Sal. Requerido: 6, Disponible: 3',
+    );
 
-    await expect(fifoService.consumirIngredientes(pedido.id_pedido))
-      .rejects.toThrow('Stock insuficiente para Sal. Requerido: 6, Disponible: 3');
-
-    const [lote] = await LoteIngrediente.findAll();
-    await lote.reload();
-    expect(parseFloat(lote.cantidad_actual)).toBe(3);
+    expect(prisma.lotes_ingredientes.update).not.toHaveBeenCalled();
+    expect(prisma.pedidos.update).not.toHaveBeenCalled();
   });
 
   it('mantiene compatibilidad legacy: pedido con solo id_receta (sin detalles) consume cantidad 1', async () => {
-    const ing = await Ingrediente.create({ nombre_ing: 'Mantequilla', unidad_medida: 'Kg' });
-    const receta = await Receta.create({ nombre_receta: 'Ponque', instrucciones: 'x' });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing.id_ingrediente, cantidad_requerida: 4 });
-
-    const lote = await LoteIngrediente.create({
-      id_ingrediente: ing.id_ingrediente, cantidad_inicial: 9, cantidad_actual: 9,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(20),
+    prisma.$queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { id_lote: 9, id_ingrediente: 50, cantidad_actual: makeDecimal(9) },
+      ]);
+    prisma.pedidos.findUnique.mockResolvedValue({
+      id_pedido: 5,
+      id_receta: 501,
+      estado_entrega: 'Por_Preparar',
     });
+    prisma.consumos_lote.count.mockResolvedValue(0);
+    prisma.pedido_detalles.findMany.mockResolvedValue([]);
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 501,
+        id_ingrediente: 50,
+        cantidad_requerida: makeDecimal(4),
+        ingredientes: { nombre_ing: 'Mantequilla', unidad_medida: 'Kg' },
+      },
+    ]);
+    prisma.lotes_ingredientes.update.mockResolvedValue({});
+    prisma.consumos_lote.createMany.mockResolvedValue({ count: 1 });
+    prisma.movimientos_inventario.createMany.mockResolvedValue({ count: 1 });
+    prisma.pedidos.update.mockResolvedValue({ id_pedido: 5, estado_entrega: 'En_Cocina' });
 
-    const pedido = await Pedido.create({
-      id_cliente: cliente.id_cliente, id_receta: receta.id_receta,
-      fecha_pedido: hoyVET(), fecha_entrega: diasDesdeHoy(2), costo_total: 25,
-    });
-
-    const res = await fifoService.consumirIngredientes(pedido.id_pedido);
+    const res = await fifoService.consumirIngredientes(5);
     expect(res.success).toBe(true);
 
-    await lote.reload();
-    expect(parseFloat(lote.cantidad_actual)).toBe(5);
+    expect(prisma.lotes_ingredientes.update).toHaveBeenCalledWith({
+      where: { id_lote: 9 },
+      data: { cantidad_actual: 5, updated_at: expect.any(Date) },
+    });
   });
 });

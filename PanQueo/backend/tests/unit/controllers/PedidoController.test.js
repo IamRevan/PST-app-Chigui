@@ -1,48 +1,63 @@
-const PedidoController = require('../../../src/controllers/PedidoController');
-const { Pedido, Cliente, Receta, DetallePedido } = require('../../../src/models');
-const FIFOService = require('../../../src/services/FIFOService');
-const sequelize = require('../../../src/config/database');
-
-jest.mock('../../../src/models', () => ({
-  Pedido: {
-    findAndCountAll: jest.fn(),
-    findByPk: jest.fn(),
-    create: jest.fn(),
-  },
-  Cliente: {
-    findByPk: jest.fn(),
-  },
-  Receta: {
-    findAll: jest.fn(),
-  },
-  DetallePedido: {
-    bulkCreate: jest.fn(),
-  },
-}));
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    pedidos: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    clientes: {
+      findUnique: jest.fn(),
+    },
+    recetas: {
+      findMany: jest.fn(),
+    },
+    pedido_detalles: {
+      createMany: jest.fn(),
+    },
+    pagos_pedido: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+    },
+    $queryRaw: jest.fn(),
+    $transaction: jest.fn(),
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
 
 jest.mock('../../../src/services/FIFOService', () => ({
   consumirIngredientes: jest.fn(),
+  revertirConsumoPedido: jest.fn(),
   verificarStockMultiReceta: jest.fn(),
 }));
 
-jest.mock('../../../src/config/database', () => ({
-  transaction: jest.fn(),
+jest.mock('../../../src/services/TasaCambioService', () => ({
+  obtenerTasaVigente: jest.fn(),
 }));
+
+const prisma = require('../../../src/config/prisma').default;
+const FIFOService = require('../../../src/services/FIFOService');
+const PedidoController = require('../../../src/controllers/PedidoController');
 
 const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
 
+const makeDecimal = (value) => ({
+  toNumber: () => value,
+  toString: () => String(value),
+});
+
 describe('PedidoController Unit Tests', () => {
-  let mockTransaction;
   let res;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockTransaction = {
-      LOCK: { UPDATE: 'UPDATE' },
-      commit: jest.fn().mockResolvedValue(),
-      rollback: jest.fn().mockResolvedValue(),
-    };
-    sequelize.transaction.mockResolvedValue(mockTransaction);
+    prisma.$queryRaw.mockResolvedValue([]);
+    prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
     res = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
@@ -51,11 +66,40 @@ describe('PedidoController Unit Tests', () => {
 
   describe('crear', () => {
     it('fuerza estado_entrega = "Por Preparar" aunque el body envíe "Entregado" y calcula costo_total en servidor', async () => {
-      Cliente.findByPk.mockResolvedValue({ id_cliente: 1 });
-      Receta.findAll.mockResolvedValue([{ id_receta: 10 }]);
-      Pedido.create.mockResolvedValue({ id_pedido: 99 });
-      DetallePedido.bulkCreate.mockResolvedValue([]);
-      Pedido.findByPk.mockResolvedValue({ id_pedido: 99, estado_entrega: 'Por Preparar', costo_total: 40 });
+      const now = new Date('2026-12-15T12:00:00.000Z');
+      prisma.clientes.findUnique.mockResolvedValue({ id_cliente: 1 });
+      prisma.recetas.findMany.mockResolvedValue([{ id_receta: 10 }]);
+      prisma.pedidos.create.mockResolvedValue({ id_pedido: 99 });
+      prisma.pedido_detalles.createMany.mockResolvedValue({ count: 1 });
+      prisma.pedidos.findUnique.mockResolvedValue({
+        id_pedido: 99,
+        id_cliente: 1,
+        id_receta: 10,
+        fecha_pedido: new Date(`${hoyVET()}T00:00:00.000Z`),
+        fecha_entrega: new Date(`${hoyVET()}T00:00:00.000Z`),
+        costo_total: makeDecimal(40),
+        monto_abonado: makeDecimal(40),
+        estado_pago: 'Pagado',
+        estado_entrega: 'Por_Preparar',
+        es_delivery: false,
+        direccion_delivery: null,
+        observaciones: null,
+        created_at: now,
+        updated_at: now,
+        clientes: { nombre: 'Ana', apellido: 'Perez', cedula: 'V-1' },
+        pedido_detalles: [
+          {
+            id_detalle: 1,
+            id_pedido: 99,
+            id_receta: 10,
+            cantidad: makeDecimal(2),
+            precio_unitario: makeDecimal(20),
+            created_at: now,
+            updated_at: now,
+            recetas: { nombre_receta: 'Torta' },
+          },
+        ],
+      });
 
       const req = {
         body: {
@@ -70,23 +114,40 @@ describe('PedidoController Unit Tests', () => {
 
       await PedidoController.crear(req, res);
 
-      expect(Pedido.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          estado_entrega: 'Por Preparar',
+      expect(prisma.pedidos.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          id_cliente: 1,
+          estado_entrega: 'Por_Preparar',
           costo_total: 40,
           estado_pago: 'Pagado',
           monto_abonado: 40,
+          created_at: expect.any(Date),
+          updated_at: expect.any(Date),
         }),
-        { transaction: mockTransaction }
-      );
-      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+      });
+      expect(prisma.pedido_detalles.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({
+            id_pedido: 99,
+            id_receta: 10,
+            cantidad: 2,
+            precio_unitario: 20,
+          }),
+        ],
+      });
       expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        data: expect.objectContaining({
+          id_pedido: 99,
+          estado_entrega: 'Por Preparar',
+          costo_total: 40,
+          monto_abonado: 40,
+        }),
+      });
     });
 
     it('promueve a Pagado si monto_abonado >= costo_total y rechaza abono > costo_total', async () => {
-      Cliente.findByPk.mockResolvedValue({ id_cliente: 1 });
-      Receta.findAll.mockResolvedValue([{ id_receta: 10 }]);
-
       const reqOver = {
         body: {
           id_cliente: 1,
@@ -98,119 +159,174 @@ describe('PedidoController Unit Tests', () => {
 
       await PedidoController.crear(reqOver, res);
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(mockTransaction.rollback).toHaveBeenCalledTimes(1);
+      expect(prisma.pedidos.create).not.toHaveBeenCalled();
     });
   });
 
   describe('cambiarEstado (máquina de estados, RBAC y pagos)', () => {
+    const now = new Date('2026-12-15T12:00:00.000Z');
     const makePedido = (overrides = {}) => ({
       id_pedido: 1,
-      costo_total: '100.00',
-      monto_abonado: '0.00',
+      id_cliente: 1,
+      id_receta: 10,
+      fecha_pedido: new Date('2026-12-15T00:00:00.000Z'),
+      fecha_entrega: new Date('2026-12-16T00:00:00.000Z'),
+      costo_total: makeDecimal(100),
+      monto_abonado: makeDecimal(0),
       estado_pago: 'Pendiente',
-      estado_entrega: 'Por Preparar',
-      save: jest.fn().mockResolvedValue(true),
+      estado_entrega: 'Por_Preparar',
+      es_delivery: false,
+      direccion_delivery: null,
+      observaciones: null,
+      created_at: now,
+      updated_at: now,
       ...overrides,
     });
 
     it('rechaza saltos de estado (Por Preparar -> Listo) y retrocesos (Listo -> En Cocina)', async () => {
-      const pedidoSaltar = makePedido({ estado_entrega: 'Por Preparar' });
-      Pedido.findByPk.mockResolvedValue(pedidoSaltar);
+      const pedidoSaltar = makePedido({ estado_entrega: 'Por_Preparar' });
+      prisma.pedidos.findUnique.mockResolvedValue(pedidoSaltar);
 
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_entrega: 'Listo' }, usuario: { rol: 'admin' } },
-        res
+        res,
       );
       expect(res.status).toHaveBeenCalledWith(400);
       expect(FIFOService.consumirIngredientes).not.toHaveBeenCalled();
 
       jest.clearAllMocks();
-      sequelize.transaction.mockResolvedValue(mockTransaction);
+      prisma.$queryRaw.mockResolvedValue([]);
+      prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
       const pedidoRetro = makePedido({ estado_entrega: 'Listo' });
-      Pedido.findByPk.mockResolvedValue(pedidoRetro);
+      prisma.pedidos.findUnique.mockResolvedValue(pedidoRetro);
 
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_entrega: 'En Cocina' }, usuario: { rol: 'admin' } },
-        res
+        res,
       );
       expect(res.status).toHaveBeenCalledWith(400);
       expect(FIFOService.consumirIngredientes).not.toHaveBeenCalled();
     });
 
     it('cocinero puede pasar Por Preparar -> En Cocina (un solo UPDATE) pero NO modificar pagos ni entregar', async () => {
-      const pedido = makePedido({ estado_entrega: 'Por Preparar' });
-      Pedido.findByPk.mockResolvedValue(pedido);
+      const pedido = makePedido({ estado_entrega: 'Por_Preparar' });
+      prisma.pedidos.findUnique.mockResolvedValue(pedido);
+      prisma.pedidos.update.mockResolvedValue({ ...pedido, estado_entrega: 'En_Cocina' });
       FIFOService.consumirIngredientes.mockResolvedValue({ success: true });
 
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_entrega: 'En Cocina' }, usuario: { rol: 'cocinero' } },
-        res
+        res,
       );
 
       expect(FIFOService.consumirIngredientes).toHaveBeenCalledWith(1, {
-        transaction: mockTransaction,
+        tx: prisma,
         pedido,
         skipPedidoSave: true,
       });
-      expect(pedido.estado_entrega).toBe('En Cocina');
-      expect(pedido.save).toHaveBeenCalledTimes(1);
-      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(prisma.pedidos.update).toHaveBeenCalledTimes(1);
+      expect(prisma.pedidos.update).toHaveBeenCalledWith({
+        where: { id_pedido: 1 },
+        data: expect.objectContaining({
+          estado_entrega: 'En_Cocina',
+          updated_at: expect.any(Date),
+        }),
+      });
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        data: expect.objectContaining({ estado_entrega: 'En Cocina' }),
+      });
 
       // Cocinero intenta marcar Pagado -> 403
       jest.clearAllMocks();
-      sequelize.transaction.mockResolvedValue(mockTransaction);
-      Pedido.findByPk.mockResolvedValue(makePedido({ estado_entrega: 'En Cocina' }));
+      prisma.$queryRaw.mockResolvedValue([]);
+      prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
+      prisma.pedidos.findUnique.mockResolvedValue(makePedido({ estado_entrega: 'En_Cocina' }));
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_pago: 'Pagado' }, usuario: { rol: 'cocinero' } },
-        res
+        res,
       );
       expect(res.status).toHaveBeenCalledWith(403);
 
       // Cocinero intenta Listo -> Entregado -> 403
       jest.clearAllMocks();
-      sequelize.transaction.mockResolvedValue(mockTransaction);
-      Pedido.findByPk.mockResolvedValue(makePedido({ estado_entrega: 'Listo' }));
+      prisma.$queryRaw.mockResolvedValue([]);
+      prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
+      prisma.pedidos.findUnique.mockResolvedValue(makePedido({ estado_entrega: 'Listo' }));
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_entrega: 'Entregado' }, usuario: { rol: 'cocinero' } },
-        res
+        res,
       );
       expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('vendedor puede pasar Listo -> Entregado y actualizar pagos, pero NO pasar a En Cocina', async () => {
       const pedidoListo = makePedido({ estado_entrega: 'Listo' });
-      Pedido.findByPk.mockResolvedValue(pedidoListo);
+      prisma.pedidos.findUnique.mockResolvedValue(pedidoListo);
+      prisma.pedidos.update.mockResolvedValue({
+        ...pedidoListo,
+        estado_entrega: 'Entregado',
+        estado_pago: 'Abonado',
+        monto_abonado: makeDecimal(60),
+      });
 
       await PedidoController.cambiarEstado(
-        { params: { id: 1 }, body: { estado_entrega: 'Entregado', monto_abonado: 60 }, usuario: { rol: 'vendedor' } },
-        res
+        {
+          params: { id: 1 },
+          body: { estado_entrega: 'Entregado', monto_abonado: 60 },
+          usuario: { rol: 'vendedor' },
+        },
+        res,
       );
-      expect(pedidoListo.estado_entrega).toBe('Entregado');
-      expect(pedidoListo.estado_pago).toBe('Abonado');
-      expect(pedidoListo.monto_abonado).toBe(60);
-      expect(mockTransaction.commit).toHaveBeenCalledTimes(1);
+      expect(prisma.pedidos.update).toHaveBeenCalledWith({
+        where: { id_pedido: 1 },
+        data: expect.objectContaining({
+          estado_entrega: 'Entregado',
+          estado_pago: 'Abonado',
+          monto_abonado: 60,
+        }),
+      });
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        data: expect.objectContaining({
+          estado_entrega: 'Entregado',
+          estado_pago: 'Abonado',
+          monto_abonado: 60,
+        }),
+      });
 
       // Vendedor intenta Por Preparar -> En Cocina -> 403
       jest.clearAllMocks();
-      sequelize.transaction.mockResolvedValue(mockTransaction);
-      Pedido.findByPk.mockResolvedValue(makePedido({ estado_entrega: 'Por Preparar' }));
+      prisma.$queryRaw.mockResolvedValue([]);
+      prisma.$transaction.mockImplementation(async (callback) => callback(prisma));
+      prisma.pedidos.findUnique.mockResolvedValue(makePedido({ estado_entrega: 'Por_Preparar' }));
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_entrega: 'En Cocina' }, usuario: { rol: 'vendedor' } },
-        res
+        res,
       );
       expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('mantiene coherencia de pagos: estado_pago=Pagado iguala monto_abonado a costo_total', async () => {
-      const pedido = makePedido({ costo_total: '85.50' });
-      Pedido.findByPk.mockResolvedValue(pedido);
+      const pedido = makePedido({ costo_total: makeDecimal(85.5) });
+      prisma.pedidos.findUnique.mockResolvedValue(pedido);
+      prisma.pedidos.update.mockResolvedValue({
+        ...pedido,
+        estado_pago: 'Pagado',
+        monto_abonado: makeDecimal(85.5),
+      });
 
       await PedidoController.cambiarEstado(
         { params: { id: 1 }, body: { estado_pago: 'Pagado' }, usuario: { rol: 'vendedor' } },
-        res
+        res,
       );
-      expect(pedido.estado_pago).toBe('Pagado');
-      expect(pedido.monto_abonado).toBe(85.5);
+      expect(prisma.pedidos.update).toHaveBeenCalledWith({
+        where: { id_pedido: 1 },
+        data: expect.objectContaining({
+          estado_pago: 'Pagado',
+          monto_abonado: 85.5,
+        }),
+      });
     });
   });
 
@@ -220,7 +336,7 @@ describe('PedidoController Unit Tests', () => {
 
       await PedidoController.validarStock(
         { body: { items: [{ id_receta: 1, cantidad: 2 }] } },
-        res
+        res,
       );
 
       expect(FIFOService.verificarStockMultiReceta).toHaveBeenCalledWith([{ id_receta: 1, cantidad: 2 }]);

@@ -1,71 +1,74 @@
-process.env.NODE_ENV = 'test';
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    receta_ingredientes: {
+      findMany: jest.fn(),
+    },
+    lotes_ingredientes: {
+      groupBy: jest.fn(),
+    },
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
 
-const {
-  sequelize, Ingrediente, Receta, RecetaIngrediente, LoteIngrediente,
-} = require('../../../src/models');
+const prisma = require('../../../src/config/prisma').default;
 const FIFOService = require('../../../src/services/FIFOService');
 
-const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
-const diasDesdeHoy = (delta) => {
-  const d = new Date(`${hoyVET()}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + delta);
-  return d.toISOString().slice(0, 10);
-};
+const makeDecimal = (value) => ({
+  toNumber: () => value,
+  toString: () => String(value),
+});
 
-const limpiarTablas = async () => {
-  const tablas = Object.values(sequelize.models).map((m) => `"${m.getTableName()}"`).join(', ');
-  await sequelize.query(`TRUNCATE TABLE ${tablas} RESTART IDENTITY CASCADE;`);
-};
-
-describe('FIFOService.verificarStockSuficiente y verificarStockMultiReceta (PostgreSQL)', () => {
-  beforeAll(async () => {
-    await sequelize.authenticate();
-  });
-
-  beforeEach(async () => {
-    await limpiarTablas();
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
+describe('FIFOService.verificarStockSuficiente y verificarStockMultiReceta (Prisma)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
   });
 
   test('debe retornar suficiente: true y detalles vacíos si la receta no tiene ingredientes', async () => {
+    prisma.receta_ingredientes.findMany.mockResolvedValue([]);
+
     const res = await FIFOService.verificarStockSuficiente(999);
     expect(res).toEqual({
       suficiente: true,
       detalles: [],
     });
+    expect(prisma.lotes_ingredientes.groupBy).not.toHaveBeenCalled();
   });
 
   test('debe calcular correctamente el stock útil agrupado por ingrediente (excluyendo vencidos)', async () => {
-    const receta = await Receta.create({ nombre_receta: 'Pan Casero' });
-    const ing1 = await Ingrediente.create({ nombre_ing: 'Harina', unidad_medida: 'kg' });
-    const ing2 = await Ingrediente.create({ nombre_ing: 'Azúcar', unidad_medida: 'kg' });
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 1,
+        id_ingrediente: 10,
+        cantidad_requerida: makeDecimal(10.0),
+        ingredientes: { nombre_ing: 'Harina', unidad_medida: 'kg' },
+      },
+      {
+        id_receta: 1,
+        id_ingrediente: 20,
+        cantidad_requerida: makeDecimal(5.0),
+        ingredientes: { nombre_ing: 'Azúcar', unidad_medida: 'kg' },
+      },
+    ]);
+    prisma.lotes_ingredientes.groupBy.mockResolvedValue([
+      { id_ingrediente: 10, _sum: { cantidad_actual: makeDecimal(15.0) } },
+      { id_ingrediente: 20, _sum: { cantidad_actual: makeDecimal(2.0) } },
+    ]);
 
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 10.0 });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing2.id_ingrediente, cantidad_requerida: 5.0 });
+    const res = await FIFOService.verificarStockSuficiente(1);
 
-    await LoteIngrediente.create({
-      id_ingrediente: ing1.id_ingrediente, cantidad_actual: 10.0, cantidad_inicial: 10.0,
-      fecha_ingreso: diasDesdeHoy(-5), fecha_venc: diasDesdeHoy(30),
+    expect(prisma.lotes_ingredientes.groupBy).toHaveBeenCalledWith({
+      by: ['id_ingrediente'],
+      where: {
+        id_ingrediente: { in: [10, 20] },
+        cantidad_actual: { gt: 0 },
+        fecha_venc: { gte: expect.any(Date) },
+      },
+      _sum: { cantidad_actual: true },
     });
-    await LoteIngrediente.create({
-      id_ingrediente: ing1.id_ingrediente, cantidad_actual: 5.0, cantidad_inicial: 5.0,
-      fecha_ingreso: diasDesdeHoy(-3), fecha_venc: diasDesdeHoy(60),
-    });
-    // Lote vencido de Azúcar (10.0) no debe contarse; solo 2.0 vigentes
-    await LoteIngrediente.create({
-      id_ingrediente: ing2.id_ingrediente, cantidad_actual: 10.0, cantidad_inicial: 10.0,
-      fecha_ingreso: diasDesdeHoy(-30), fecha_venc: diasDesdeHoy(-1),
-    });
-    await LoteIngrediente.create({
-      id_ingrediente: ing2.id_ingrediente, cantidad_actual: 2.0, cantidad_inicial: 2.0,
-      fecha_ingreso: diasDesdeHoy(-2), fecha_venc: diasDesdeHoy(40),
-    });
-
-    const res = await FIFOService.verificarStockSuficiente(receta.id_receta);
-
     expect(res.suficiente).toBe(false);
     expect(res.detalles).toHaveLength(2);
     expect(res.detalles).toEqual(expect.arrayContaining([
@@ -75,11 +78,17 @@ describe('FIFOService.verificarStockSuficiente y verificarStockMultiReceta (Post
   });
 
   test('debe evaluar disponible en 0 si un ingrediente de la receta no tiene lotes', async () => {
-    const receta = await Receta.create({ nombre_receta: 'Pan Salado' });
-    const ing1 = await Ingrediente.create({ nombre_ing: 'Sal', unidad_medida: 'kg' });
-    await RecetaIngrediente.create({ id_receta: receta.id_receta, id_ingrediente: ing1.id_ingrediente, cantidad_requerida: 1.0 });
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 2,
+        id_ingrediente: 30,
+        cantidad_requerida: makeDecimal(1.0),
+        ingredientes: { nombre_ing: 'Sal', unidad_medida: 'kg' },
+      },
+    ]);
+    prisma.lotes_ingredientes.groupBy.mockResolvedValue([]);
 
-    const res = await FIFOService.verificarStockSuficiente(receta.id_receta);
+    const res = await FIFOService.verificarStockSuficiente(2);
 
     expect(res.suficiente).toBe(false);
     expect(res.detalles[0]).toEqual({
@@ -91,22 +100,28 @@ describe('FIFOService.verificarStockSuficiente y verificarStockMultiReceta (Post
   });
 
   test('verificarStockMultiReceta acumula ingredientes compartidos entre múltiples recetas', async () => {
-    const harina = await Ingrediente.create({ nombre_ing: 'Harina', unidad_medida: 'Kg' });
-    const r1 = await Receta.create({ nombre_receta: 'Torta Vainilla' });
-    const r2 = await Receta.create({ nombre_receta: 'Cupcakes' });
-
-    await RecetaIngrediente.create({ id_receta: r1.id_receta, id_ingrediente: harina.id_ingrediente, cantidad_requerida: 3 });
-    await RecetaIngrediente.create({ id_receta: r2.id_receta, id_ingrediente: harina.id_ingrediente, cantidad_requerida: 2 });
-
+    prisma.receta_ingredientes.findMany.mockResolvedValue([
+      {
+        id_receta: 1,
+        id_ingrediente: 10,
+        cantidad_requerida: makeDecimal(3),
+        ingredientes: { nombre_ing: 'Harina', unidad_medida: 'Kg' },
+      },
+      {
+        id_receta: 2,
+        id_ingrediente: 10,
+        cantidad_requerida: makeDecimal(2),
+        ingredientes: { nombre_ing: 'Harina', unidad_medida: 'Kg' },
+      },
+    ]);
     // Stock útil: 8 Kg (cubre cada receta por separado, pero 2*3 + 2*2 = 10 Kg > 8 Kg!)
-    await LoteIngrediente.create({
-      id_ingrediente: harina.id_ingrediente, cantidad_actual: 8, cantidad_inicial: 8,
-      fecha_ingreso: diasDesdeHoy(-2), fecha_venc: diasDesdeHoy(30),
-    });
+    prisma.lotes_ingredientes.groupBy.mockResolvedValue([
+      { id_ingrediente: 10, _sum: { cantidad_actual: makeDecimal(8) } },
+    ]);
 
     const res = await FIFOService.verificarStockMultiReceta([
-      { id_receta: r1.id_receta, cantidad: 2 },
-      { id_receta: r2.id_receta, cantidad: 2 },
+      { id_receta: 1, cantidad: 2 },
+      { id_receta: 2, cantidad: 2 },
     ]);
 
     expect(res.suficiente).toBe(false);

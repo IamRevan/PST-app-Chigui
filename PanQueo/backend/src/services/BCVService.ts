@@ -7,24 +7,47 @@
  * usada solo si el sitio del BCV no responde o cambia su estructura.
  */
 
-const https = require('https');
+import https from 'https';
 
-const BCV_URL = 'https://www.bcv.org.ve/';
+export const BCV_URL = 'https://www.bcv.org.ve/';
 const RESPALDO_USD = 'https://ve.dolarapi.com/v1/dolares/oficial';
 const RESPALDO_EUR = 'https://ve.dolarapi.com/v1/euros/oficial';
 
 const TIMEOUT_MS = parseInt(process.env.BCV_TIMEOUT_MS || '20000', 10);
 const CACHE_MS = parseInt(process.env.BCV_CACHE_MS || '300000', 10); // 5 min
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB máximo para prevenir OOM
-const HOSTS_PERMITIDOS = new Set(['www.bcv.org.ve', 'bcv.org.ve', 've.dolarapi.com']);
+const HOSTS_PERMITIDOS = new Set<string>(['www.bcv.org.ve', 'bcv.org.ve', 've.dolarapi.com']);
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-let cache = null;
+export interface TasasBCVParsed {
+  usd: number | null;
+  eur: number | null;
+  fechaValor: string | null;
+}
+
+export interface TasasBCVResult extends TasasBCVParsed {
+  fuente: string;
+  url: string;
+  respaldo: boolean;
+  obtenidoEn: number;
+}
+
+interface PeticionOpciones {
+  rechazarNoSeguro?: boolean;
+  redirecciones?: number;
+}
+
+interface PeticionResultado {
+  body: string;
+  url: string;
+}
+
+let cache: TasasBCVResult | null = null;
 
 /** Convierte "888,11830000" o "1.234,56" al número 888.1183 / 1234.56 */
-const limpiarNumero = (valor) => {
+export const limpiarNumero = (valor: unknown): number | null => {
   if (valor === null || valor === undefined) return null;
   const limpio = String(valor).replace(/[^\d.,]/g, '').trim();
   if (!limpio) return null;
@@ -34,7 +57,7 @@ const limpiarNumero = (valor) => {
 };
 
 /** Extrae la tasa de un bloque <div id="dolar"> / <div id="euro"> del HTML del BCV. */
-const extraerTasa = (html, id) => {
+export const extraerTasa = (html: unknown, id: string): number | null => {
   if (typeof html !== 'string') return null;
   const inicio = html.indexOf(`id="${id}"`);
   if (inicio === -1) return null;
@@ -44,7 +67,7 @@ const extraerTasa = (html, id) => {
 };
 
 /** Extrae la "Fecha Valor" que acompaña a la tasa oficial (YYYY-MM-DD). */
-const extraerFechaValor = (html) => {
+export const extraerFechaValor = (html: unknown): string | null => {
   if (typeof html !== 'string') return null;
   const inicio = html.indexOf('id="dolar"');
   const bloque = inicio === -1 ? html : html.slice(inicio, inicio + 1600);
@@ -53,7 +76,7 @@ const extraerFechaValor = (html) => {
 };
 
 /** Parsea el HTML completo del BCV. Exportado para pruebas unitarias. */
-const parsearTasasBCV = (html) => {
+export const parsearTasasBCV = (html: string): TasasBCVParsed => {
   const usd = extraerTasa(html, 'dolar');
   const eur = extraerTasa(html, 'euro');
   if (!usd && !eur) {
@@ -62,7 +85,10 @@ const parsearTasasBCV = (html) => {
   return { usd, eur, fechaValor: extraerFechaValor(html) };
 };
 
-const peticion = (url, { rechazarNoSeguro = true, redirecciones = 0 } = {}) =>
+const peticion = (
+  url: string,
+  { rechazarNoSeguro = true, redirecciones = 0 }: PeticionOpciones = {},
+): Promise<PeticionResultado> =>
   new Promise((resolve, reject) => {
     const req = https.get(
       url,
@@ -76,22 +102,26 @@ const peticion = (url, { rechazarNoSeguro = true, redirecciones = 0 } = {}) =>
         rejectUnauthorized: rechazarNoSeguro,
       },
       (res) => {
-        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirecciones < 3) {
+        const statusCode = res.statusCode ?? 0;
+        if (statusCode >= 300 && statusCode < 400 && res.headers.location && redirecciones < 3) {
           res.resume();
           const destinoUrl = new URL(res.headers.location, url);
           if (destinoUrl.protocol !== 'https:' || !HOSTS_PERMITIDOS.has(destinoUrl.hostname)) {
-            return reject(new Error('Redirección no permitida consultando el BCV'));
+            reject(new Error('Redirección no permitida consultando el BCV'));
+            return;
           }
-          return resolve(peticion(destinoUrl.toString(), { rechazarNoSeguro, redirecciones: redirecciones + 1 }));
+          resolve(peticion(destinoUrl.toString(), { rechazarNoSeguro, redirecciones: redirecciones + 1 }));
+          return;
         }
-        if (res.statusCode !== 200) {
+        if (statusCode !== 200) {
           res.resume();
-          return reject(new Error(`El BCV respondió con estado HTTP ${res.statusCode}`));
+          reject(new Error(`El BCV respondió con estado HTTP ${res.statusCode}`));
+          return;
         }
         let datos = '';
         let bytes = 0;
         res.setEncoding('utf8');
-        res.on('data', (chunk) => {
+        res.on('data', (chunk: string) => {
           bytes += Buffer.byteLength(chunk, 'utf8');
           if (bytes > MAX_BODY_BYTES) {
             req.destroy(new Error('Respuesta del BCV excede el límite permitido'));
@@ -114,18 +144,24 @@ const peticion = (url, { rechazarNoSeguro = true, redirecciones = 0 } = {}) =>
  * con validación TLS estricta y solo si falla por certificado se reintenta sin
  * verificar (el contenido es público y de solo lectura).
  */
-const descargarBCV = async () => {
+const descargarBCV = async (): Promise<PeticionResultado> => {
   try {
     return await peticion(BCV_URL);
-  } catch (error) {
-    const esCertificado = /certificate|self.signed|unable to verify|altname/i.test(error.message || '');
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error || '');
+    const esCertificado = /certificate|self.signed|unable to verify|altname/i.test(message);
     if (!esCertificado) throw error;
     console.warn('[BCV] Certificado TLS no verificable, se reintenta sin validación estricta');
     return peticion(BCV_URL, { rechazarNoSeguro: false });
   }
 };
 
-const consultarRespaldo = async () => {
+interface DolarApiPayload {
+  promedio?: unknown;
+  fechaActualizacion?: string;
+}
+
+const consultarRespaldo = async (): Promise<Omit<TasasBCVResult, 'respaldo' | 'obtenidoEn'>> => {
   const [usdOutcome, eurOutcome] = await Promise.allSettled([
     peticion(RESPALDO_USD),
     peticion(RESPALDO_EUR),
@@ -133,19 +169,19 @@ const consultarRespaldo = async () => {
   if (usdOutcome.status !== 'fulfilled') {
     throw usdOutcome.reason || new Error('El respaldo no respondió para USD');
   }
-  const usd = JSON.parse(usdOutcome.value.body);
-  const usdValor = parseFloat(usd?.promedio);
+  const usd = JSON.parse(usdOutcome.value.body) as DolarApiPayload;
+  const usdValor = parseFloat(String(usd?.promedio));
   if (!Number.isFinite(usdValor) || usdValor <= 0) {
     throw new Error('El respaldo no devolvió una tasa USD válida');
   }
 
-  let eurValor = null;
+  let eurValor: number | null = null;
   if (eurOutcome.status === 'fulfilled') {
     try {
-      const eur = JSON.parse(eurOutcome.value.body);
-      const parsedEur = parseFloat(eur?.promedio);
+      const eur = JSON.parse(eurOutcome.value.body) as DolarApiPayload;
+      const parsedEur = parseFloat(String(eur?.promedio));
       if (Number.isFinite(parsedEur) && parsedEur > 0) eurValor = parsedEur;
-    } catch (_) {
+    } catch {
       eurValor = null;
     }
   }
@@ -163,7 +199,7 @@ const consultarRespaldo = async () => {
  * Devuelve { usd, eur, fechaValor, fuente, url, obtenidoEn, respaldo }
  * Usa caché en memoria para no golpear el BCV en cada consulta.
  */
-const obtenerTasasBCV = async ({ forzar = false } = {}) => {
+export const obtenerTasasBCV = async ({ forzar = false }: { forzar?: boolean } = {}): Promise<TasasBCVResult> => {
   if (!forzar && cache && Date.now() - cache.obtenidoEn < CACHE_MS) {
     return cache;
   }
@@ -181,15 +217,16 @@ const obtenerTasasBCV = async ({ forzar = false } = {}) => {
       obtenidoEn: Date.now(),
     };
     return cache;
-  } catch (error) {
-    console.warn(`[BCV] No se pudo consultar el sitio oficial: ${error.message}`);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.warn(`[BCV] No se pudo consultar el sitio oficial: ${message}`);
     const respaldo = await consultarRespaldo();
     cache = { ...respaldo, respaldo: true, obtenidoEn: Date.now() };
     return cache;
   }
 };
 
-module.exports = {
+export default {
   obtenerTasasBCV,
   parsearTasasBCV,
   limpiarNumero,

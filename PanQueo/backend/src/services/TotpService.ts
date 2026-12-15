@@ -1,5 +1,5 @@
-const crypto = require('crypto');
-const config = require('../config/config');
+import crypto from 'crypto';
+import config from '../config/config';
 
 /**
  * Implementación TOTP (RFC 6238) sin dependencias externas.
@@ -11,28 +11,31 @@ const PASO_SEGUNDOS = 30;
 const DIGITOS = 6;
 const PREFIJO_CIFRADO = 'enc:v1:';
 
-const obtenerClaveCifrado = () => {
-  const material = process.env.AUTH_MFA_ENCRYPTION_KEY || config.jwt.secret;
+const obtenerClaveCifrado = (): Buffer => {
+  const material =
+    process.env.AUTH_MFA_ENCRYPTION_KEY ||
+    process.env.MFA_ENCRYPTION_KEY ||
+    config.jwt.secret;
   return crypto.createHash('sha256').update(String(material)).digest();
 };
 
-const cifrarSecreto = (plano) => {
+export const cifrarSecreto = <T extends string | null | undefined>(plano: T): T => {
   if (!plano) return plano;
   const textoPlano = String(plano);
-  if (textoPlano.startsWith(PREFIJO_CIFRADO)) return textoPlano;
+  if (textoPlano.startsWith(PREFIJO_CIFRADO)) return textoPlano as T;
 
   const clave = obtenerClaveCifrado();
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', clave, iv);
   const cifrado = Buffer.concat([cipher.update(textoPlano, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `${PREFIJO_CIFRADO}${iv.toString('hex')}:${tag.toString('hex')}:${cifrado.toString('hex')}`;
+  return `${PREFIJO_CIFRADO}${iv.toString('hex')}:${tag.toString('hex')}:${cifrado.toString('hex')}` as T;
 };
 
-const descifrarSecreto = (valor) => {
+export const descifrarSecreto = <T extends string | null | undefined>(valor: T): T => {
   if (!valor) return valor;
   const textoValor = String(valor);
-  if (!textoValor.startsWith(PREFIJO_CIFRADO)) return textoValor;
+  if (!textoValor.startsWith(PREFIJO_CIFRADO)) return textoValor as T;
 
   const partes = textoValor.split(':');
   if (partes.length !== 5) {
@@ -43,10 +46,10 @@ const descifrarSecreto = (valor) => {
   const decipher = crypto.createDecipheriv('aes-256-gcm', clave, Buffer.from(ivHex, 'hex'));
   decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
   const plano = Buffer.concat([decipher.update(Buffer.from(cipherHex, 'hex')), decipher.final()]);
-  return plano.toString('utf8');
+  return plano.toString('utf8') as T;
 };
 
-const base32Encode = (buffer) => {
+export const base32Encode = (buffer: Buffer | Uint8Array): string => {
   let bits = 0;
   let valor = 0;
   let salida = '';
@@ -65,11 +68,11 @@ const base32Encode = (buffer) => {
   return salida;
 };
 
-const base32Decode = (texto) => {
+export const base32Decode = (texto: unknown): Buffer => {
   const limpio = String(texto || '').toUpperCase().replace(/[^A-Z2-7]/g, '');
   let bits = 0;
   let valor = 0;
-  const bytes = [];
+  const bytes: number[] = [];
 
   for (const caracter of limpio) {
     const indice = ALFABETO_BASE32.indexOf(caracter);
@@ -84,9 +87,9 @@ const base32Decode = (texto) => {
   return Buffer.from(bytes);
 };
 
-const generarSecreto = (bytes = 20) => base32Encode(crypto.randomBytes(bytes));
+export const generarSecreto = (bytes = 20): string => base32Encode(crypto.randomBytes(bytes));
 
-const generarCodigo = (secreto, contador) => {
+export const generarCodigo = (secreto: string, contador: number): string => {
   const clave = base32Decode(secreto);
   const buffer = Buffer.alloc(8);
   buffer.writeUInt32BE(Math.floor(contador / 0x100000000), 0);
@@ -102,26 +105,41 @@ const generarCodigo = (secreto, contador) => {
   return String(binario % (10 ** DIGITOS)).padStart(DIGITOS, '0');
 };
 
-const pasoActual = (fecha = Date.now()) => Math.floor(fecha / 1000 / PASO_SEGUNDOS);
+const pasoActual = (fecha = Date.now()): number => Math.floor(fecha / 1000 / PASO_SEGUNDOS);
 
-const codigoActual = (secreto, fecha = Date.now()) => generarCodigo(secreto, pasoActual(fecha));
+export const codigoActual = (secreto: string, fecha = Date.now()): string =>
+  generarCodigo(secreto, pasoActual(fecha));
 
-const compararSeguro = (a, b) => {
+const compararSeguro = (a: string, b: string): boolean => {
   const bufferA = Buffer.from(String(a));
   const bufferB = Buffer.from(String(b));
   if (bufferA.length !== bufferB.length) return false;
   return crypto.timingSafeEqual(bufferA, bufferB);
 };
 
+export interface VerificarCodigoOpciones {
+  ventana?: number;
+  ultimoStep?: number | null;
+  fecha?: number;
+}
+
+export interface VerificarCodigoResultado {
+  ok: boolean;
+  step?: number;
+}
+
 /**
  * Verifica un código TOTP. `ultimoStep` evita reutilizar un código ya usado.
- * @returns {{ok: boolean, step?: number}}
  */
-const verificarCodigo = (secreto, codigo, {
-  ventana = config.auth.mfaWindow,
-  ultimoStep = null,
-  fecha = Date.now(),
-} = {}) => {
+export const verificarCodigo = (
+  secreto: string | null | undefined,
+  codigo: unknown,
+  {
+    ventana = config.auth.mfaWindow,
+    ultimoStep = null,
+    fecha = Date.now(),
+  }: VerificarCodigoOpciones = {}
+): VerificarCodigoResultado => {
   if (!secreto || typeof codigo !== 'string') return { ok: false };
   const limpio = codigo.replace(/\s+/g, '');
   if (!/^\d{6}$/.test(limpio)) return { ok: false };
@@ -137,7 +155,15 @@ const verificarCodigo = (secreto, codigo, {
   return { ok: false };
 };
 
-const otpauthUri = ({ secreto, email, issuer = config.auth.mfaIssuer }) => {
+export const otpauthUri = ({
+  secreto,
+  email,
+  issuer = config.auth.mfaIssuer,
+}: {
+  secreto: string;
+  email?: string | null;
+  issuer?: string;
+}): string => {
   const etiqueta = `${encodeURIComponent(issuer)}:${encodeURIComponent(email || '')}`;
   const params = new URLSearchParams({
     secret: secreto,
@@ -149,19 +175,19 @@ const otpauthUri = ({ secreto, email, issuer = config.auth.mfaIssuer }) => {
   return `otpauth://totp/${etiqueta}?${params.toString()}`;
 };
 
-const normalizarCodigoRecuperacion = (codigo) => String(codigo || '')
+export const normalizarCodigoRecuperacion = (codigo: unknown): string => String(codigo || '')
   .toUpperCase()
   .replace(/[^A-Z0-9]/g, '');
 
-const hashCodigoRecuperacion = (codigo) => crypto
+export const hashCodigoRecuperacion = (codigo: unknown): string => crypto
   .createHash('sha256')
   .update(normalizarCodigoRecuperacion(codigo))
   .digest('hex');
 
 /** Genera códigos de recuperación de un solo uso. Devuelve texto plano y hashes. */
-const generarCodigosRecuperacion = (cantidad = 10) => {
-  const codigos = [];
-  const hashes = [];
+export const generarCodigosRecuperacion = (cantidad = 10): { codigos: string[]; hashes: string[] } => {
+  const codigos: string[] = [];
+  const hashes: string[] = [];
 
   for (let i = 0; i < cantidad; i += 1) {
     const bruto = crypto.randomBytes(5).toString('hex').toUpperCase();
@@ -174,12 +200,12 @@ const generarCodigosRecuperacion = (cantidad = 10) => {
 };
 
 /** Devuelve el índice del código usado, o -1 si no coincide. */
-const indiceCodigoRecuperacion = (codigo, hashes = []) => {
+export const indiceCodigoRecuperacion = (codigo: unknown, hashes: string[] = []): number => {
   const hash = hashCodigoRecuperacion(codigo);
   return (hashes || []).findIndex((guardado) => compararSeguro(guardado, hash));
 };
 
-module.exports = {
+export default {
   base32Encode,
   base32Decode,
   generarSecreto,

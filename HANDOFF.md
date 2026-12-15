@@ -1,13 +1,13 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-14 — Etapa 3 migración **TypeScript + Prisma 6** (`AlertasService.ts`, `InventarioController.ts`, `ComprasController.ts`, `AsistenteService.ts`, `AsistenteController.ts`, `ReporteController.ts`; 29/29 suites, 242/242 tests).
+> Última actualización: 2026-12-14 — **100% del runtime backend migrado a TypeScript + Prisma 6** (Etapas 1–4 completadas: 11/11 controladores, 12/12 servicios, 3/3 middlewares, `app.ts`, `index.ts`; 29/29 suites, 242/242 tests).
 
 ## Qué es PanQueo
 
 Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 apps:
 
-- **`PanQueo/backend/`** — API Node + Express en transición híbrida **TypeScript + Prisma 6** / Sequelize (**100% PostgreSQL**, sin SQLite). `panqueo` para dev, `panqueo_test` para Jest.
+- **`PanQueo/backend/`** — API Node + Express en **TypeScript + Prisma 6** (**100% PostgreSQL**, cero Sequelize en runtime; Sequelize CLI queda solo para histórico `migrations`/`seeders`). `panqueo` para dev, `panqueo_test` para Jest.
 - **`PanQueo/web/`** — App web principal (HTML + Tailwind + CSS + JS vanilla) conectada al backend real, con cookies httpOnly + CSRF, dark mode, sidebar desktop, 6 módulos a página completa y Slide-Over Drawers.
 - **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, safe areas, primitivas nativas de Motion (`PressableScale`, `FadeInView`, `SkeletonBox`) y soporte offline-first básico.
 
@@ -18,7 +18,7 @@ Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 a
 cd PanQueo/backend
 npm run db:create-app-role # Crea/actualiza rol panqueo_app con privilegios mínimos DML
 npm run migrate            # 20 migraciones (panqueo)
-npm start                  # API :3000 (tsx src/index.js + graceful shutdown)
+npm start                  # API :3000 (tsx src/index.ts + graceful shutdown)
 npm run typecheck          # tsc --noEmit (0 errores)
 npm run build              # tsc -> dist/
 npm test                   # 29/29 suites, 242/242 tests (ts-jest + babel-jest sobre panqueo_test)
@@ -47,6 +47,7 @@ npx expo start -c
 | TS + Prisma Etapa 1 2026-12-14 | Fundación híbrida Strangler Fig: `@prisma/client@^6` + `prisma@^6`, `tsconfig.json`, `jest.config.js` (`ts-jest` + `babel-jest`), `tsx`, `prisma/schema.prisma` introspectado (18 tablas + `SequelizeMeta`), `src/config/prisma.ts`, `src/types/api.ts`, primer bloque migrado a TS+Prisma (`ProveedorController.ts`, `AuditService.ts`), `prisma.test.ts` (`29/29` suites, `210/210` tests, `tsc` 0 errores) |
 | TS + Prisma Etapa 2 2026-12-14 | Módulos completos migrados a TypeScript + Prisma 6 preservando contratos JSON: `ClienteController.ts`, `TasaCambioService.ts`, `FinanzasController.ts` y `RecetaController.ts` (`29/29` suites, `227/227` tests, `tsc --noEmit` + `tsc` 0 errores) |
 | TS + Prisma Etapa 3 2026-12-14 | Operación completa en TypeScript + Prisma 6 (`prisma.$transaction`, `groupBy`, bitácora y cierres): `AlertasService.ts`, `InventarioController.ts`, `ComprasController.ts`, `AsistenteService.ts`, `AsistenteController.ts` y `ReporteController.ts` (`29/29` suites, `242/242` tests, `tsc --noEmit` + `tsc` 0 errores) |
+| TS + Prisma Etapa 4 2026-12-14 | **100% Prisma 6 + TypeScript en runtime** (cero Sequelize/models en runtime): `FIFOService.ts`, `PedidoController.ts`, `SessionService.ts`, `TokenService.ts`, `TotpService.ts`, `PasswordPolicy.ts`, `middleware/auth.ts`, `AuthController.ts`, `AdminController.ts`, `BCVService.ts`, `EmailService.ts`, `TasaSyncScheduler.ts`, `asyncHandler.ts`, `security.ts`, `app.ts` e `index.ts` (`29/29` suites, `242/242` tests, `tsc` + `build` 0 errores) |
 
 ## Identidad visual (NO negociable)
 
@@ -56,7 +57,7 @@ npx expo start -c
 
 ## Decisiones de arquitectura clave
 
-1. **PostgreSQL único dialecto**: `database.js` y `sequelizeConfig.js` usan exclusivamente `postgres` con SSL verificado en prod (`DB_SSL_REJECT_UNAUTHORIZED !== 'false'`). No se usa `sequelize.sync()` en runtime; toda tabla/cambio va por migración (`20/20` aplicadas en `panqueo` y `panqueo_test`, incluyendo `20261213000002-business-operations-and-mfa-crypto.js`).
+1. **PostgreSQL único dialecto + 100% Prisma 6 en runtime**: todo el runtime (`11/11` controladores, `12/12` servicios, `3/3` middlewares, `app.ts`, `index.ts`) corre exclusivamente sobre `PrismaClient` (`src/config/prisma.ts`, esquema introspectado en `prisma/schema.prisma`) contra PostgreSQL (`SSL` verificado en prod). `sequelizeConfig.js` / `migrations` / `seeders` permanecen únicamente para el CLI histórico de migraciones (`20/20` aplicadas en `panqueo` y `panqueo_test`).
 2. **RBAC real en todas las rutas**: roles `admin`, `desarrollador`, `cocinero`, `vendedor`. `POST /finanzas/tasas*`, `POST /inventario/ajuste`, `POST /pedidos/:id/cancelar`, `GET /reportes/balance-pedidos`, `GET /reportes/cierre-caja`, `DELETE /recetas` y `DELETE /clientes` restringidos según rol (`admin`/`desarrollador`); `PedidoController.cambiarEstado` valida transiciones por rol y `GET /reportes/agenda-produccion` habilitado para `admin`/`desarrollador`/`cocinero`.
 3. **FIFO/FEFO blindado y operación de negocio**: filtra siempre `fecha_venc >= hoyVET()` y `cantidad_actual > 0` con `LOCK.UPDATE`, idempotencia real sobre `ConsumoLote`, máquina estricta `Por Preparar → En Cocina → Listo → Entregado` (más estado `'Cancelado'` con reversión FIFO o registro de merma) y `POST /api/pedidos/validar-stock`. `pagos_pedido` soporta multi-abono multimoneda (`USD`/`Bs`/`EUR`) con recibo WhatsApp y recálculo transaccional de saldo, y `movimientos_inventario` registra la bitácora persistente (ajustes con `motivo`, consumos, compras y reversas).
 4. **Multimoneda y zona horaria VET**: `hoyVET()` (`America/Caracas`, UTC-4) centralizado en `TasaCambioService`; `POST /api/finanzas/tasas` hace upsert por `fecha_valor`; costeo, mermas, pagos y cierre de caja diario normalizan cada lote/abono (`USD`/`Bs`/`EUR`) a USD.
@@ -68,6 +69,6 @@ npx expo start -c
 
 ## Limitaciones conocidas y siguientes pasos
 
-1. **Evolución de stack (Etapa 4 final TypeScript + Prisma)**: migrar los módulos finales (`PedidoController`, `FIFOService`, `AuthController`, `AdminController`, `SessionService`, `TokenService`, `TotpService`, `BCVService`, `EmailService`, `PasswordPolicy`, `TasaSyncScheduler`, rutas/middleware/entrypoint) y retirar Sequelize por completo.
-2. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
-3. **Empaquetado móvil (EAS Build) y E2E visual**: configuración de `eas.json` para APK/AAB cuando toque distribuir, más tests Playwright interactivos en navegador cuando se requiera.
+1. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
+2. **Mejoras continuas UI/UX Web y Móvil + Empaquetado (EAS Build)**: continuar refinando pantallas/experiencia en Web y Expo SDK 58, y configurar `eas.json` para APK/AAB cuando toque distribuir.
+3. **Limpieza opcional de Sequelize legacy y E2E visual**: pasar migraciones a Prisma Migrate (`prisma migrate`) si se desea desinstalar `sequelize`, más tests Playwright en navegador cuando se requiera.

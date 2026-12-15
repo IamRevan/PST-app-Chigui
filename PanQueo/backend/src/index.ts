@@ -1,14 +1,25 @@
-const app = require('./app');
-const { sequelize } = require('./models');
-const { disconnectPrisma } = require('./config/prisma');
-const config = require('./config/config');
-const { iniciarSincronizacionTasas, detenerSincronizacionTasas } = require('./services/TasaSyncScheduler');
-const EmailService = require('./services/EmailService');
+import type { Server } from 'http';
+import app from './app';
+import prisma, { disconnectPrisma } from './config/prisma';
+import { iniciarSincronizacionTasas, detenerSincronizacionTasas } from './services/TasaSyncScheduler';
+import EmailService from './services/EmailService';
 
-let server = null;
+interface IndexConfigShape {
+  port: string | number;
+  nodeEnv: string;
+  mail: {
+    host: string;
+    port: number;
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const config = require('./config/config') as IndexConfigShape;
+
+let server: Server | null = null;
 let cerrando = false;
 
-const apagar = async (senal) => {
+const apagar = async (senal: string): Promise<void> => {
   if (cerrando) return;
   cerrando = true;
   console.log(`[server] Señal ${senal} recibida. Cerrando servidor...`);
@@ -16,27 +27,32 @@ const apagar = async (senal) => {
 
   try {
     if (server) {
-      await new Promise((resolve) => server.close(resolve));
+      const activeServer = server;
+      await new Promise<void>((resolve) => activeServer.close(() => resolve()));
     }
-    await sequelize.close();
     await disconnectPrisma();
     process.exit(0);
-  } catch (error) {
+  } catch (error: unknown) {
     console.error('[server] Error durante el cierre:', error);
     process.exit(1);
   }
 };
 
-process.on('SIGTERM', () => apagar('SIGTERM'));
-process.on('SIGINT', () => apagar('SIGINT'));
+process.on('SIGTERM', () => {
+  void apagar('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void apagar('SIGINT');
+});
 
-const start = async () => {
+const start = async (): Promise<void> => {
   try {
-    await sequelize.authenticate();
+    await prisma.$queryRaw`SELECT 1`;
     console.log('Conexión a PostgreSQL establecida correctamente');
 
-    server = app.listen(config.port, () => {
-      console.log(`PanQueo API corriendo en puerto ${config.port}`);
+    const port = Number(config.port) || 3000;
+    server = app.listen(port, () => {
+      console.log(`PanQueo API corriendo en puerto ${port}`);
       console.log(`Entorno: ${config.nodeEnv}`);
       console.log('Usar "npm run migrate" para ejecutar migraciones');
     });
@@ -46,7 +62,7 @@ const start = async () => {
 
     // Correo transaccional: no bloquea el arranque; solo informa del estado.
     if (EmailService.estaConfigurado()) {
-      EmailService.verificarConexion().then((resultado) => {
+      void EmailService.verificarConexion().then((resultado) => {
         if (resultado.ok) console.log(`[mail] SMTP listo (${config.mail.host}:${config.mail.port})`);
       });
     } else {
@@ -55,10 +71,10 @@ const start = async () => {
         console.warn('[mail] Configura SMTP_HOST, SMTP_USER, SMTP_PASS y MAIL_FROM antes de usar la recuperación en producción.');
       }
     }
-  } catch (error) {
+  } catch (error: unknown) {
     console.error('Error al iniciar:', error);
     process.exit(1);
   }
 };
 
-start();
+void start();

@@ -1,14 +1,16 @@
-const mockTx = { LOCK: { UPDATE: 'UPDATE' } };
-
-jest.mock('../../../src/models', () => ({
-  sequelize: {
-    transaction: jest.fn((fn) => fn(mockTx)),
-  },
-  Usuario: {
-    findAll: jest.fn(),
-    findByPk: jest.fn(),
+const mockPrisma = {
+  $transaction: jest.fn((fn) => fn(mockPrisma)),
+  usuarios: {
+    findMany: jest.fn(),
+    findUnique: jest.fn(),
     count: jest.fn(),
+    update: jest.fn(),
   },
+};
+
+jest.mock('../../../src/config/prisma', () => ({
+  __esModule: true,
+  default: mockPrisma,
 }));
 
 jest.mock('../../../src/services/AuditService', () => ({
@@ -19,7 +21,7 @@ jest.mock('../../../src/services/SessionService', () => ({
   revocarTodasLasSesiones: jest.fn().mockResolvedValue(undefined),
 }));
 
-const { sequelize, Usuario } = require('../../../src/models');
+const prisma = require('../../../src/config/prisma').default;
 const { registrarEvento } = require('../../../src/services/AuditService');
 const SessionService = require('../../../src/services/SessionService');
 const AdminController = require('../../../src/controllers/AdminController');
@@ -35,10 +37,6 @@ const crearUsuario = (extra = {}) => ({
   email_verificado_at: new Date(),
   mfa_enabled: false,
   created_at: new Date(),
-  update: jest.fn().mockImplementation(function actualizar(cambios) {
-    Object.assign(this, cambios);
-    return Promise.resolve(this);
-  }),
   ...extra,
 });
 
@@ -48,6 +46,10 @@ describe('AdminController', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation((fn) => fn(mockPrisma));
+    prisma.usuarios.update.mockImplementation(async ({ where, data }) =>
+      crearUsuario({ id_usuario: where.id_usuario, ...data })
+    );
     req = {
       usuario: { id_usuario: 1, rol: 'admin' },
       params: {},
@@ -62,7 +64,7 @@ describe('AdminController', () => {
 
   describe('listarUsuarios', () => {
     test('devuelve la lista serializada', async () => {
-      Usuario.findAll.mockResolvedValue([crearUsuario()]);
+      prisma.usuarios.findMany.mockResolvedValue([crearUsuario()]);
 
       await AdminController.listarUsuarios(req, res);
 
@@ -76,14 +78,18 @@ describe('AdminController', () => {
   describe('cambiarRol', () => {
     test('asigna el rol y registra el evento', async () => {
       const objetivo = crearUsuario();
-      Usuario.findByPk.mockResolvedValue(objetivo);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
+      prisma.usuarios.update.mockResolvedValue({ ...objetivo, rol: 'cocinero' });
       req.params.id = '3';
       req.body.rol = 'cocinero';
 
       await AdminController.cambiarRol(req, res);
 
-      expect(sequelize.transaction).toHaveBeenCalled();
-      expect(objetivo.update).toHaveBeenCalledWith({ rol: 'cocinero' }, { transaction: mockTx });
+      expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 3 },
+        data: expect.objectContaining({ rol: 'cocinero', updated_at: expect.any(Date) }),
+      });
       expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
         tipo: 'rol_cambiado',
         detalle: { actor_id: 1, de: 'vendedor', a: 'cocinero' },
@@ -97,14 +103,14 @@ describe('AdminController', () => {
 
       await AdminController.cambiarRol(req, res);
 
-      expect(Usuario.findByPk).not.toHaveBeenCalled();
+      expect(prisma.usuarios.findUnique).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROL_INVALIDO' }));
     });
 
     test('no permite cambiarse el rol a uno mismo', async () => {
       const objetivo = crearUsuario({ id_usuario: 1 });
-      Usuario.findByPk.mockResolvedValue(objetivo);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
       req.params.id = '1';
       req.body.rol = 'desarrollador';
 
@@ -112,13 +118,13 @@ describe('AdminController', () => {
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ROL_PROPIO' }));
-      expect(objetivo.update).not.toHaveBeenCalled();
+      expect(prisma.usuarios.update).not.toHaveBeenCalled();
     });
 
     test('no quita el rol al último administrador activo', async () => {
       const objetivo = crearUsuario({ id_usuario: 9, rol: 'admin' });
-      Usuario.findByPk.mockResolvedValue(objetivo);
-      Usuario.count.mockResolvedValue(0);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
+      prisma.usuarios.count.mockResolvedValue(0);
       req.params.id = '9';
       req.body.rol = 'vendedor';
 
@@ -126,26 +132,30 @@ describe('AdminController', () => {
 
       expect(res.status).toHaveBeenCalledWith(409);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'ULTIMO_ADMIN' }));
-      expect(objetivo.update).not.toHaveBeenCalled();
+      expect(prisma.usuarios.update).not.toHaveBeenCalled();
     });
   });
 
   describe('cambiarEstado', () => {
     test('desactiva una cuenta, revoca sus sesiones activas y audita actor_id', async () => {
       const objetivo = crearUsuario();
-      Usuario.findByPk.mockResolvedValue(objetivo);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
+      prisma.usuarios.update.mockResolvedValue({ ...objetivo, activo: false });
       req.params.id = '3';
       req.body.activo = false;
 
       await AdminController.cambiarEstado(req, res);
 
-      expect(sequelize.transaction).toHaveBeenCalled();
-      expect(objetivo.update).toHaveBeenCalledWith({ activo: false }, { transaction: mockTx });
+      expect(prisma.$transaction).toHaveBeenCalled();
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 3 },
+        data: expect.objectContaining({ activo: false, updated_at: expect.any(Date) }),
+      });
       expect(SessionService.revocarTodasLasSesiones).toHaveBeenCalledWith(
         3,
         'usuario_desactivado',
         null,
-        { transaction: mockTx }
+        { transaction: mockPrisma }
       );
       expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
         tipo: 'usuario_desactivado',
@@ -156,13 +166,17 @@ describe('AdminController', () => {
 
     test('activar una cuenta no revoca sesiones', async () => {
       const objetivo = crearUsuario({ activo: false });
-      Usuario.findByPk.mockResolvedValue(objetivo);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
+      prisma.usuarios.update.mockResolvedValue({ ...objetivo, activo: true });
       req.params.id = '3';
       req.body.activo = true;
 
       await AdminController.cambiarEstado(req, res);
 
-      expect(objetivo.update).toHaveBeenCalledWith({ activo: true }, { transaction: mockTx });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 3 },
+        data: expect.objectContaining({ activo: true, updated_at: expect.any(Date) }),
+      });
       expect(SessionService.revocarTodasLasSesiones).not.toHaveBeenCalled();
       expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({
         tipo: 'usuario_activado',
@@ -182,7 +196,7 @@ describe('AdminController', () => {
 
     test('no permite desactivar la propia cuenta', async () => {
       const objetivo = crearUsuario({ id_usuario: 1 });
-      Usuario.findByPk.mockResolvedValue(objetivo);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
       req.params.id = '1';
       req.body.activo = false;
 
@@ -194,8 +208,8 @@ describe('AdminController', () => {
 
     test('no desactiva al último administrador activo', async () => {
       const objetivo = crearUsuario({ id_usuario: 9, rol: 'admin' });
-      Usuario.findByPk.mockResolvedValue(objetivo);
-      Usuario.count.mockResolvedValue(0);
+      prisma.usuarios.findUnique.mockResolvedValue(objetivo);
+      prisma.usuarios.count.mockResolvedValue(0);
       req.params.id = '9';
       req.body.activo = false;
 

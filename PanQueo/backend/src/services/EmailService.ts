@@ -1,4 +1,27 @@
-const config = require('../config/config');
+import type { Transporter } from 'nodemailer';
+
+interface ConfigMailShape {
+  auth: {
+    emailVerificationTtlHours: number;
+    passwordResetTtlMinutes: number;
+    appUrl?: string;
+  };
+  mail?: {
+    enabled?: boolean;
+    host?: string;
+    port?: number;
+    secure?: boolean;
+    user?: string;
+    pass?: string;
+    from?: string;
+    replyTo?: string;
+    timeoutMs?: number;
+    tlsRejectUnauthorized?: boolean;
+  };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const config = require('../config/config') as ConfigMailShape;
 
 /**
  * Envío de correos transaccionales por SMTP.
@@ -9,50 +32,103 @@ const config = require('../config/config');
  *   registro ni la recuperación de contraseña.
  */
 
-const TIPO_VERIFICACION = 'verificacion_email';
-const TIPO_RECUPERACION = 'recuperacion_password';
+export const TIPO_VERIFICACION = 'verificacion_email' as const;
+export const TIPO_RECUPERACION = 'recuperacion_password' as const;
 
-let transporte = null;
+export type TipoCorreoAutenticacion = typeof TIPO_VERIFICACION | typeof TIPO_RECUPERACION | string;
 
-const escaparHtml = (valor) => String(valor ?? '').replace(/[&<>"']/g, (caracter) => ({
+export interface UsuarioCorreo {
+  nombre?: string | null;
+  email?: string | null;
+}
+
+export interface CorreoAutenticacionParams {
+  usuario?: UsuarioCorreo | null;
+  tipo: TipoCorreoAutenticacion;
+  enlace: string;
+}
+
+export interface CorreoConstruido {
+  asunto: string;
+  html: string;
+  text: string;
+}
+
+export interface ResultadoEnvioCorreo {
+  enviado: boolean;
+  id?: string | null;
+  motivo?: string;
+}
+
+export interface ResultadoVerificarConexion {
+  ok: boolean;
+  motivo?: string;
+}
+
+interface PlantillaCorreoData {
+  titulo: string;
+  nombre: string;
+  introduccion: string;
+  boton: string;
+  enlace: string;
+  expiracion: string;
+  notaFinal: string;
+}
+
+let transporte: Transporter | null = null;
+
+const HTML_ESCAPE_MAP: Record<string, string> = {
   '&': '&amp;',
   '<': '&lt;',
   '>': '&gt;',
   '"': '&quot;',
   "'": '&#39;',
-}[caracter]));
+};
 
-const estaConfigurado = () => Boolean(config.mail?.enabled && config.mail?.host);
+const escaparHtml = (valor: unknown): string =>
+  String(valor ?? '').replace(/[&<>"']/g, (caracter) => HTML_ESCAPE_MAP[caracter]);
 
-const obtenerTransporte = () => {
+export const estaConfigurado = (): boolean => Boolean(config.mail?.enabled && config.mail?.host);
+
+const obtenerTransporte = (): Transporter | null => {
   if (transporte) return transporte;
   if (!estaConfigurado()) return null;
 
   // Se carga de forma diferida para que el resto de la API funcione incluso
   // si la dependencia no está instalada en un entorno mínimo.
-  const nodemailer = require('nodemailer');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const nodemailer = require('nodemailer') as typeof import('nodemailer');
+  const mail = config.mail!;
 
   transporte = nodemailer.createTransport({
-    host: config.mail.host,
-    port: config.mail.port,
-    secure: config.mail.secure,
-    ...(config.mail.user ? { auth: { user: config.mail.user, pass: config.mail.pass } } : {}),
-    connectionTimeout: config.mail.timeoutMs,
-    greetingTimeout: config.mail.timeoutMs,
-    socketTimeout: config.mail.timeoutMs,
-    tls: { rejectUnauthorized: config.mail.tlsRejectUnauthorized },
+    host: mail.host,
+    port: mail.port,
+    secure: mail.secure,
+    ...(mail.user ? { auth: { user: mail.user, pass: mail.pass } } : {}),
+    connectionTimeout: mail.timeoutMs,
+    greetingTimeout: mail.timeoutMs,
+    socketTimeout: mail.timeoutMs,
+    tls: { rejectUnauthorized: mail.tlsRejectUnauthorized },
   });
 
   return transporte;
 };
 
-const botonHtml = (enlace, texto) => `
+const botonHtml = (enlace: string, texto: string): string => `
   <a href="${escaparHtml(enlace)}"
      style="display:inline-block;background:#ffc107;color:#6d5100;text-decoration:none;font-weight:bold;font-size:16px;padding:14px 24px;border-radius:12px;">
     ${escaparHtml(texto)}
   </a>`;
 
-const construirHtml = ({ titulo, nombre, introduccion, boton, enlace, expiracion, notaFinal }) => `<!doctype html>
+const construirHtml = ({
+  titulo,
+  nombre,
+  introduccion,
+  boton,
+  enlace,
+  expiracion,
+  notaFinal,
+}: PlantillaCorreoData): string => `<!doctype html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
@@ -103,7 +179,15 @@ const construirHtml = ({ titulo, nombre, introduccion, boton, enlace, expiracion
 </body>
 </html>`;
 
-const construirTexto = ({ titulo, nombre, introduccion, boton, enlace, expiracion, notaFinal }) => [
+const construirTexto = ({
+  titulo,
+  nombre,
+  introduccion,
+  boton,
+  enlace,
+  expiracion,
+  notaFinal,
+}: PlantillaCorreoData): string => [
   `PanQueo · ${titulo}`,
   '',
   `Hola ${nombre},`,
@@ -118,7 +202,11 @@ const construirTexto = ({ titulo, nombre, introduccion, boton, enlace, expiracio
   'PanQueo · Gestión de repostería',
 ].join('\n');
 
-const construirCorreoAutenticacion = ({ usuario, tipo, enlace }) => {
+export const construirCorreoAutenticacion = ({
+  usuario,
+  tipo,
+  enlace,
+}: CorreoAutenticacionParams): CorreoConstruido => {
   const nombre = usuario?.nombre || 'de nuevo';
   const esVerificacion = tipo === TIPO_VERIFICACION;
 
@@ -140,7 +228,7 @@ const construirCorreoAutenticacion = ({ usuario, tipo, enlace }) => {
       notaFinal: 'Si no solicitaste este cambio, ignora este correo: tu contraseña actual sigue siendo válida.',
     };
 
-  const datos = { ...contenido, nombre, enlace };
+  const datos: PlantillaCorreoData = { ...contenido, nombre, enlace };
   return {
     asunto: contenido.asunto,
     html: construirHtml(datos),
@@ -148,70 +236,88 @@ const construirCorreoAutenticacion = ({ usuario, tipo, enlace }) => {
   };
 };
 
-const enviarCorreo = async ({ to, asunto, html, text }) => {
+const enviarCorreo = async ({
+  to,
+  asunto,
+  html,
+  text,
+}: {
+  to: string;
+  asunto: string;
+  html: string;
+  text: string;
+}): Promise<ResultadoEnvioCorreo> => {
   if (!estaConfigurado()) {
     console.log(`[mail] SMTP no configurado; no se envió "${asunto}".`);
     return { enviado: false, motivo: 'no_configurado' };
   }
 
   try {
-    const info = await obtenerTransporte().sendMail({
-      from: config.mail.from,
+    const info = await obtenerTransporte()!.sendMail({
+      from: config.mail!.from,
       to,
       subject: asunto,
       text,
       html,
-      ...(config.mail.replyTo ? { replyTo: config.mail.replyTo } : {}),
+      ...(config.mail!.replyTo ? { replyTo: config.mail!.replyTo } : {}),
     });
     console.log(`[mail] "${asunto}" enviado a ${to} (${info.messageId || 'sin id'}).`);
     return { enviado: true, id: info.messageId || null };
-  } catch (error) {
-    console.error(`[mail] Error enviando "${asunto}" a ${to}: ${error.message}`);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[mail] Error enviando "${asunto}" a ${to}: ${message}`);
     return { enviado: false, motivo: 'error' };
   }
 };
 
-const enviarCorreoAutenticacion = async ({ usuario, tipo, enlace }) => {
+export const enviarCorreoAutenticacion = async ({
+  usuario,
+  tipo,
+  enlace,
+}: CorreoAutenticacionParams): Promise<ResultadoEnvioCorreo> => {
   if (!usuario?.email) return { enviado: false, motivo: 'sin_destinatario' };
 
   const correo = construirCorreoAutenticacion({ usuario, tipo, enlace });
   return enviarCorreo({ to: usuario.email, ...correo });
 };
 
-const enviarCorreoPrueba = async (to) => enviarCorreo({
-  to,
-  asunto: 'Prueba de correo · PanQueo',
-  text: [
-    'PanQueo · Prueba de configuración SMTP',
-    '',
-    'Si estás leyendo este mensaje, el envío de correos de PanQueo funciona correctamente.',
-    '',
-    'Ya puedes usar la verificación de correo y la recuperación de contraseña.',
-  ].join('\n'),
-  html: construirHtml({
-    titulo: 'Prueba de configuración SMTP',
-    nombre: 'equipo de PanQueo',
-    introduccion: 'Si estás leyendo este mensaje, el envío de correos funciona correctamente. Ya puedes usar la verificación de correo y la recuperación de contraseña.',
-    boton: 'Ir a PanQueo',
-    enlace: config.auth?.appUrl || 'http://localhost:5500',
-    expiracion: 'Este mensaje no contiene enlaces de un solo uso.',
-    notaFinal: 'Puedes ignorar este correo; solo sirve para comprobar la configuración.',
-  }),
-});
+export const enviarCorreoPrueba = async (to: string): Promise<ResultadoEnvioCorreo> =>
+  enviarCorreo({
+    to,
+    asunto: 'Prueba de correo · PanQueo',
+    text: [
+      'PanQueo · Prueba de configuración SMTP',
+      '',
+      'Si estás leyendo este mensaje, el envío de correos de PanQueo funciona correctamente.',
+      '',
+      'Ya puedes usar la verificación de correo y la recuperación de contraseña.',
+    ].join('\n'),
+    html: construirHtml({
+      titulo: 'Prueba de configuración SMTP',
+      nombre: 'equipo de PanQueo',
+      introduccion:
+        'Si estás leyendo este mensaje, el envío de correos de PanQueo funciona correctamente. Ya puedes usar la verificación de correo y la recuperación de contraseña.',
+      boton: 'Ir a PanQueo',
+      enlace: config.auth?.appUrl || 'http://localhost:5500',
+      expiracion: 'Este mensaje no contiene enlaces de un solo uso.',
+      notaFinal: 'Puedes ignorar este correo; solo sirve para comprobar la configuración.',
+    }),
+  });
 
-const verificarConexion = async () => {
+export const verificarConexion = async (): Promise<ResultadoVerificarConexion> => {
   if (!estaConfigurado()) return { ok: false, motivo: 'no_configurado' };
 
   try {
-    await obtenerTransporte().verify();
+    await obtenerTransporte()!.verify();
     return { ok: true };
-  } catch (error) {
-    console.error(`[mail] No se pudo conectar con SMTP: ${error.message}`);
-    return { ok: false, motivo: error.message };
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[mail] No se pudo conectar con SMTP: ${message}`);
+    return { ok: false, motivo: message };
   }
 };
 
-module.exports = {
+export default {
   TIPO_VERIFICACION,
   TIPO_RECUPERACION,
   estaConfigurado,

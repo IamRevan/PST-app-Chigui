@@ -1,37 +1,30 @@
 process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret';
 
-const jwt = require('jsonwebtoken');
-const bcrypt = require('bcryptjs');
-const { Usuario, TokenAuth, AuthEvento } = require('../../../src/models');
-const AuthController = require('../../../src/controllers/AuthController');
-const { validarPassword } = require('../../../src/services/PasswordPolicy');
-const SessionService = require('../../../src/services/SessionService');
-const { registrarEvento } = require('../../../src/services/AuditService');
-const TotpService = require('../../../src/services/TotpService');
-
-const mockTx = { LOCK: { UPDATE: 'UPDATE' } };
-
-jest.mock('../../../src/models', () => ({
-  sequelize: {
-    transaction: jest.fn((fn) => fn(mockTx)),
-  },
-  Usuario: {
-    findOne: jest.fn(),
+const mockPrisma = {
+  $transaction: jest.fn((fn) => fn(mockPrisma)),
+  usuarios: {
+    findUnique: jest.fn(),
+    findFirst: jest.fn(),
     create: jest.fn(),
-    findByPk: jest.fn(),
+    update: jest.fn(),
   },
-  Sesion: {
-    findAll: jest.fn(),
-    findOne: jest.fn(),
+  sesiones: {
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
   },
-  TokenAuth: {
-    findOne: jest.fn(),
+  tokens_auth: {
+    findFirst: jest.fn(),
     create: jest.fn(),
-    update: jest.fn().mockResolvedValue([1]),
+    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  AuthEvento: {
-    findAll: jest.fn(),
+  auth_eventos: {
+    findMany: jest.fn(),
   },
+};
+
+jest.mock('../../../src/config/prisma', () => ({
+  __esModule: true,
+  default: mockPrisma,
 }));
 
 jest.mock('jsonwebtoken', () => ({
@@ -40,7 +33,8 @@ jest.mock('jsonwebtoken', () => ({
 }));
 
 jest.mock('bcryptjs', () => ({
-  compare: jest.fn().mockResolvedValue(false),
+  compare: jest.fn().mockResolvedValue(true),
+  hash: jest.fn().mockResolvedValue('$2a$12$hashedpassword'),
 }));
 
 jest.mock('../../../src/services/PasswordPolicy', () => ({
@@ -69,33 +63,36 @@ jest.mock('../../../src/services/SessionService', () => ({
   limpiarCookies: jest.fn(),
 }));
 
-const crearUsuario = (extra = {}) => {
-  const usuario = {
-    id_usuario: 1,
-    nombre: 'Ana',
-    apellido: 'Pérez',
-    email: 'ana@example.com',
-    telefono: '+58 412 000 0000',
-    rol: 'admin',
-    activo: true,
-    email_verificado_at: new Date(),
-    password_changed_at: new Date(),
-    failed_login_attempts: 0,
-    locked_until: null,
-    mfa_enabled: false,
-    mfa_secret: null,
-    mfa_pending_secret: null,
-    mfa_recovery_codes: null,
-    mfa_last_step: null,
-    validarPassword: jest.fn().mockResolvedValue(true),
-    update: jest.fn().mockImplementation(function actualizar(cambios) {
-      Object.assign(this, cambios);
-      return Promise.resolve(this);
-    }),
-    ...extra,
-  };
-  return usuario;
-};
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const prisma = require('../../../src/config/prisma').default;
+const AuthController = require('../../../src/controllers/AuthController');
+const { validarPassword } = require('../../../src/services/PasswordPolicy');
+const SessionService = require('../../../src/services/SessionService');
+const { registrarEvento } = require('../../../src/services/AuditService');
+const TotpService = require('../../../src/services/TotpService');
+
+const crearUsuario = (extra = {}) => ({
+  id_usuario: 1,
+  nombre: 'Ana',
+  apellido: 'Pérez',
+  email: 'ana@example.com',
+  telefono: '+58 412 000 0000',
+  password: '$2a$12$abcdefghijklmnopqrstuv',
+  rol: 'admin',
+  activo: true,
+  email_verificado_at: new Date(),
+  password_changed_at: new Date(),
+  failed_login_attempts: 0,
+  locked_until: null,
+  mfa_enabled: false,
+  mfa_secret: null,
+  mfa_pending_secret: null,
+  mfa_recovery_codes: null,
+  mfa_last_step: null,
+  pending_email: null,
+  ...extra,
+});
 
 const respuestaSesion = () => ({
   token: 'jwt-session-token',
@@ -110,6 +107,13 @@ describe('AuthController (endurecido)', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation((fn) => fn(mockPrisma));
+    prisma.tokens_auth.updateMany.mockResolvedValue({ count: 1 });
+    prisma.usuarios.update.mockImplementation(async ({ where, data }) =>
+      crearUsuario({ id_usuario: where.id_usuario, ...data })
+    );
+    bcrypt.compare.mockResolvedValue(true);
+    bcrypt.hash.mockResolvedValue('$2a$12$hashedpassword');
     validarPassword.mockResolvedValue({ ok: true });
     req = { body: {}, headers: {}, method: 'POST', query: {} };
     res = {
@@ -120,7 +124,6 @@ describe('AuthController (endurecido)', () => {
     };
     SessionService.esClienteMovil.mockReturnValue(true);
     SessionService.crearSesion.mockResolvedValue(respuestaSesion());
-    TokenAuth.update.mockResolvedValue([1]);
   });
 
   describe('register', () => {
@@ -159,11 +162,11 @@ describe('AuthController (endurecido)', () => {
       expect(validarPassword).toHaveBeenCalledWith('corta', { email: 'ana@example.com', nombre: 'Ana' });
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'PASSWORD_CORTA' }));
-      expect(Usuario.create).not.toHaveBeenCalled();
+      expect(prisma.usuarios.create).not.toHaveBeenCalled();
     });
 
     test('no revela si el correo ya existe (respuesta genérica)', async () => {
-      Usuario.findOne.mockResolvedValue(crearUsuario());
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario());
       req.body = {
         nombre: 'Ana', apellido: 'Pérez', email: 'ana@example.com', telefono: '123', password: 'frase larga y segura',
       };
@@ -175,28 +178,37 @@ describe('AuthController (endurecido)', () => {
         status: 'success',
         data: { requiere_verificacion: true },
       }));
-      expect(Usuario.create).not.toHaveBeenCalled();
+      expect(prisma.usuarios.create).not.toHaveBeenCalled();
       expect(registrarEvento).toHaveBeenCalledWith(expect.objectContaining({ tipo: 'registro_duplicado', exito: false }));
     });
 
     test('crea el usuario sin verificar y genera token de verificación', async () => {
-      Usuario.findOne.mockResolvedValue(null);
-      Usuario.create.mockImplementation(async (datos) => crearUsuario(datos));
+      prisma.usuarios.findUnique.mockResolvedValue(null);
+      prisma.usuarios.create.mockImplementation(async ({ data }) => crearUsuario(data));
       req.body = {
         nombre: 'Ana', apellido: 'Pérez', email: 'ana@example.com', telefono: '123', password: 'frase larga y segura',
       };
 
       await AuthController.register(req, res);
 
-      expect(Usuario.create).toHaveBeenCalledWith(expect.objectContaining({
-        nombre: 'Ana',
-        email: 'ana@example.com',
-        email_verificado_at: null,
-      }));
-      expect(TokenAuth.create).toHaveBeenCalledWith(expect.objectContaining({
-        tipo: 'verificacion_email',
-        id_usuario: 1,
-      }));
+      expect(bcrypt.hash).toHaveBeenCalledWith('frase larga y segura', 12);
+      expect(prisma.usuarios.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          nombre: 'Ana',
+          email: 'ana@example.com',
+          password: '$2a$12$hashedpassword',
+          email_verificado_at: null,
+          created_at: expect.any(Date),
+          updated_at: expect.any(Date),
+        }),
+      });
+      expect(prisma.tokens_auth.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          tipo: 'verificacion_email',
+          id_usuario: 1,
+          created_at: expect.any(Date),
+        }),
+      });
       expect(res.status).toHaveBeenCalledWith(201);
       const cuerpo = res.json.mock.calls[0][0];
       expect(cuerpo.data.requiere_verificacion).toBe(true);
@@ -216,7 +228,8 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('responde genérico y compara contra un hash falso si el correo no existe', async () => {
-      Usuario.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique.mockResolvedValue(null);
+      bcrypt.compare.mockResolvedValueOnce(false);
       req.body = { email: 'nadie@example.com', password: 'lo que sea' };
 
       await AuthController.login(req, res);
@@ -231,14 +244,17 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('cuenta el intento fallido atómicamente y responde genérico', async () => {
-      const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
-      Usuario.findOne.mockResolvedValue(usuario);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      const usuario = crearUsuario();
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      bcrypt.compare.mockResolvedValueOnce(false);
       req.body = { email: 'ana@example.com', password: 'incorrecta' };
 
       await AuthController.login(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith({ failed_login_attempts: 1 }, { transaction: mockTx });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({ failed_login_attempts: 1, updated_at: expect.any(Date) }),
+      });
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'CREDENCIALES_INVALIDAS' }));
     });
@@ -246,9 +262,8 @@ describe('AuthController (endurecido)', () => {
     test('bloquea la cuenta temporalmente tras demasiados intentos', async () => {
       const usuario = crearUsuario({
         locked_until: new Date(Date.now() + 10 * 60 * 1000),
-        estaBloqueado: () => true,
       });
-      Usuario.findOne.mockResolvedValue(usuario);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
       req.body = { email: 'ana@example.com', password: 'incorrecta' };
 
       await AuthController.login(req, res);
@@ -258,7 +273,7 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('exige verificar el correo antes de iniciar sesión', async () => {
-      Usuario.findOne.mockResolvedValue(crearUsuario({ email_verificado_at: null }));
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario({ email_verificado_at: null }));
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
@@ -269,7 +284,7 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('inicia sesión en móvil y devuelve token Bearer', async () => {
-      Usuario.findOne.mockResolvedValue(crearUsuario());
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario());
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
@@ -283,7 +298,7 @@ describe('AuthController (endurecido)', () => {
 
     test('inicia sesión en web sin exponer el token en el cuerpo', async () => {
       SessionService.esClienteMovil.mockReturnValue(false);
-      Usuario.findOne.mockResolvedValue(crearUsuario());
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario());
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
@@ -295,44 +310,47 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('migra un hash bcrypt antiguo (costo 10) a costo 12 al iniciar sesión', async () => {
-      const save = jest.fn().mockResolvedValue(undefined);
-      Usuario.findOne.mockResolvedValue(crearUsuario({
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario({
         password: '$2a$10$abcdefghijklmnopqrstuv',
-        save,
       }));
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
 
-      expect(save).toHaveBeenCalled();
+      expect(bcrypt.hash).toHaveBeenCalledWith('correcta', 12);
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({ password: '$2a$12$hashedpassword' }),
+      });
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
 
     test('no rehashea si el hash ya está en costo 12', async () => {
-      const save = jest.fn();
-      Usuario.findOne.mockResolvedValue(crearUsuario({
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario({
         password: '$2a$12$abcdefghijklmnopqrstuv',
-        save,
       }));
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
 
-      expect(save).not.toHaveBeenCalled();
+      expect(bcrypt.hash).not.toHaveBeenCalled();
     });
 
     test('pide el segundo factor cuando MFA está activo, sin reiniciar intentos fallidos y persistiendo jti', async () => {
       const usuario = crearUsuario({ mfa_enabled: true, failed_login_attempts: 2 });
-      Usuario.findOne.mockResolvedValue(usuario);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
 
-      expect(usuario.update).not.toHaveBeenCalledWith({ failed_login_attempts: 0, locked_until: null });
-      expect(TokenAuth.create).toHaveBeenCalledWith(expect.objectContaining({
-        id_usuario: 1,
-        tipo: 'mfa_challenge',
-      }));
+      expect(prisma.usuarios.update).not.toHaveBeenCalled();
+      expect(prisma.tokens_auth.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          id_usuario: 1,
+          tipo: 'mfa_challenge',
+          created_at: expect.any(Date),
+        }),
+      });
       expect(jwt.sign).toHaveBeenCalledWith(
         expect.objectContaining({ id: 1, scope: 'mfa', jti: expect.any(String) }),
         expect.any(String),
@@ -347,7 +365,7 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('devuelve 500 sin filtrar detalles internos', async () => {
-      Usuario.findOne.mockRejectedValue(new Error('DB caída'));
+      prisma.usuarios.findUnique.mockRejectedValue(new Error('DB caída'));
       req.body = { email: 'ana@example.com', password: 'correcta' };
 
       await AuthController.login(req, res);
@@ -359,7 +377,7 @@ describe('AuthController (endurecido)', () => {
 
   describe('verificación de correo', () => {
     test('rechaza un token inexistente o vencido', async () => {
-      TokenAuth.findOne.mockResolvedValue(null);
+      prisma.tokens_auth.findFirst.mockResolvedValue(null);
       req.body = { token: 'inventado' };
 
       await AuthController.verificarEmail(req, res);
@@ -375,23 +393,20 @@ describe('AuthController (endurecido)', () => {
         id_usuario: 1,
         expira_at: new Date(Date.now() + 3600000),
       };
-      TokenAuth.findOne.mockResolvedValue(registro);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue(registro);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
       req.body = { token: 'token-valido' };
 
       await AuthController.verificarEmail(req, res);
 
-      expect(TokenAuth.update).toHaveBeenCalledWith(
-        { usado_at: expect.any(Date) },
-        expect.objectContaining({
-          where: { id_token: 10, usado_at: null },
-          transaction: mockTx,
-        })
-      );
-      expect(usuario.update).toHaveBeenCalledWith(
-        { email_verificado_at: expect.any(Date) },
-        { transaction: mockTx }
-      );
+      expect(prisma.tokens_auth.updateMany).toHaveBeenCalledWith({
+        where: { id_token: 10, usado_at: null },
+        data: { usado_at: expect.any(Date) },
+      });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({ email_verificado_at: expect.any(Date), updated_at: expect.any(Date) }),
+      });
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
 
@@ -401,25 +416,26 @@ describe('AuthController (endurecido)', () => {
         pending_email: 'nuevo@example.com',
         email_verificado_at: new Date(),
       });
-      TokenAuth.findOne.mockResolvedValue({
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 11,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 3600000),
       });
-      Usuario.findByPk.mockResolvedValue(usuario);
-      Usuario.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      prisma.usuarios.findFirst.mockResolvedValue(null);
       req.body = { token: 'token-cambio-email' };
 
       await AuthController.verificarEmail(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith(
-        {
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({
           email: 'nuevo@example.com',
           pending_email: null,
           email_verificado_at: expect.any(Date),
-        },
-        { transaction: mockTx }
-      );
+          updated_at: expect.any(Date),
+        }),
+      });
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
 
@@ -428,12 +444,16 @@ describe('AuthController (endurecido)', () => {
       const usuario = crearUsuario({ email: 'ana@example.com', email_verificado_at: fechaOriginal });
       req.usuario = usuario;
       req.body = { password: 'correcta', email: 'nueva@example.com' };
-      Usuario.findByPk.mockResolvedValue(usuario);
-      Usuario.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique
+        .mockResolvedValueOnce(usuario)
+        .mockResolvedValueOnce(null);
 
       await AuthController.cambiarEmail(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith({ pending_email: 'nueva@example.com' });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({ pending_email: 'nueva@example.com', updated_at: expect.any(Date) }),
+      });
       expect(usuario.email).toBe('ana@example.com');
       expect(usuario.email_verificado_at).toBe(fechaOriginal);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
@@ -443,7 +463,7 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('reenviar verificación responde igual aunque el correo no exista', async () => {
-      Usuario.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique.mockResolvedValue(null);
       req.body = { email: 'nadie@example.com' };
 
       await AuthController.reenviarVerificacion(req, res);
@@ -452,13 +472,13 @@ describe('AuthController (endurecido)', () => {
         status: 'success',
         data: {},
       }));
-      expect(TokenAuth.create).not.toHaveBeenCalled();
+      expect(prisma.tokens_auth.create).not.toHaveBeenCalled();
     });
   });
 
   describe('recuperación de contraseña', () => {
     test('solicitar recuperación responde genérico para correos inexistentes', async () => {
-      Usuario.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique.mockResolvedValue(null);
       req.body = { email: 'nadie@example.com' };
 
       await AuthController.solicitarRecuperacion(req, res);
@@ -470,60 +490,67 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('restablece la contraseña, consume el token atómicamente y revoca sesiones', async () => {
-      const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
+      const usuario = crearUsuario();
       const registro = {
         id_token: 20,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 600000),
       };
-      TokenAuth.findOne.mockResolvedValue(registro);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue(registro);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      bcrypt.compare.mockResolvedValueOnce(false);
       req.body = { token: 'token-reset', password: 'nueva frase segura' };
 
       await AuthController.restablecerPassword(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith(expect.objectContaining({
-        password: 'nueva frase segura',
-        failed_login_attempts: 0,
-        locked_until: null,
-      }), { transaction: mockTx });
+      expect(bcrypt.hash).toHaveBeenCalledWith('nueva frase segura', 12);
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({
+          password: '$2a$12$hashedpassword',
+          failed_login_attempts: 0,
+          locked_until: null,
+          updated_at: expect.any(Date),
+        }),
+      });
       expect(SessionService.revocarTodasLasSesiones).toHaveBeenCalledWith(1, 'password_restablecida');
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
 
     test('rechaza restablecimiento de contraseña si el usuario está inactivo', async () => {
       const usuarioInactivo = crearUsuario({ activo: false });
-      TokenAuth.findOne.mockResolvedValue({
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 21,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 600000),
       });
-      Usuario.findByPk.mockResolvedValue(usuarioInactivo);
+      prisma.usuarios.findUnique.mockResolvedValue(usuarioInactivo);
       req.body = { token: 'token-reset', password: 'nueva frase segura' };
 
       await AuthController.restablecerPassword(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TOKEN_INVALIDO' }));
-      expect(usuarioInactivo.update).not.toHaveBeenCalled();
+      expect(prisma.usuarios.update).not.toHaveBeenCalled();
     });
 
     test('rechaza token ya consumido concurrentemente en restablecerPassword', async () => {
-      const usuario = crearUsuario({ validarPassword: jest.fn().mockResolvedValue(false) });
-      TokenAuth.findOne.mockResolvedValue({
+      const usuario = crearUsuario();
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 22,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 600000),
       });
-      TokenAuth.update.mockResolvedValueOnce([0]);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.tokens_auth.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      bcrypt.compare.mockResolvedValueOnce(false);
       req.body = { token: 'token-reset', password: 'nueva frase segura' };
 
       await AuthController.restablecerPassword(req, res);
 
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'TOKEN_INVALIDO' }));
-      expect(usuario.update).not.toHaveBeenCalled();
+      expect(prisma.usuarios.update).not.toHaveBeenCalled();
     });
   });
 
@@ -542,8 +569,8 @@ describe('AuthController (endurecido)', () => {
       const secreto = TotpService.generarSecreto();
       const usuario = crearUsuario({ mfa_enabled: true, mfa_secret: secreto });
       jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-1' });
-      Usuario.findByPk.mockResolvedValue(usuario);
-      TokenAuth.findOne.mockResolvedValue({
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 30,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 300000),
@@ -552,15 +579,19 @@ describe('AuthController (endurecido)', () => {
 
       await AuthController.verificarMfa(req, res);
 
-      expect(TokenAuth.update).toHaveBeenCalledWith(
-        { usado_at: expect.any(Date) },
-        expect.objectContaining({ where: { id_token: 30, usado_at: null }, transaction: mockTx })
-      );
-      expect(usuario.update).toHaveBeenCalledWith(expect.objectContaining({
-        mfa_last_step: expect.any(Number),
-        failed_login_attempts: 0,
-        locked_until: null,
-      }), { transaction: mockTx });
+      expect(prisma.tokens_auth.updateMany).toHaveBeenCalledWith({
+        where: { id_token: 30, usado_at: null },
+        data: { usado_at: expect.any(Date) },
+      });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({
+          mfa_last_step: expect.any(Number),
+          failed_login_attempts: 0,
+          locked_until: null,
+          updated_at: expect.any(Date),
+        }),
+      });
       expect(SessionService.crearSesion).toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
     });
@@ -573,8 +604,8 @@ describe('AuthController (endurecido)', () => {
         mfa_recovery_codes: hashes,
       });
       jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-2' });
-      Usuario.findByPk.mockResolvedValue(usuario);
-      TokenAuth.findOne.mockResolvedValue({
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 31,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 300000),
@@ -583,9 +614,13 @@ describe('AuthController (endurecido)', () => {
 
       await AuthController.verificarMfa(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith(expect.objectContaining({
-        mfa_recovery_codes: [hashes[1]],
-      }), { transaction: mockTx });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({
+          mfa_recovery_codes: [hashes[1]],
+          updated_at: expect.any(Date),
+        }),
+      });
       expect(SessionService.crearSesion).toHaveBeenCalled();
     });
 
@@ -594,10 +629,9 @@ describe('AuthController (endurecido)', () => {
         mfa_enabled: true,
         mfa_secret: TotpService.generarSecreto(),
         locked_until: new Date(Date.now() + 10 * 60 * 1000),
-        estaBloqueado: () => true,
       });
       jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-3' });
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
       req.body = { mfa_token: 'valido', code: '123456' };
 
       await AuthController.verificarMfa(req, res);
@@ -613,8 +647,8 @@ describe('AuthController (endurecido)', () => {
         failed_login_attempts: 0,
       });
       jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-mfa-4' });
-      Usuario.findByPk.mockResolvedValue(usuario);
-      TokenAuth.findOne.mockResolvedValue({
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue({
         id_token: 32,
         id_usuario: 1,
         expira_at: new Date(Date.now() + 300000),
@@ -623,7 +657,10 @@ describe('AuthController (endurecido)', () => {
 
       await AuthController.verificarMfa(req, res);
 
-      expect(usuario.update).toHaveBeenCalledWith({ failed_login_attempts: 1 }, { transaction: mockTx });
+      expect(prisma.usuarios.update).toHaveBeenCalledWith({
+        where: { id_usuario: 1 },
+        data: expect.objectContaining({ failed_login_attempts: 1, updated_at: expect.any(Date) }),
+      });
       expect(res.status).toHaveBeenCalledWith(401);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'MFA_INVALIDO' }));
     });
@@ -632,8 +669,8 @@ describe('AuthController (endurecido)', () => {
       const secreto = TotpService.generarSecreto();
       const usuario = crearUsuario({ mfa_enabled: true, mfa_secret: secreto });
       jwt.verify.mockReturnValue({ id: 1, scope: 'mfa', jti: 'jti-ya-usado' });
-      Usuario.findByPk.mockResolvedValue(usuario);
-      TokenAuth.findOne.mockResolvedValue(null);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
+      prisma.tokens_auth.findFirst.mockResolvedValue(null);
       req.body = { mfa_token: 'reusado', code: TotpService.codigoActual(secreto) };
 
       await AuthController.verificarMfa(req, res);
@@ -668,8 +705,7 @@ describe('AuthController (endurecido)', () => {
     test('lista sesiones activas y marca la actual', async () => {
       req.usuario = crearUsuario();
       req.sesionId = 'sesion-1';
-      const { Sesion } = require('../../../src/models');
-      Sesion.findAll.mockResolvedValue([
+      prisma.sesiones.findMany.mockResolvedValue([
         {
           id_sesion: 'sesion-1',
           creada_at: new Date(),
@@ -687,13 +723,12 @@ describe('AuthController (endurecido)', () => {
     });
 
     test('revocarSesionPorId rechaza IDs no UUID con 404 sin consultar PostgreSQL', async () => {
-      const { Sesion } = require('../../../src/models');
       req.usuario = crearUsuario();
       req.params = { id: 'no-es-uuid' };
 
       await AuthController.revocarSesionPorId(req, res);
 
-      expect(Sesion.findOne).not.toHaveBeenCalled();
+      expect(prisma.sesiones.findFirst).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(404);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'NO_ENCONTRADA' }));
     });
@@ -701,12 +736,15 @@ describe('AuthController (endurecido)', () => {
     test('lista eventos de autenticación del usuario', async () => {
       req.usuario = crearUsuario();
       req.query = { limit: '5' };
-      AuthEvento.findAll.mockResolvedValue([{ tipo: 'login_exitoso' }]);
+      prisma.auth_eventos.findMany.mockResolvedValue([{ id_evento: 1n, tipo: 'login_exitoso' }]);
 
       await AuthController.eventos(req, res);
 
-      expect(AuthEvento.findAll).toHaveBeenCalledWith(expect.objectContaining({ limit: 5 }));
-      expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+      expect(prisma.auth_eventos.findMany).toHaveBeenCalledWith(expect.objectContaining({ take: 5 }));
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        data: [{ id_evento: 1, tipo: 'login_exitoso' }],
+      });
     });
   });
 });

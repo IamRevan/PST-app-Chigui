@@ -3,16 +3,22 @@ process.env.JWT_SECRET = process.env.JWT_SECRET || 'test_jwt_secret';
 const jwt = require('jsonwebtoken');
 const { hashToken } = require('../../../src/services/TokenService');
 
-jest.mock('../../../src/models', () => ({
-  Usuario: {
-    findByPk: jest.fn(),
+const mockPrisma = {
+  usuarios: {
+    findUnique: jest.fn(),
   },
-  Sesion: {
-    findByPk: jest.fn(),
+  sesiones: {
+    findUnique: jest.fn(),
+    update: jest.fn().mockResolvedValue(undefined),
   },
+};
+
+jest.mock('../../../src/config/prisma', () => ({
+  __esModule: true,
+  default: mockPrisma,
 }));
 
-const { Usuario, Sesion } = require('../../../src/models');
+const prisma = require('../../../src/config/prisma').default;
 const config = require('../../../src/config/config');
 const { authenticate, authorize } = require('../../../src/middleware/auth');
 
@@ -30,6 +36,7 @@ const firmarSesion = (payload = {}) => jwt.sign(
 describe('middleware/auth', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.sesiones.update.mockResolvedValue(undefined);
   });
 
   describe('authenticate', () => {
@@ -53,11 +60,10 @@ describe('middleware/auth', () => {
         revocada_at: null,
         expira_at: new Date(Date.now() + 3600000),
         ultima_actividad_at: new Date(),
-        update: jest.fn().mockResolvedValue(undefined),
       };
       const usuario = { id_usuario: 1, rol: 'admin', activo: true };
-      Sesion.findByPk.mockResolvedValue(sesion);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.sesiones.findUnique.mockResolvedValue(sesion);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
 
       const req = {
         headers: { authorization: `Bearer ${token}` },
@@ -84,11 +90,10 @@ describe('middleware/auth', () => {
         revocada_at: null,
         expira_at: new Date(Date.now() + 3600000),
         ultima_actividad_at: new Date(),
-        update: jest.fn().mockResolvedValue(undefined),
       };
       const usuario = { id_usuario: 1, rol: 'admin', activo: true };
-      Sesion.findByPk.mockResolvedValue(sesion);
-      Usuario.findByPk.mockResolvedValue(usuario);
+      prisma.sesiones.findUnique.mockResolvedValue(sesion);
+      prisma.usuarios.findUnique.mockResolvedValue(usuario);
 
       // Sin CSRF o CSRF incorrecto -> 403
       const reqMal = {
@@ -124,7 +129,7 @@ describe('middleware/auth', () => {
 
     test('rechaza sesiones revocadas o usuarios desactivados con 401', async () => {
       const token = firmarSesion();
-      Sesion.findByPk.mockResolvedValue({
+      prisma.sesiones.findUnique.mockResolvedValue({
         id_sesion: '11111111-1111-4111-8111-111111111111',
         revocada_at: new Date(),
         expira_at: new Date(Date.now() + 3600000),
@@ -139,13 +144,13 @@ describe('middleware/auth', () => {
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ code: 'SESION_REVOCADA' }));
 
       // Sesión activa pero usuario inactivo
-      Sesion.findByPk.mockResolvedValue({
+      prisma.sesiones.findUnique.mockResolvedValue({
         id_sesion: '11111111-1111-4111-8111-111111111111',
         revocada_at: null,
         expira_at: new Date(Date.now() + 3600000),
         ultima_actividad_at: new Date(),
       });
-      Usuario.findByPk.mockResolvedValue({ id_usuario: 1, rol: 'vendedor', activo: false });
+      prisma.usuarios.findUnique.mockResolvedValue({ id_usuario: 1, rol: 'vendedor', activo: false });
 
       const resInactivo = crearRes();
       await authenticate(req, resInactivo, next);
