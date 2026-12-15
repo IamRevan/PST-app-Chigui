@@ -2,10 +2,11 @@ import { useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Badge, Button } from '../../components/ui';
+import { Card, Badge, Button, PressableScale, FadeInView, SkeletonBox } from '../../components/ui';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   colors,
+  fonts,
   typography,
   spacing,
   borderRadius,
@@ -112,16 +113,15 @@ export const RecipesScreen = () => {
             </View>
           </View>
           <View style={styles.headerActions}>
-            <TouchableOpacity
+            <PressableScale
               style={styles.calcBtn}
               onPress={() => handleOpenCalculadora(null)}
-              activeOpacity={0.7}
               accessibilityRole="button"
               accessibilityLabel="Abrir calculadora de precios"
             >
               <MaterialIcons name="calculate" size={18} color={colors.primary} />
               <Text style={styles.calcBtnText}>Calculadora</Text>
-            </TouchableOpacity>
+            </PressableScale>
             <Button
               title="+ Producto"
               variant="primary"
@@ -131,11 +131,15 @@ export const RecipesScreen = () => {
         </View>
 
         {loading && (
-          <Text style={styles.loadingText}>Cargando catálogo de recetas...</Text>
+          <View style={styles.skeletonList}>
+            <SkeletonBox height={148} radius={borderRadius.lg} />
+            <SkeletonBox height={148} radius={borderRadius.lg} />
+            <SkeletonBox height={148} radius={borderRadius.lg} />
+          </View>
         )}
 
         {!loading && recetas.length === 0 && (
-          <View style={styles.emptyCard}>
+          <FadeInView style={styles.emptyCard}>
             <MaterialIcons name="bakery-dining" size={48} color={colors.outline} />
             <Text style={styles.emptyTitle}>Sin productos registrados</Text>
             <Text style={styles.emptyDesc}>Crea un producto con sus ingredientes y su costo.</Text>
@@ -145,71 +149,71 @@ export const RecipesScreen = () => {
               onPress={() => navigation.navigate('NuevaReceta')}
               style={{ marginTop: spacing.md }}
             />
-          </View>
+          </FadeInView>
         )}
 
         {!loading &&
-          recetas.map((recipe) => {
+          recetas.map((recipe, idx) => {
             const numIngs =
               recipe.RecetaIngredientes?.length || recipe.Ingredientes?.length || 0;
             return (
-              <Card key={recipe.id_receta} style={styles.recipeCard}>
-                <TouchableOpacity
-                  activeOpacity={0.7}
-                  onPress={() => handleOpenReceta(recipe.id_receta)}
-                >
-                  <View style={styles.cardHeader}>
-                    <View style={styles.iconBox}>
-                      <MaterialIcons name="cake" size={24} color={colors.primary} />
+              <FadeInView key={recipe.id_receta} delay={Math.min(120, idx * 30)}>
+                <Card style={styles.recipeCard}>
+                  <TouchableOpacity
+                    activeOpacity={0.7}
+                    onPress={() => handleOpenReceta(recipe.id_receta)}
+                  >
+                    <View style={styles.cardHeader}>
+                      <View style={styles.iconBox}>
+                        <MaterialIcons name="cake" size={24} color={colors.primary} />
+                      </View>
+                      <View style={styles.cardInfo}>
+                        <Text style={styles.recipeName}>{recipe.nombre_receta}</Text>
+                        <Text style={styles.recipeDesc} numberOfLines={1}>
+                          {recipe.instrucciones || recipe.descripcion || 'Sin instrucciones adicionales'}
+                        </Text>
+                      </View>
+                      <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
                     </View>
-                    <View style={styles.cardInfo}>
-                      <Text style={styles.recipeName}>{recipe.nombre_receta}</Text>
-                      <Text style={styles.recipeDesc} numberOfLines={1}>
-                        {recipe.instrucciones || recipe.descripcion || 'Sin instrucciones adicionales'}
-                      </Text>
-                    </View>
-                    <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
+                  </TouchableOpacity>
+
+                  <View style={styles.recipeMeta}>
+                    <Badge
+                      label={`${numIngs} ingredientes`}
+                      variant={numIngs > 0 ? 'default' : 'critical'}
+                    />
+                    <Badge
+                      label={recipe.rendimiento || '1 porción'}
+                      variant="success"
+                    />
+                    <Badge
+                      label={format(recipe.precio_sugerido || 0)}
+                      variant="warning"
+                    />
                   </View>
-                </TouchableOpacity>
 
-                <View style={styles.recipeMeta}>
-                  <Badge
-                    label={`${numIngs} ingredientes`}
-                    variant={numIngs > 0 ? 'default' : 'critical'}
-                  />
-                  <Badge
-                    label={recipe.rendimiento || '1 porción'}
-                    variant="success"
-                  />
-                  <Badge
-                    label={format(recipe.precio_sugerido || 0)}
-                    variant="warning"
-                  />
-                </View>
-
-                <View style={styles.cardActions}>
-                  <TouchableOpacity
-                    style={styles.actionEdit}
-                    onPress={() => editarProducto(recipe)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Editar ${recipe.nombre_receta}`}
-                  >
-                    <MaterialIcons name="edit" size={16} color={colors.primary} />
-                    <Text style={styles.actionEditText}>Editar</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={styles.actionDelete}
-                    onPress={() => eliminarProducto(recipe)}
-                    activeOpacity={0.7}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Eliminar ${recipe.nombre_receta}`}
-                  >
-                    <MaterialIcons name="delete" size={16} color={colors.error} />
-                    <Text style={styles.actionDeleteText}>Eliminar</Text>
-                  </TouchableOpacity>
-                </View>
-              </Card>
+                  <View style={styles.cardActions}>
+                    <PressableScale
+                      style={styles.actionEdit}
+                      onPress={() => editarProducto(recipe)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Editar ${recipe.nombre_receta}`}
+                    >
+                      <MaterialIcons name="edit" size={16} color={colors.primary} />
+                      <Text style={styles.actionEditText}>Editar</Text>
+                    </PressableScale>
+                    <PressableScale
+                      style={styles.actionDelete}
+                      onPress={() => eliminarProducto(recipe)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Eliminar ${recipe.nombre_receta}`}
+                    >
+                      <MaterialIcons name="delete" size={16} color={colors.error} />
+                      <Text style={styles.actionDeleteText}>Eliminar</Text>
+                    </PressableScale>
+                  </View>
+                </Card>
+              </FadeInView>
             );
           })}
       </ScrollView>
@@ -290,7 +294,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xs,
     paddingTop: spacing.sm,
     borderTopWidth: 1,
-    borderTopColor: colors.surfaceVariant,
+    borderTopColor: colors.borderWarm,
   },
   actionEdit: {
     flexDirection: 'row',
@@ -301,7 +305,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     backgroundColor: `${colors.primaryContainer}20`,
   },
-  actionEditText: { ...typography.labelCaption, color: colors.primary, fontWeight: '700' },
+  actionEditText: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.primary },
   actionDelete: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -311,14 +315,16 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     backgroundColor: `${colors.error}14`,
   },
-  actionDeleteText: { ...typography.labelCaption, color: colors.error, fontWeight: '700' },
-  loadingText: { textAlign: 'center', padding: 20, color: colors.onSurfaceVariant },
+  actionDeleteText: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.error },
+  skeletonList: { gap: spacing.sm },
   emptyCard: {
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderWarm,
     marginTop: spacing.md,
   },
   emptyTitle: { ...typography.titleSm, color: colors.onSurface, marginTop: spacing.sm },

@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } fr
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
 import { useForm } from '../../lib/hooks/useForm';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { required, minLength } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
@@ -197,5 +197,5 @@ const styles = StyleSheet.create({
   hint: { ...typography.bodySm, color: colors.onSurfaceVariant },
   button: { marginTop: spacing.base },
   footerText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
-  footerLink: { color: colors.primary, fontWeight: '600' },
+  footerLink: { color: colors.primary, fontFamily: fonts.interSemiBold },
 });

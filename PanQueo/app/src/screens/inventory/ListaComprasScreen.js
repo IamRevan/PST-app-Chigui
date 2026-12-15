@@ -12,7 +12,7 @@ import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button, Input } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -460,7 +460,7 @@ const styles = StyleSheet.create({
   itemInfo: { gap: 2 },
   itemName: {
     ...typography.bodyMd,
-    fontWeight: "600",
+    fontFamily: fonts.interSemiBold,
     color: colors.onSurface,
   },
   itemNameDone: {

@@ -11,7 +11,7 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input } from "../../components/ui";
 import { SheetModal, CenterModal } from "../../components/ui/Modal";
-import { colors, typography, spacing, borderRadius } from "../../lib/theme";
+import { colors, fonts, typography, spacing, borderRadius } from "../../lib/theme";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 import { hoyLocalISO } from "../../lib/utils/constants";
@@ -434,7 +434,7 @@ export const ResumenPedidoModal = ({
               </View>
               <Text style={styles.stockErrorReceta}>Para: {f.receta}</Text>
               <Text style={styles.stockErrorNumbers}>
-                Disponible: <Text style={{ color: colors.error, fontWeight: "700" }}>{f.disponible}</Text> · Requerido: <Text style={{ color: colors.primary, fontWeight: "700" }}>{f.requerido}</Text>
+                Disponible: <Text style={{ color: colors.error, fontFamily: fonts.interBold }}>{f.disponible}</Text> · Requerido: <Text style={{ color: colors.primary, fontFamily: fonts.interBold }}>{f.requerido}</Text>
               </Text>
             </View>
           ))}
@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.surfaceVariant,
   },
-  resumenName: { ...typography.bodySm, fontWeight: "600", color: colors.onSurface },
+  resumenName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   resumenQty: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   resumenPrice: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
   totalRow: {
@@ -495,7 +495,7 @@ const styles = StyleSheet.create({
     height: 46,
   },
   clienteBtnLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
-  clienteBtnText: { ...typography.bodySm, color: colors.onSurface, fontWeight: "500" },
+  clienteBtnText: { ...typography.bodySm, color: colors.onSurface, fontFamily: fonts.interMedium },
   clienteBtnPlaceholder: { color: colors.outline },
   checkRow: {
     flexDirection: "row",
@@ -521,7 +521,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
-  pagoBtnText: { ...typography.labelCaption, fontSize: 11, fontWeight: "600", color: colors.onSurface },
+  pagoBtnText: { ...typography.labelCaption, fontSize: 11, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   pagoBtnTextActive: { color: colors.white },
   submitBtn: { marginTop: spacing.md },
   selectorContainer: { gap: spacing.sm, paddingBottom: spacing.lg },
@@ -556,7 +556,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   clientAvatarText: { ...typography.labelBold, color: colors.primary, fontSize: 14 },
-  clientName: { ...typography.bodySm, fontWeight: "600", color: colors.onSurface },
+  clientName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   clientMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   stockErrorHeader: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginBottom: spacing.xs },
   stockErrorDesc: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13, flex: 1 },

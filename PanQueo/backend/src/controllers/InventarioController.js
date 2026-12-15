@@ -1,5 +1,5 @@
 const { Op } = require('sequelize');
-const { Ingrediente, LoteIngrediente } = require('../models');
+const { Ingrediente, LoteIngrediente, MovimientoInventario, Usuario } = require('../models');
 const AlertasService = require('../services/AlertasService');
 const sequelize = require('../config/database');
 
@@ -237,7 +237,7 @@ exports.crearLote = async (req, res) => {
 exports.ajustarInventario = async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
-    const { id_lote, nueva_cantidad } = req.body;
+    const { id_lote, nueva_cantidad, motivo } = req.body;
     const nuevaCantidadNum = parseFloat(nueva_cantidad);
 
     if (!Number.isFinite(nuevaCantidadNum) || nuevaCantidadNum < 0) {
@@ -266,11 +266,26 @@ exports.ajustarInventario = async (req, res) => {
       });
     }
 
-    const diferencia = Math.abs(parseFloat(lote.cantidad_actual) - nuevaCantidadNum);
+    const cantidadAnterior = parseFloat(lote.cantidad_actual);
+    const delta = redondear2(nuevaCantidadNum - cantidadAnterior);
+    const diferencia = Math.abs(cantidadAnterior - nuevaCantidadNum);
     const porcentajeDiferencia = cantidadInicial > 0 ? (diferencia / cantidadInicial) * 100 : 0;
 
     lote.cantidad_actual = nuevaCantidadNum;
     await lote.save({ transaction });
+
+    if (MovimientoInventario?.create) {
+      await MovimientoInventario.create({
+        id_ingrediente: lote.id_ingrediente,
+        id_lote: lote.id_lote,
+        id_pedido: null,
+        tipo: 'ajuste',
+        cantidad_delta: delta,
+        stock_resultante: nuevaCantidadNum,
+        motivo: motivo != null && String(motivo).trim() ? String(motivo).trim() : null,
+        usuario_id: req.usuario?.id_usuario ?? req.user?.id ?? null,
+      }, { transaction });
+    }
 
     await transaction.commit();
 
@@ -327,5 +342,29 @@ exports.alertas = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ status: 'error', message: 'Error al obtener alertas' });
+  }
+};
+
+exports.listarMovimientos = async (req, res) => {
+  try {
+    const { id_ingrediente, limit = 50 } = req.query || {};
+    const where = {};
+    if (id_ingrediente) where.id_ingrediente = Number(id_ingrediente);
+
+    const limitNum = Math.min(200, Math.max(1, parseInt(limit, 10) || 50));
+
+    const movimientos = await MovimientoInventario.findAll({
+      where,
+      include: [
+        { model: Ingrediente, attributes: ['nombre_ing', 'unidad_medida'] },
+        { model: Usuario, attributes: ['nombre', 'apellido'] },
+      ],
+      order: [['created_at', 'DESC'], ['id_movimiento', 'DESC']],
+      limit: limitNum,
+    });
+
+    res.json({ status: 'success', data: { movimientos } });
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Error al listar movimientos de inventario' });
   }
 };

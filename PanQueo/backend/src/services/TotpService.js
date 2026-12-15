@@ -9,6 +9,42 @@ const config = require('../config/config');
 const ALFABETO_BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const PASO_SEGUNDOS = 30;
 const DIGITOS = 6;
+const PREFIJO_CIFRADO = 'enc:v1:';
+
+const obtenerClaveCifrado = () => {
+  const material = process.env.AUTH_MFA_ENCRYPTION_KEY || config.jwt.secret;
+  return crypto.createHash('sha256').update(String(material)).digest();
+};
+
+const cifrarSecreto = (plano) => {
+  if (!plano) return plano;
+  const textoPlano = String(plano);
+  if (textoPlano.startsWith(PREFIJO_CIFRADO)) return textoPlano;
+
+  const clave = obtenerClaveCifrado();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', clave, iv);
+  const cifrado = Buffer.concat([cipher.update(textoPlano, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${PREFIJO_CIFRADO}${iv.toString('hex')}:${tag.toString('hex')}:${cifrado.toString('hex')}`;
+};
+
+const descifrarSecreto = (valor) => {
+  if (!valor) return valor;
+  const textoValor = String(valor);
+  if (!textoValor.startsWith(PREFIJO_CIFRADO)) return textoValor;
+
+  const partes = textoValor.split(':');
+  if (partes.length !== 5) {
+    throw new Error('Formato de secreto MFA cifrado inválido');
+  }
+  const [, , ivHex, tagHex, cipherHex] = partes;
+  const clave = obtenerClaveCifrado();
+  const decipher = crypto.createDecipheriv('aes-256-gcm', clave, Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const plano = Buffer.concat([decipher.update(Buffer.from(cipherHex, 'hex')), decipher.final()]);
+  return plano.toString('utf8');
+};
 
 const base32Encode = (buffer) => {
   let bits = 0;
@@ -147,6 +183,8 @@ module.exports = {
   base32Encode,
   base32Decode,
   generarSecreto,
+  cifrarSecreto,
+  descifrarSecreto,
   generarCodigo,
   codigoActual,
   verificarCodigo,

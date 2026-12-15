@@ -6,8 +6,8 @@ export const Card = ({ children, style, variant = 'elevated' }) => {
     <View
       style={[
         styles.card,
-        variant === 'elevated' && shadows.md,
-        variant === 'border' && styles.border,
+        variant === 'elevated' && shadows.sm,
+        variant === 'border' && styles.borderOnly,
         style,
       ]}
     >
@@ -21,9 +21,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
     padding: spacing.md,
-  },
-  border: {
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
+  },
+  borderOnly: {
+    shadowOpacity: 0,
+    elevation: 0,
   },
 });

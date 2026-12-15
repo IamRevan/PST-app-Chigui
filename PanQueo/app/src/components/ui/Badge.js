@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { colors, typography, spacing } from '../../lib/theme';
+import { colors, fonts, typography, spacing } from '../../lib/theme';
 
 const BADGE_VARIANTS = {
   success: { bg: colors.tertiaryFixed, text: colors.onTertiaryContainer },
@@ -41,7 +41,8 @@ const styles = StyleSheet.create({
   },
   text: {
     ...typography.metadata,
-    fontWeight: '700',
+    fontFamily: fonts.interBold,
     textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
 });

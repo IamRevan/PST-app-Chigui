@@ -4,7 +4,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Button } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 
 const MENU_ITEMS = [
   { label: 'Productos y Recetas', icon: 'cake', route: 'Recipes' },
@@ -156,7 +156,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: borderRadius.full,
   },
-  roleText: { ...typography.labelCaption, color: colors.primary, fontWeight: '700' },
+  roleText: { ...typography.labelCaption, color: colors.primary, fontFamily: fonts.interBold },
   contactInfo: { gap: 4, alignItems: 'center', marginVertical: 4 },
   contactRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   contactText: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13 },
@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   statLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13 },
   statValue: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
   levelBadge: { backgroundColor: colors.metricBg1, paddingHorizontal: 8, paddingVertical: 2, borderRadius: borderRadius.md },
-  levelText: { ...typography.labelCaption, color: colors.primary, fontWeight: '700' },
+  levelText: { ...typography.labelCaption, color: colors.primary, fontFamily: fonts.interBold },
   menuCard: { padding: 0, borderRadius: borderRadius.lg, overflow: 'hidden' },
   menuItem: {
     flexDirection: 'row',
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  menuLabel: { ...typography.bodySm, flex: 1, color: colors.onSurface, fontWeight: '600' },
+  menuLabel: { ...typography.bodySm, flex: 1, color: colors.onSurface, fontFamily: fonts.interSemiBold },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',

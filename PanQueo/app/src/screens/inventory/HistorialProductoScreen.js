@@ -3,7 +3,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Loading, ErrorMessage } from '../../components/ui';
 import { colors, typography, spacing, borderRadius } from '../../lib/theme';
-import { useIngredienteById } from '../../lib/hooks/useInventario';
+import { useIngredienteById, useMovimientosInventario } from '../../lib/hooks/useInventario';
 import { useCurrency } from '../../lib/currency';
 import { parseFechaLocal } from '../../lib/utils/constants';
 
@@ -18,6 +18,8 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
 
   // El backend expone GET /inventario/ingredientes/:id (ingrediente + lotes)
   const { data: ingrediente, loading, error } = useIngredienteById(ingredienteId);
+  const { data: movData, loading: loadingMovs } = useMovimientosInventario(ingredienteId);
+  const movimientos = Array.isArray(movData?.movimientos) ? movData.movimientos : [];
 
   if (!ingredienteId) {
     return (
@@ -149,6 +151,53 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
             </Card>
           );
         })}
+
+        <Text style={styles.sectionTitle}>Bitácora de Movimientos</Text>
+        {loadingMovs ? (
+          <Text style={styles.emptyText}>Cargando movimientos...</Text>
+        ) : movimientos.length === 0 ? (
+          <Text style={styles.emptyText}>No hay movimientos registrados para este insumo.</Text>
+        ) : (
+          movimientos.map((m, idx) => {
+            const delta = parseFloat(m.cantidad_delta || 0);
+            const esPositivo = delta >= 0;
+            const deltaLabel = `${esPositivo ? '+' : ''}${delta} ${unit}`.trim();
+            const usuarioNombre = m.Usuario?.nombre || m.Usuario?.correo || 'Sistema';
+            const fechaMov = m.created_at ? String(m.created_at).slice(0, 16).replace('T', ' ') : '—';
+            return (
+              <Card key={m.id_movimiento || idx} variant="border" style={styles.movCard}>
+                <View style={styles.movHeader}>
+                  <View style={styles.bitTipoRow}>
+                    <MaterialIcons
+                      name={esPositivo ? 'arrow-upward' : 'arrow-downward'}
+                      size={16}
+                      color={esPositivo ? colors.tertiary : colors.error}
+                    />
+                    <Text style={styles.bitTipoText}>{m.tipo || 'MOVIMIENTO'}</Text>
+                  </View>
+                  <Text
+                    style={[
+                      styles.bitDelta,
+                      { color: esPositivo ? colors.tertiary : colors.error },
+                    ]}
+                  >
+                    {deltaLabel}
+                  </Text>
+                </View>
+                {m.motivo ? <Text style={styles.movFrom}>{m.motivo}</Text> : null}
+                <View style={styles.movFooter}>
+                  <Text style={styles.movDate}>
+                    {usuarioNombre}
+                    {m.stock_resultante !== undefined && m.stock_resultante !== null
+                      ? ` · Stock: ${parseFloat(m.stock_resultante)} ${unit}`
+                      : ''}
+                  </Text>
+                  <Text style={styles.movUser}>{fechaMov}</Text>
+                </View>
+              </Card>
+            );
+          })
+        )}
       </ScrollView>
     </ScreenWrapper>
   );
@@ -188,4 +237,7 @@ const styles = StyleSheet.create({
   movDate: { ...typography.metadata, color: colors.outline },
   movUser: { ...typography.metadata, color: colors.outline },
   emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: spacing.lg },
+  bitTipoRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  bitTipoText: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
+  bitDelta: { ...typography.labelBold, fontSize: 13 },
 });

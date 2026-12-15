@@ -10,7 +10,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../../components/ui/Modal';
 import { Button, Badge } from '../../components/ui';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 import { useCurrency } from '../../lib/currency';
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   ingLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  ingName: { ...typography.bodySm, fontWeight: '600', color: colors.onSurface },
+  ingName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   ingQty: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, fontStyle: 'italic' },
   toolsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.surfaceVariant,
   },
   stockItemName: { ...typography.bodySm, color: colors.onSurface, flex: 1 },
-  stockItemValues: { ...typography.labelCaption, fontSize: 12, fontWeight: '600' },
+  stockItemValues: { ...typography.labelCaption, fontSize: 12, fontFamily: fonts.interSemiBold },
   stockTextOk: { color: '#2e7d32' },
   stockTextShort: { color: colors.error },
   costGrid: { gap: 8 },
@@ -391,9 +391,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   costLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
-  costLabelHighlight: { fontWeight: '700', color: colors.onSurface },
+  costLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
   costVal: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  costValHighlight: { color: colors.primary, fontWeight: '700' },
+  costValHighlight: { color: colors.primary, fontFamily: fonts.interBold },
   costFooterText: {
     ...typography.metadata,
     color: colors.onSurfaceVariant,

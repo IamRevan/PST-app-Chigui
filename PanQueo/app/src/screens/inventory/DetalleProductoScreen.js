@@ -10,7 +10,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button } from "../../components/ui";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -18,7 +18,7 @@ import {
 } from "../../lib/theme";
 import { AjusteInventarioModal } from "./AjusteInventarioModal";
 import { useLotesByIngrediente } from "../../lib/hooks/useLotes";
-import { useIngredienteById } from "../../lib/hooks/useInventario";
+import { useIngredienteById, useMovimientosInventario } from "../../lib/hooks/useInventario";
 import { useCurrency } from "../../lib/currency";
 import { hoyLocalISO } from "../../lib/utils/constants";
 
@@ -33,6 +33,12 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
     refetch: refetchIngrediente,
   } = useIngredienteById(ingredienteId);
   const { data: lotes, loading: loadingLotes, refetch: refetchLotes } = useLotesByIngrediente(ingredienteId);
+  const {
+    data: movData,
+    loading: loadingMovs,
+    refetch: refetchMovimientos,
+  } = useMovimientosInventario(ingredienteId);
+  const movimientos = Array.isArray(movData?.movimientos) ? movData.movimientos : [];
   const { formatDual } = useCurrency();
   const hoyISO = hoyLocalISO();
 
@@ -81,7 +87,7 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
                 <View style={styles.detailsGrid}>
                   <View>
                     <Text style={styles.detailLabel}>Stock Actual</Text>
-                    <Text style={[styles.detailValue, { color: colors.primary, fontWeight: '700' }]}>
+                    <Text style={[styles.detailValue, { color: colors.primary, fontFamily: fonts.interBold }]}>
                       {parseFloat(ingrediente?.stock_actual || 0)} {ingrediente?.unidad_medida}
                     </Text>
                   </View>
@@ -196,6 +202,73 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
               })}
           </View>
         </View>
+
+        <View style={styles.lotsSection}>
+          <View style={styles.lotsHeader}>
+            <View style={styles.lotsTitleRow}>
+              <MaterialIcons name="history" size={18} color={colors.primary} />
+              <Text style={styles.lotsTitle}>Bitácora de Movimientos</Text>
+            </View>
+            <Text style={styles.lotsOrder}>Últimos ingresos, ajustes y consumos FIFO</Text>
+          </View>
+          <View style={styles.lotsCard}>
+            {loadingMovs ? (
+              <Text style={styles.emptyLotesText}>Cargando movimientos...</Text>
+            ) : movimientos.length === 0 ? (
+              <Text style={styles.emptyLotesText}>
+                Sin movimientos registrados para este insumo.
+              </Text>
+            ) : (
+              movimientos.slice(0, 10).map((m, idx) => {
+                const delta = parseFloat(m.cantidad_delta || 0);
+                const esPositivo = delta >= 0;
+                const unit = ingrediente?.unidad_medida || "";
+                const usuarioNombre = m.Usuario?.nombre || m.Usuario?.correo || "Sistema";
+                const fechaMov = m.created_at
+                  ? String(m.created_at).slice(0, 16).replace("T", " ")
+                  : "—";
+                return (
+                  <View
+                    key={m.id_movimiento || idx}
+                    style={[
+                      styles.bitRow,
+                      idx < Math.min(movimientos.length, 10) - 1 && styles.lotRowBorder,
+                    ]}
+                  >
+                    <View style={styles.bitTop}>
+                      <View style={styles.bitTipoRow}>
+                        <MaterialIcons
+                          name={esPositivo ? "arrow-upward" : "arrow-downward"}
+                          size={14}
+                          color={esPositivo ? colors.tertiary : colors.error}
+                        />
+                        <Text style={styles.bitTipoText}>{m.tipo || "MOVIMIENTO"}</Text>
+                      </View>
+                      <Text
+                        style={[
+                          styles.bitDelta,
+                          { color: esPositivo ? colors.tertiary : colors.error },
+                        ]}
+                      >
+                        {esPositivo ? "+" : ""}{delta} {unit}
+                      </Text>
+                    </View>
+                    {m.motivo ? <Text style={styles.bitMotivo}>{m.motivo}</Text> : null}
+                    <View style={styles.bitMetaRow}>
+                      <Text style={styles.bitMeta}>
+                        {usuarioNombre}
+                        {m.stock_resultante !== undefined && m.stock_resultante !== null
+                          ? ` · Stock: ${parseFloat(m.stock_resultante)} ${unit}`
+                          : ""}
+                      </Text>
+                      <Text style={styles.bitMeta}>{fechaMov}</Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </View>
+        </View>
       </ScrollView>
 
       <AjusteInventarioModal
@@ -207,6 +280,7 @@ export const DetalleProductoScreen = ({ navigation, route }) => {
         onSuccess={(data) => {
           refetchIngrediente();
           refetchLotes();
+          refetchMovimientos();
           navigation.navigate("LoteExitoso", data);
         }}
       />
@@ -259,7 +333,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
   },
-  skuText: { ...typography.metadata, color: colors.primary, fontWeight: "700" },
+  skuText: { ...typography.metadata, color: colors.primary, fontFamily: fonts.interBold },
   detailsGrid: { flexDirection: "row", justifyContent: "space-between", paddingTop: 4 },
   detailLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   detailValue: { ...typography.bodySm, color: colors.onSurface, fontSize: 13 },
@@ -301,7 +375,7 @@ const styles = StyleSheet.create({
   statusBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: borderRadius.full },
   statusNormal: { backgroundColor: "rgba(76,175,80,0.12)" },
   statusExpired: { backgroundColor: "rgba(255,82,82,0.12)" },
-  statusBadgeText: { ...typography.metadata, fontSize: 10, fontWeight: "700" },
+  statusBadgeText: { ...typography.metadata, fontSize: 10, fontFamily: fonts.interBold },
   statusNormalText: { color: colors.tertiary },
   statusExpiredText: { color: colors.error },
   emptyLotesText: {
@@ -309,5 +383,45 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: colors.onSurfaceVariant,
     fontSize: 12,
+  },
+  bitRow: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    gap: 4,
+  },
+  bitTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  bitTipoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  bitTipoText: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 12,
+  },
+  bitDelta: {
+    ...typography.labelBold,
+    fontSize: 12,
+  },
+  bitMotivo: {
+    ...typography.bodySm,
+    color: colors.onSurfaceVariant,
+    fontSize: 12,
+  },
+  bitMetaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 8,
+  },
+  bitMeta: {
+    ...typography.metadata,
+    color: colors.outline,
+    fontSize: 10,
   },
 });

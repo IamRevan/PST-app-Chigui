@@ -17,7 +17,7 @@ import { Button, Card, Input } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
 
 const ETIQUETAS_EVENTO = {
   login_exitoso: 'Inicio de sesión',
@@ -794,7 +794,7 @@ const styles = StyleSheet.create({
   },
   estadoOn: { backgroundColor: colors.metricBg4 },
   estadoOff: { backgroundColor: colors.surfaceContainerHigh },
-  estadoTexto: { ...typography.labelCaption, fontWeight: '700', textTransform: 'uppercase' },
+  estadoTexto: { ...typography.labelCaption, fontFamily: fonts.interBold, textTransform: 'uppercase' },
   estadoTextoOn: { color: colors.metricText4 },
   estadoTextoOff: { color: colors.onSurfaceVariant },
   statusMeta: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
@@ -880,7 +880,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 9,
-    fontWeight: '700',
+    fontFamily: fonts.interBold,
     color: colors.onPrimaryContainer,
     textTransform: 'uppercase',
   },
@@ -916,6 +916,6 @@ const styles = StyleSheet.create({
   },
   eventDotError: { backgroundColor: colors.error },
   eventInfo: { flex: 1, gap: 1 },
-  eventTitle: { ...typography.bodySm, color: colors.onSurface, fontWeight: '600' },
+  eventTitle: { ...typography.bodySm, color: colors.onSurface, fontFamily: fonts.interSemiBold },
   eventMeta: { ...typography.metadata, color: colors.onSurfaceVariant },
 });

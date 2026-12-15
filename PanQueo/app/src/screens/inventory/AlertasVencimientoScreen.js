@@ -3,7 +3,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Card, Badge } from "../../components/ui";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -126,7 +126,7 @@ export const AlertasVencimientoScreen = ({ navigation }) => {
                   </View>
                   <View style={styles.alertStat}>
                     <Text style={styles.statLabel}>Tiempo</Text>
-                    <Text style={[styles.statValue, { color: crit.color, fontWeight: "700" }]}>
+                    <Text style={[styles.statValue, { color: crit.color, fontFamily: fonts.interBold }]}>
                       {dias} día{dias === 1 ? "" : "s"}
                     </Text>
                   </View>
@@ -185,7 +185,7 @@ const styles = StyleSheet.create({
   },
   alertStat: { alignItems: "center" },
   statLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  statValue: { ...typography.bodySm, color: colors.onSurface, fontSize: 12, fontWeight: "600" },
+  statValue: { ...typography.bodySm, color: colors.onSurface, fontSize: 12, fontFamily: fonts.interSemiBold },
   emptyCard: {
     alignItems: "center",
     justifyContent: "center",

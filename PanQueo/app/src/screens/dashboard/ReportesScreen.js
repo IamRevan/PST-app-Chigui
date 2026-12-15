@@ -5,68 +5,104 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
+import { PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   colors,
+  fonts,
   typography,
   spacing,
   borderRadius,
+  tabularNums,
 } from "../../lib/theme";
 import {
   useReportesProduccion,
   useReportesMermas,
   useReportesTrazabilidad,
   useReportesBalance,
+  useReportesCierreCaja,
+  useReportesAgendaProduccion,
 } from "../../lib/hooks/useReportes";
 import { usePedidosEntregados } from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
+import { useAuth } from "../../auth";
+import { hoyLocalISO } from "../../lib/utils/constants";
 
-const TABS = [
+const BASE_TABS = [
   { key: "produccion", label: "Producción", icon: "precision-manufacturing" },
+  { key: "agenda", label: "Agenda", icon: "event-note" },
+  { key: "cierre", label: "Cierre Caja", icon: "point-of-sale", adminOnly: true },
   { key: "mermas", label: "Mermas", icon: "warning-amber" },
   { key: "trazabilidad", label: "Trazabilidad FEFO", icon: "history" },
   { key: "balance", label: "Balance", icon: "account-balance-wallet" },
   { key: "historial", label: "Historial", icon: "receipt-long" },
 ];
 
+const formatMontoMoneda = (monto, moneda) => {
+  const n = parseFloat(monto || 0);
+  if (moneda === "Bs") return `Bs ${n.toFixed(2)}`;
+  if (moneda === "EUR") return `€${n.toFixed(2)}`;
+  return `$${n.toFixed(2)}`;
+};
+
 export const ReportesScreen = ({ navigation }) => {
   const [activeTab, setActiveTab] = useState("produccion");
   const [refreshing, setRefreshing] = useState(false);
+
+  const { user } = useAuth();
+  const rolUsuario = String(user?.rol || "").toLowerCase();
+  const isAdmin = rolUsuario === "admin" || rolUsuario === "desarrollador";
+  const tabs = BASE_TABS.filter((t) => !t.adminOnly || isAdmin);
+
+  const hoyISO = hoyLocalISO();
+  const finAgendaISO = hoyLocalISO(6);
 
   const { data: rawProd, loading: loadingProd, refetch: refetchProd } = useReportesProduccion();
   const { data: rawMermas, loading: loadingMermas, refetch: refetchMermas } = useReportesMermas();
   const { data: rawTraz, loading: loadingTraz, refetch: refetchTraz } = useReportesTrazabilidad();
   const { data: rawBalance, loading: loadingBalance, refetch: refetchBalance } = useReportesBalance();
   const { data: rawHistorial, loading: loadingHistorial, refetch: refetchHistorial } = usePedidosEntregados();
+  const { data: rawCierre, loading: loadingCierre, refetch: refetchCierre } = useReportesCierreCaja(hoyISO, isAdmin);
+  const { data: rawAgenda, loading: loadingAgenda, refetch: refetchAgenda } = useReportesAgendaProduccion(hoyISO, finAgendaISO);
 
   const { formatDual } = useCurrency();
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([
+      const jobs = [
         refetchProd(),
         refetchMermas(),
         refetchTraz(),
         refetchBalance(),
         refetchHistorial(),
-      ]);
+        refetchAgenda(),
+      ];
+      if (isAdmin) jobs.push(refetchCierre());
+      await Promise.all(jobs);
     } finally {
       setRefreshing(false);
     }
-  }, [refetchProd, refetchMermas, refetchTraz, refetchBalance, refetchHistorial]);
+  }, [refetchProd, refetchMermas, refetchTraz, refetchBalance, refetchHistorial, refetchAgenda, refetchCierre, isAdmin]);
 
   const produccion = rawProd || {};
   const mermas = rawMermas || {};
   const trazabilidad = rawTraz || {};
   const balance = rawBalance || {};
+  const cierre = rawCierre || {};
+  const agenda = rawAgenda || {};
   const historial = Array.isArray(rawHistorial)
     ? rawHistorial
     : (rawHistorial?.pedidos || []);
+
+  const porMetodoCierre = Array.isArray(cierre.por_metodo) ? cierre.por_metodo : [];
+  const pagosCierre = Array.isArray(cierre.pagos) ? cierre.pagos : [];
+  const diasAgenda = Array.isArray(agenda.dias) ? agenda.dias : [];
+  const insumosAgenda = Array.isArray(agenda.insumos_consolidados) ? agenda.insumos_consolidados : [];
+  const insumosFaltantesCount = insumosAgenda.filter((ins) => parseFloat(ins.faltante || 0) > 0).length;
 
   const recetasProd = Object.entries(produccion.producidosPorReceta || {}).sort(
     (a, b) => b[1] - a[1],
@@ -113,14 +149,13 @@ export const ReportesScreen = ({ navigation }) => {
           style={styles.tabsContainer}
           contentContainerStyle={styles.tabsContent}
         >
-          {TABS.map((t) => {
+          {tabs.map((t) => {
             const active = activeTab === t.key;
             return (
-              <TouchableOpacity
+              <PressableScale
                 key={t.key}
                 style={[styles.tabBtn, active && styles.tabBtnActive]}
                 onPress={() => setActiveTab(t.key)}
-                activeOpacity={0.7}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
               >
@@ -132,14 +167,14 @@ export const ReportesScreen = ({ navigation }) => {
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
                   {t.label}
                 </Text>
-              </TouchableOpacity>
+              </PressableScale>
             );
           })}
         </ScrollView>
 
         {/* TAB 1: PRODUCCIÓN */}
         {activeTab === "produccion" && (
-          <View style={styles.tabBody}>
+          <FadeInView key="produccion" style={styles.tabBody}>
             <View style={styles.kpiRow}>
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiValue}>{produccion.totalProducido ?? 0}</Text>
@@ -150,7 +185,11 @@ export const ReportesScreen = ({ navigation }) => {
 
             <Text style={styles.sectionTitle}>Producción por Receta</Text>
             {loadingProd ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={58} radius={borderRadius.md} />
+                <SkeletonBox height={58} radius={borderRadius.md} />
+                <SkeletonBox height={58} radius={borderRadius.md} />
+              </View>
             ) : recetasProd.length === 0 ? (
               <View style={styles.emptyCard}>
                 <MaterialIcons name="cake" size={36} color={colors.outline} />
@@ -172,12 +211,244 @@ export const ReportesScreen = ({ navigation }) => {
                 );
               })
             )}
-          </View>
+          </FadeInView>
+        )}
+
+        {/* TAB: AGENDA DE PRODUCCIÓN (PRÓXIMOS 7 DÍAS) */}
+        {activeTab === "agenda" && (
+          <FadeInView key="agenda" style={styles.tabBody}>
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiValue}>{agenda.total_pedidos ?? 0}</Text>
+                <Text style={styles.kpiLabel}>Pedidos (7 días)</Text>
+                <Text style={styles.kpiSub}>
+                  {agenda.fecha_inicio || hoyISO} al {agenda.fecha_fin || finAgendaISO}
+                </Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <Text
+                  style={[
+                    styles.kpiValue,
+                    { color: insumosFaltantesCount > 0 ? colors.error : colors.tertiary },
+                  ]}
+                >
+                  {insumosFaltantesCount}
+                </Text>
+                <Text style={styles.kpiLabel}>Insumos Faltantes</Text>
+                <Text style={styles.kpiSub}>
+                  {insumosFaltantesCount > 0 ? "Requiere reposición" : "Stock suficiente"}
+                </Text>
+              </View>
+            </View>
+
+            <Text style={styles.sectionTitle}>Pedidos por Fecha de Entrega</Text>
+            {loadingAgenda ? (
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={76} radius={borderRadius.md} />
+                <SkeletonBox height={76} radius={borderRadius.md} />
+              </View>
+            ) : diasAgenda.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="event-available" size={36} color={colors.outline} />
+                <Text style={styles.emptyText}>No hay pedidos programados para los próximos 7 días.</Text>
+              </View>
+            ) : (
+              diasAgenda.map((dia) => {
+                const pedidosDia = Array.isArray(dia.pedidos) ? dia.pedidos : [];
+                return (
+                  <View key={dia.fecha} style={styles.agendaDayBlock}>
+                    <View style={styles.agendaDayHeader}>
+                      <MaterialIcons name="calendar-today" size={14} color={colors.primary} />
+                      <Text style={styles.agendaDayTitle}>{dia.fecha}</Text>
+                      <Text style={styles.agendaDayCount}>
+                        {pedidosDia.length} {pedidosDia.length === 1 ? "pedido" : "pedidos"}
+                      </Text>
+                    </View>
+                    {pedidosDia.map((p) => {
+                      const items = Array.isArray(p.items) ? p.items : [];
+                      return (
+                        <TouchableOpacity
+                          key={p.id_pedido}
+                          style={styles.agendaPedidoCard}
+                          onPress={() => navigation.navigate("DetallePedido", { pedidoId: p.id_pedido })}
+                          activeOpacity={0.7}
+                        >
+                          <View style={styles.agendaPedidoTop}>
+                            <Text style={styles.agendaPedidoTitle}>
+                              Pedido #{p.id_pedido} · {p.cliente || "Cliente general"}
+                            </Text>
+                            <Text style={styles.agendaPedidoEstado}>{p.estado_entrega || "—"}</Text>
+                          </View>
+                          {items.length > 0 ? (
+                            <Text style={styles.agendaPedidoItems} numberOfLines={2}>
+                              {items
+                                .map((it) => `${it.cantidad ?? it.porciones ?? 1}x ${it.receta || it.nombre_receta || "Receta"}`)
+                                .join(" · ")}
+                            </Text>
+                          ) : null}
+                          <Text style={styles.agendaPedidoTotal}>
+                            {formatDual(p.costo_total || 0)}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                );
+              })
+            )}
+
+            <Text style={styles.sectionTitle}>Insumos Consolidados</Text>
+            {loadingAgenda ? (
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={64} radius={borderRadius.md} />
+                <SkeletonBox height={64} radius={borderRadius.md} />
+              </View>
+            ) : insumosAgenda.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="inventory-2" size={36} color={colors.outline} />
+                <Text style={styles.emptyText}>Sin insumos consolidados para el período.</Text>
+              </View>
+            ) : (
+              insumosAgenda.map((ins, idx) => {
+                const faltante = parseFloat(ins.faltante || 0);
+                const falta = faltante > 0 || ins.suficiente === false;
+                const unit = ins.unidad_medida || "";
+                return (
+                  <View
+                    key={ins.id_ingrediente || idx}
+                    style={[styles.insumoCard, falta && styles.insumoCardAlert]}
+                  >
+                    <View style={styles.insumoTop}>
+                      <View style={styles.insumoNameRow}>
+                        <MaterialIcons
+                          name={falta ? "warning-amber" : "check-circle"}
+                          size={16}
+                          color={falta ? colors.error : colors.tertiary}
+                        />
+                        <Text style={styles.insumoName}>{ins.nombre_ing}</Text>
+                      </View>
+                      <Text style={[styles.insumoStatus, falta ? styles.insumoStatusErr : styles.insumoStatusOk]}>
+                        {falta ? `Falta ${faltante} ${unit}` : "Suficiente"}
+                      </Text>
+                    </View>
+                    <View style={styles.insumoMetrics}>
+                      <Text style={styles.insumoMeta}>
+                        Requerido: {parseFloat(ins.requerido || 0)} {unit}
+                      </Text>
+                      <Text style={styles.insumoMeta}>
+                        Disponible: {parseFloat(ins.disponible || 0)} {unit}
+                      </Text>
+                    </View>
+                  </View>
+                );
+              })
+            )}
+          </FadeInView>
+        )}
+
+        {/* TAB: CIERRE DE CAJA (SOLO ADMIN / DESARROLLADOR) */}
+        {activeTab === "cierre" && isAdmin && (
+          <FadeInView key="cierre" style={styles.tabBody}>
+            <View style={styles.revenueCard}>
+              <Text style={styles.revenueLabel}>Recaudado Hoy ({cierre.fecha || hoyISO})</Text>
+              <Text style={styles.revenueValue} numberOfLines={2} adjustsFontSizeToFit>
+                {formatDual(cierre.total_usd || 0)}
+              </Text>
+              {parseFloat(cierre.total_bs_estimado || 0) > 0 ? (
+                <Text style={styles.cierreBsSub}>
+                  Estimado BCV: Bs {parseFloat(cierre.total_bs_estimado || 0).toFixed(2)}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.kpiRow}>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiValue}>{cierre.cantidad_pagos ?? pagosCierre.length}</Text>
+                <Text style={styles.kpiLabel}>Pagos Registrados</Text>
+                <Text style={styles.kpiSub}>Cierre diario VET</Text>
+              </View>
+            </View>
+
+            <Text style={styles.sectionTitle}>Desglose por Método y Moneda</Text>
+            {loadingCierre ? (
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={60} radius={borderRadius.md} />
+                <SkeletonBox height={60} radius={borderRadius.md} />
+              </View>
+            ) : porMetodoCierre.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="point-of-sale" size={36} color={colors.outline} />
+                <Text style={styles.emptyText}>No se han registrado pagos el día de hoy.</Text>
+              </View>
+            ) : (
+              porMetodoCierre.map((m, idx) => (
+                <View key={`${m.metodo_pago}_${m.moneda}_${idx}`} style={styles.cierreMethodCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cierreMethodName}>
+                      {m.metodo_pago || "Método"} · {m.moneda || "USD"}
+                    </Text>
+                    <Text style={styles.cierreMethodMeta}>
+                      {m.cantidad ?? 0} {m.cantidad === 1 ? "pago" : "pagos"}
+                    </Text>
+                  </View>
+                  <View style={styles.cierreMethodRight}>
+                    <Text style={styles.cierreMethodOrig}>
+                      {formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD")}
+                    </Text>
+                    {m.moneda && m.moneda !== "USD" ? (
+                      <Text style={styles.cierreMethodUsd}>
+                        ≈ ${parseFloat(m.total_usd || 0).toFixed(2)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+            )}
+
+            <Text style={styles.sectionTitle}>Pagos del Día ({pagosCierre.length})</Text>
+            {loadingCierre ? (
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={60} radius={borderRadius.md} />
+                <SkeletonBox height={60} radius={borderRadius.md} />
+              </View>
+            ) : pagosCierre.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <MaterialIcons name="payments" size={36} color={colors.outline} />
+                <Text style={styles.emptyText}>Sin movimientos de caja registrados hoy.</Text>
+              </View>
+            ) : (
+              pagosCierre.map((p, idx) => (
+                <View key={p.id_pago || idx} style={styles.cierreMethodCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cierreMethodName}>
+                      {p.id_pedido ? `Pedido #${p.id_pedido} · ` : ""}
+                      {p.metodo_pago || "Pago"}
+                    </Text>
+                    <Text style={styles.cierreMethodMeta}>
+                      {p.moneda || "USD"}
+                      {p.referencia ? ` · Ref: ${p.referencia}` : ""}
+                      {p.Usuario?.nombre ? ` · ${p.Usuario.nombre}` : ""}
+                    </Text>
+                  </View>
+                  <View style={styles.cierreMethodRight}>
+                    <Text style={styles.cierreMethodOrig}>
+                      {formatMontoMoneda(p.monto_original ?? p.monto_usd, p.moneda || "USD")}
+                    </Text>
+                    {p.moneda && p.moneda !== "USD" ? (
+                      <Text style={styles.cierreMethodUsd}>
+                        ≈ ${parseFloat(p.monto_usd || 0).toFixed(2)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+            )}
+          </FadeInView>
         )}
 
         {/* TAB 2: MERMAS */}
         {activeTab === "mermas" && (
-          <View style={styles.tabBody}>
+          <FadeInView key="mermas" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
                 <Text style={[styles.kpiValue, { color: colors.error }]}>
@@ -205,7 +476,10 @@ export const ReportesScreen = ({ navigation }) => {
 
             <Text style={styles.sectionTitle}>Detalle de Lotes Vencidos (FEFO)</Text>
             {loadingMermas ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={58} radius={borderRadius.md} />
+                <SkeletonBox height={58} radius={borderRadius.md} />
+              </View>
             ) : lotesVencidos.length === 0 ? (
               <View style={styles.emptyCard}>
                 <MaterialIcons name="verified" size={36} color={colors.tertiary} />
@@ -228,12 +502,12 @@ export const ReportesScreen = ({ navigation }) => {
                 </View>
               ))
             )}
-          </View>
+          </FadeInView>
         )}
 
         {/* TAB 3: TRAZABILIDAD FEFO */}
         {activeTab === "trazabilidad" && (
-          <View style={styles.tabBody}>
+          <FadeInView key="trazabilidad" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiValue}>{trazabilidad.totalRegistros ?? 0}</Text>
@@ -268,7 +542,10 @@ export const ReportesScreen = ({ navigation }) => {
 
             <Text style={styles.sectionTitle}>Últimos Descuentos por Pedido (Auditoría)</Text>
             {loadingTraz ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={68} radius={borderRadius.md} />
+                <SkeletonBox height={68} radius={borderRadius.md} />
+              </View>
             ) : registrosTraz.length === 0 ? (
               <View style={styles.emptyCard}>
                 <MaterialIcons name="history" size={36} color={colors.outline} />
@@ -308,12 +585,12 @@ export const ReportesScreen = ({ navigation }) => {
                 </View>
               ))
             )}
-          </View>
+          </FadeInView>
         )}
 
         {/* TAB 4: BALANCE */}
         {activeTab === "balance" && (
-          <View style={styles.tabBody}>
+          <FadeInView key="balance" style={styles.tabBody}>
             <View style={styles.revenueCard}>
               <Text style={styles.revenueLabel}>Ingresos Totales Cobrados</Text>
               <Text style={styles.revenueValue} numberOfLines={2} adjustsFontSizeToFit>
@@ -334,12 +611,12 @@ export const ReportesScreen = ({ navigation }) => {
                 <Text style={styles.kpiSub}>Pedidos abonados o pendientes</Text>
               </View>
             </View>
-          </View>
+          </FadeInView>
         )}
 
         {/* TAB 5: HISTORIAL DE PEDIDOS */}
         {activeTab === "historial" && (
-          <View style={styles.tabBody}>
+          <FadeInView key="historial" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
                 <Text style={styles.kpiValue}>{historial.length}</Text>
@@ -362,7 +639,10 @@ export const ReportesScreen = ({ navigation }) => {
 
             <Text style={styles.sectionTitle}>Historial de Pedidos</Text>
             {loadingHistorial ? (
-              <ActivityIndicator size="small" color={colors.primary} />
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={64} radius={borderRadius.md} />
+                <SkeletonBox height={64} radius={borderRadius.md} />
+              </View>
             ) : historial.length === 0 ? (
               <View style={styles.emptyCard}>
                 <MaterialIcons name="receipt-long" size={36} color={colors.outline} />
@@ -388,7 +668,7 @@ export const ReportesScreen = ({ navigation }) => {
                 </View>
               ))
             )}
-          </View>
+          </FadeInView>
         )}
       </ScrollView>
     </ScreenWrapper>
@@ -424,20 +704,22 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
     backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
   },
   tabBtnActive: {
     backgroundColor: colors.primaryContainer,
     borderColor: colors.primaryContainer,
   },
-  tabText: { ...typography.labelCaption, fontSize: 12, color: colors.onSurfaceVariant, fontWeight: "600" },
-  tabTextActive: { color: colors.onPrimaryContainer, fontWeight: "700" },
+  tabText: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, fontSize: 12, color: colors.onSurfaceVariant },
+  tabTextActive: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
   tabBody: { gap: spacing.md },
+  skeletonList: { gap: spacing.xs },
   sectionTitle: {
     ...typography.labelBold,
     color: colors.primary,
     fontSize: 12,
     textTransform: "uppercase",
+    marginTop: spacing.xs,
   },
   kpiRow: { flexDirection: "row", gap: spacing.sm },
   kpiGrid: { flexDirection: "row", gap: spacing.xs },
@@ -447,25 +729,25 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
     alignItems: "center",
     gap: 2,
   },
-  kpiValue: { ...typography.headlineMd, fontSize: 20, color: colors.primary, textAlign: "center" },
-  kpiValueDual: { ...typography.titleSm, fontSize: 15, color: colors.primary, textAlign: "center" },
-  kpiLabel: { ...typography.labelCaption, fontWeight: "700", color: colors.onSurface, fontSize: 11 },
+  kpiValue: { ...typography.headlineMd, ...tabularNums, fontSize: 20, color: colors.primary, textAlign: "center" },
+  kpiValueDual: { ...typography.titleSm, ...tabularNums, fontSize: 15, color: colors.primary, textAlign: "center" },
+  kpiLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.onSurface, fontSize: 11 },
   kpiSub: { ...typography.metadata, fontSize: 10, color: colors.onSurfaceVariant, textAlign: "center" },
   barItemCard: {
     backgroundColor: colors.surfaceContainerLowest,
     padding: spacing.md,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
     gap: 6,
   },
   barItemHeader: { flexDirection: "row", justifyContent: "space-between" },
-  barItemName: { ...typography.bodySm, fontWeight: "600", color: colors.onSurface, flex: 1 },
-  barItemCount: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
+  barItemName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface, flex: 1 },
+  barItemCount: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 13 },
   barBg: {
     height: 8,
     borderRadius: borderRadius.full,
@@ -486,8 +768,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 2,
   },
-  valueAtRiskLabel: { ...typography.labelCaption, color: colors.error, textTransform: "uppercase", fontWeight: "700" },
-  valueAtRiskAmount: { ...typography.headlineMd, color: colors.error, fontSize: 18 },
+  valueAtRiskLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.error, textTransform: "uppercase" },
+  valueAtRiskAmount: { ...typography.headlineMd, ...tabularNums, color: colors.error, fontSize: 18 },
   valueAtRiskSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   mermaItemCard: {
     flexDirection: "row",
@@ -499,21 +781,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,138,128,0.2)",
   },
-  mermaItemName: { ...typography.bodySm, fontWeight: "600", color: colors.onSurface },
+  mermaItemName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   mermaItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  mermaItemQty: { ...typography.labelBold, color: colors.error, fontSize: 13 },
+  mermaItemQty: { ...typography.labelBold, ...tabularNums, color: colors.error, fontSize: 13 },
   trazItemCard: {
     backgroundColor: colors.surfaceContainerLowest,
     padding: 10,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
     gap: 4,
   },
   trazItemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   trazQtyRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   trazItemIng: { ...typography.bodySm, color: colors.onSurface },
-  trazItemQty: { ...typography.labelBold, color: colors.primary, fontSize: 12 },
+  trazItemQty: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 12 },
   trazItemBottom: { flexDirection: "row", justifyContent: "space-between" },
   trazItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   fefoAlertBox: {
@@ -522,7 +804,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.sm,
     marginTop: 2,
   },
-  fefoAlertText: { ...typography.metadata, color: colors.error, fontSize: 10, fontWeight: "600" },
+  fefoAlertText: { ...typography.metadata, fontFamily: fonts.interSemiBold, color: colors.error, fontSize: 10 },
   revenueCard: {
     backgroundColor: `${colors.primaryContainer}25`,
     padding: spacing.lg,
@@ -532,14 +814,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryContainer,
   },
-  revenueLabel: { ...typography.labelCaption, color: colors.primary, fontWeight: "700", textTransform: "uppercase" },
-  revenueValue: { ...typography.headlineMd, color: colors.primary, fontSize: 24 },
+  revenueLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.primary, textTransform: "uppercase" },
+  revenueValue: { ...typography.headlineMd, ...tabularNums, color: colors.primary, fontSize: 24 },
   emptyCard: {
     padding: spacing.xl,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderWarm,
     gap: 8,
   },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
@@ -552,16 +836,161 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.md,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
   },
-  histItemTitle: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
+  histItemTitle: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface },
   histItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11, marginTop: 2 },
   histItemTotal: {
     ...typography.labelBold,
+    ...tabularNums,
     color: colors.primary,
     fontSize: 12,
     flexShrink: 1,
     maxWidth: "45%",
     textAlign: "right",
+  },
+  cierreBsSub: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 12,
+  },
+  cierreMethodCard: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.sm,
+    backgroundColor: colors.surfaceContainerLowest,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.surfaceVariant,
+  },
+  cierreMethodName: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+  },
+  cierreMethodMeta: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  cierreMethodRight: {
+    alignItems: "flex-end",
+  },
+  cierreMethodOrig: {
+    ...typography.labelBold,
+    color: colors.primary,
+    fontSize: 13,
+  },
+  cierreMethodUsd: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+  },
+  agendaDayBlock: {
+    gap: spacing.xs,
+  },
+  agendaDayHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 2,
+  },
+  agendaDayTitle: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+    flex: 1,
+  },
+  agendaDayCount: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+  },
+  agendaPedidoCard: {
+    backgroundColor: colors.surfaceContainerLowest,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.surfaceVariant,
+    gap: 4,
+  },
+  agendaPedidoTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  agendaPedidoTitle: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+    flex: 1,
+  },
+  agendaPedidoEstado: {
+    ...typography.labelCaption,
+    color: colors.primary,
+    fontSize: 11,
+  },
+  agendaPedidoItems: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+  },
+  agendaPedidoTotal: {
+    ...typography.labelBold,
+    color: colors.primary,
+    fontSize: 12,
+  },
+  insumoCard: {
+    backgroundColor: colors.surfaceContainerLowest,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.surfaceVariant,
+    gap: 4,
+  },
+  insumoCardAlert: {
+    backgroundColor: "rgba(186,26,26,0.07)",
+    borderColor: "rgba(186,26,26,0.3)",
+  },
+  insumoTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  insumoNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flex: 1,
+  },
+  insumoName: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+    flex: 1,
+  },
+  insumoStatus: {
+    ...typography.labelBold,
+    fontSize: 11,
+  },
+  insumoStatusErr: {
+    color: colors.error,
+  },
+  insumoStatusOk: {
+    color: colors.tertiary,
+  },
+  insumoMetrics: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  insumoMeta: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
   },
 });

@@ -40,3 +40,17 @@ export const useAlertasStockBajo = () => {
     },
   });
 };
+
+export const useMovimientosInventario = (ingredienteId = null, limit = 30) => {
+  const params = [`limit=${limit}`];
+  if (ingredienteId) params.unshift(`id_ingrediente=${ingredienteId}`);
+  const endpoint = `${ENDPOINTS.INVENTARIO_MOVIMIENTOS}?${params.join("&")}`;
+  return useData(
+    endpoint,
+    ingredienteId ? `@panqueo/cache_movimientos_${ingredienteId}` : "@panqueo/cache_movimientos",
+    {
+      initialData: { movimientos: [] },
+      transform: (d) => d,
+    },
+  );
+};

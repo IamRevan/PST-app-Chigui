@@ -5,7 +5,7 @@ import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
 import { useForm } from '../../lib/hooks/useForm';
 import { useAuth } from '../../auth/AuthContext';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { required } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
@@ -324,12 +324,12 @@ const styles = StyleSheet.create({
   forgotLink: {
     ...typography.bodySm,
     color: colors.primary,
-    fontWeight: '600',
+    fontFamily: fonts.interSemiBold,
   },
   centerLink: {
     ...typography.bodySm,
     color: colors.primary,
-    fontWeight: '600',
+    fontFamily: fonts.interSemiBold,
     textAlign: 'center',
   },
   button: { marginTop: spacing.base },
@@ -340,7 +340,7 @@ const styles = StyleSheet.create({
   },
   footerLink: {
     color: colors.primary,
-    fontWeight: '600',
+    fontFamily: fonts.interSemiBold,
   },
   securityBadge: {
     flexDirection: 'row',
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
   securityIcon: {
     fontSize: 18,
     color: colors.primary,
-    fontWeight: '700',
+    fontFamily: fonts.interBold,
   },
   securityText: {
     ...typography.labelBold,

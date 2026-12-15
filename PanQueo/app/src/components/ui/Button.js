@@ -1,5 +1,6 @@
-import { TouchableOpacity, Text, StyleSheet } from 'react-native';
+import { Text, StyleSheet } from 'react-native';
 import { colors, typography, borderRadius, spacing } from '../../lib/theme';
+import { PressableScale } from './Motion';
 
 export const Button = ({
   title,
@@ -10,14 +11,22 @@ export const Button = ({
   style,
   icon,
 }) => {
-  const isPrimary = variant === 'primary';
+  const isSecondary = variant === 'secondary';
   const isOutline = variant === 'outline';
-  const bg = isPrimary ? colors.primaryContainer : isOutline ? 'transparent' : colors.primaryContainer;
-  const txt = isPrimary ? colors.onPrimaryContainer : isOutline ? colors.primary : colors.onPrimaryContainer;
+  const bg = isSecondary
+    ? colors.primary
+    : isOutline
+      ? 'transparent'
+      : colors.primaryContainer;
+  const txt = isSecondary
+    ? colors.onPrimary
+    : isOutline
+      ? colors.primary
+      : colors.onPrimaryContainer;
   const border = isOutline ? colors.outline : 'transparent';
 
   return (
-    <TouchableOpacity
+    <PressableScale
       style={[
         styles.base,
         { backgroundColor: bg, borderColor: border },
@@ -26,7 +35,6 @@ export const Button = ({
       ]}
       onPress={onPress}
       disabled={disabled || loading}
-      activeOpacity={0.9}
       accessibilityRole="button"
       accessibilityLabel={title}
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
@@ -35,13 +43,14 @@ export const Button = ({
       <Text style={[styles.text, { color: disabled ? colors.onSurfaceVariant : txt }]}>
         {loading ? 'Cargando...' : title}
       </Text>
-    </TouchableOpacity>
+    </PressableScale>
   );
 };
 
 const styles = StyleSheet.create({
   base: {
-    height: 52,
+    minHeight: 48,
+    paddingVertical: 12,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
     alignItems: 'center',

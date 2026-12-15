@@ -1,28 +1,28 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-13 — Auditoría integral resuelta + migración a **PostgreSQL puro** (Backend, Web y Móvil).
+> Última actualización: 2026-12-14 — Fase 2 operativa (`pagos_pedido`, reversa FIFO, bitácora, cierre de caja, agenda de producción, AES-256-GCM) + Rediseño integral UI/UX Web y paridad visual/Motion en Expo SDK 58.
 
 ## Qué es PanQueo
 
 Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 apps:
 
 - **`PanQueo/backend/`** — API Node + Express + Sequelize (**100% PostgreSQL**, sin SQLite). `panqueo` para dev, `panqueo_test` para Jest.
-- **`PanQueo/web/`** — App web principal (HTML + Tailwind + CSS + JS vanilla) conectada al backend real, con cookies httpOnly + CSRF y dark mode.
-- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, safe areas y soporte offline-first básico.
+- **`PanQueo/web/`** — App web principal (HTML + Tailwind + CSS + JS vanilla) conectada al backend real, con cookies httpOnly + CSRF, dark mode, sidebar desktop, 6 módulos a página completa y Slide-Over Drawers.
+- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, safe areas, primitivas nativas de Motion (`PressableScale`, `FadeInView`, `SkeletonBox`) y soporte offline-first básico.
 
 ## Cómo correr el entorno
 
 ```bash
 # Backend API (:3000) — PostgreSQL obligatorio
 cd PanQueo/backend
-npm run migrate            # 19 migraciones (panqueo)
+npm run migrate            # 20 migraciones (panqueo)
 npm start                  # API :3000 (graceful shutdown SIGTERM/SIGINT)
-npm test                   # 27/27 suites, 200/200 tests (sobre panqueo_test)
+npm test                   # 28/28 suites, 208/208 tests (sobre panqueo_test)
 
 # Web estática (:5500)
 cd PanQueo/backend/scripts && node serve_web.js
-# Ver web en: http://localhost:5500 (usar ?r=<n> para cache-busting)
+# Sirve con Cache-Control: no-store, no-cache, must-revalidate en http://localhost:5500
 
 # App móvil (Expo SDK 58)
 cd PanQueo/app
@@ -37,25 +37,28 @@ npx expo start -c
 | `52c4bf0` | Endurecimiento integral: auth/seguridad, MFA TOTP, SMTP, roles (`desarrollador`), paridad web-app |
 | `e88d5da` | Productos (costo neto + CRUD), Órdenes pendientes, Reportes Historial, precio automático |
 | Auditoría 2026-12-13 | PostgreSQL puro (sin SQLite), RBAC en todas las rutas, FIFO blindado sin lotes vencidos, multimoneda USD/Bs/EUR, Web sin XSS ni mocks, Móvil sin crashes + `Products` accesible + WCAG AA (`200/200` tests) |
+| Fase 2 + UI/UX 2026-12-14 | **20 migraciones PostgreSQL** (`20261213000002-business-operations-and-mfa-crypto.js`): `pagos_pedido` multimoneda + recibo WhatsApp, cancelación con reversión FIFO, `movimientos_inventario`, cierre de caja diario, agenda de producción, cifrado AES-256-GCM de `mfa_secret` (`28/28` suites, `208/208` tests). Rediseño integral UI/UX Web + `Cache-Control: no-store` en `serve_web.js` + paridad visual/Motion en Expo SDK 58 |
 
 ## Identidad visual (NO negociable)
 
-- Amarillo `#ffc107` (con texto oscuro `#261a00` para contraste WCAG AA), marrón `#785900`, tipografías Inter + Poppins.
+- Amarillo `#ffc107` (con texto oscuro `#261a00` para contraste WCAG AA), marrón `#785900`, superficie harina `#fcf9f8`, tipografías Inter + Poppins con `tabular-nums` en montos, KPIs y tablas.
 - Capibara `SPARKLE.png` (avatar), muffin `PANQUEO ICONO.png` (logo).
 - **Prohibida** la paleta terracota de `web/Nueva Propuesta/` (carpeta de referencia, **no se commitea**).
 
 ## Decisiones de arquitectura clave
 
-1. **PostgreSQL único dialecto**: `database.js` y `sequelizeConfig.js` usan exclusivamente `postgres` con SSL verificado en prod (`DB_SSL_REJECT_UNAUTHORIZED !== 'false'`). No se usa `sequelize.sync()` en runtime; toda tabla/cambio va por migración (`19/19` aplicadas en `panqueo` y `panqueo_test`).
-2. **RBAC real en todas las rutas**: roles `admin`, `desarrollador`, `cocinero`, `vendedor`. `POST /finanzas/tasas*`, `POST /inventario/ajuste`, `DELETE /recetas`, `DELETE /clientes` y `GET /reportes/balance` restringidos a `admin`/`desarrollador`; `PedidoController.cambiarEstado` valida transiciones por rol.
-3. **FIFO/FEFO blindado**: filtra siempre `fecha_venc >= hoyVET()` y `cantidad_actual > 0` con `LOCK.UPDATE`, idempotencia real sobre `ConsumoLote`, máquina estricta `Por Preparar → En Cocina → Listo → Entregado` y endpoint acumulativo `POST /api/pedidos/validar-stock`.
-4. **Multimoneda y zona horaria VET**: `hoyVET()` (`America/Caracas`, UTC-4) centralizado en `TasaCambioService`; `POST /api/finanzas/tasas` hace upsert por `fecha_valor`; costeo y mermas normalizan cada lote (`USD`/`Bs`/`EUR`) a USD.
-5. **Seguridad cliente/servidor**: `showToast` usa DOM seguro (`textContent`), `escapeHtml` en todos los `innerHTML` de web, `TRUST_PROXY` parseado en `config.js`, `requireHttps` confía solo en `req.secure`, CSRF en tiempo constante (`TokenService.coincideHash`), `401 PASSWORD_INCORRECTA`/reauth no cierra sesión en web ni móvil, `mfa_token` de un solo uso con `jti` y `pending_email` para cambio de correo.
-6. **Commits de git**: autor `Samuel Jimenez <Samuel.ejimenez@hotmail.com>`, **mensajes sin acentos**.
+1. **PostgreSQL único dialecto**: `database.js` y `sequelizeConfig.js` usan exclusivamente `postgres` con SSL verificado en prod (`DB_SSL_REJECT_UNAUTHORIZED !== 'false'`). No se usa `sequelize.sync()` en runtime; toda tabla/cambio va por migración (`20/20` aplicadas en `panqueo` y `panqueo_test`, incluyendo `20261213000002-business-operations-and-mfa-crypto.js`).
+2. **RBAC real en todas las rutas**: roles `admin`, `desarrollador`, `cocinero`, `vendedor`. `POST /finanzas/tasas*`, `POST /inventario/ajuste`, `POST /pedidos/:id/cancelar`, `GET /reportes/balance-pedidos`, `GET /reportes/cierre-caja`, `DELETE /recetas` y `DELETE /clientes` restringidos según rol (`admin`/`desarrollador`); `PedidoController.cambiarEstado` valida transiciones por rol y `GET /reportes/agenda-produccion` habilitado para `admin`/`desarrollador`/`cocinero`.
+3. **FIFO/FEFO blindado y operación de negocio**: filtra siempre `fecha_venc >= hoyVET()` y `cantidad_actual > 0` con `LOCK.UPDATE`, idempotencia real sobre `ConsumoLote`, máquina estricta `Por Preparar → En Cocina → Listo → Entregado` (más estado `'Cancelado'` con reversión FIFO o registro de merma) y `POST /api/pedidos/validar-stock`. `pagos_pedido` soporta multi-abono multimoneda (`USD`/`Bs`/`EUR`) con recibo WhatsApp y recálculo transaccional de saldo, y `movimientos_inventario` registra la bitácora persistente (ajustes con `motivo`, consumos, compras y reversas).
+4. **Multimoneda y zona horaria VET**: `hoyVET()` (`America/Caracas`, UTC-4) centralizado en `TasaCambioService`; `POST /api/finanzas/tasas` hace upsert por `fecha_valor`; costeo, mermas, pagos y cierre de caja diario normalizan cada lote/abono (`USD`/`Bs`/`EUR`) a USD.
+5. **Seguridad cliente/servidor y cifrado MFA**: `showToast` usa DOM seguro (`textContent`), `escapeHtml` en todos los `innerHTML` de web, `TRUST_PROXY` parseado en `config.js`, `requireHttps` confía solo en `req.secure`, CSRF en tiempo constante (`TokenService.coincideHash`), `401 PASSWORD_INCORRECTA`/reauth no cierra sesión en web ni móvil, `mfa_token` de un solo uso con `jti`, `pending_email` para cambio de correo y `mfa_secret`/`mfa_pending_secret` cifrados en reposo con AES-256-GCM (`enc:v1:...` en `TotpService`).
+6. **Rediseño UI/UX Web y paridad Expo SDK 58**:
+   - **Web**: Dashboard asimétrico (`1.55fr | 1fr` en desktop con acciones rápidas y panel de alertas), **6 módulos promocionados a página completa** (`Productos`, `Listas de Compra`, `Reportes`, `Calculadora`, `Usuarios y Roles` y `Centro de Alertas` unificado en la campana superior), vistas de Inventario/Pedidos/Clientes/Perfil renovadas, Slide-Over Drawers en desktop con stepper de pedido de 4 pasos (`.pq-stepper`) y barras de avance de pago (`.pq-pay-bar`) y stock, animaciones `Operate-mode` (`prefers-reduced-motion`) y `Cache-Control: no-store, no-cache, must-revalidate` en `serve_web.js`.
+   - **Móvil (Expo SDK 58)**: paridad visual y de métricas/filtros con Web en Dashboard, Pedidos, Detalle de Pedido (stepper + barra de pago), Inventario (filtros + barra de stock) y Notificaciones (KPIs + pull-to-refresh), con primitivas nativas en `src/components/ui/Motion.js` (`PressableScale`, `FadeInView`, `SkeletonBox`, `useReduceMotion`), `SafeAreaView` desde `react-native-safe-area-context` y sin `fontWeight` sobre `fontFamily` fija.
+7. **Commits de git**: autor `Samuel Jimenez <Samuel.ejimenez@hotmail.com>`, **mensajes sin acentos**.
 
 ## Limitaciones conocidas y siguientes pasos
 
-1. **Producto de alto impacto**: tabla `pagos_pedido` (multi-abono con método/referencia/tasa + recibo WhatsApp), cancelación de pedidos con reversa FIFO, bitácora persistente de ajustes/mermas (persistir `motivo`) y agenda de producción por fecha de entrega.
-2. **Seguridad / Ops**: cifrar `mfa_secret` en reposo (AES-256-GCM con clave env/KMS) y crear el usuario `panqueo_app` de privilegios mínimos en PostgreSQL.
-3. **Evolución de stack**: migración dedicada a **TypeScript + Prisma** sobre esta base ya saneada.
-4. **Pruebas E2E**: ejecutar smoke tests visuales en navegador y Expo Go contra la API real (y considerar Playwright / supertest HTTP).
+1. **Seguridad / Ops PostgreSQL**: crear y configurar el usuario `panqueo_app` de privilegios mínimos en PostgreSQL (sin superusuario ni DDL en runtime).
+2. **Evolución de stack**: migración dedicada a **TypeScript + Prisma** sobre esta base ya saneada.
+3. **Pruebas E2E**: ejecutar smoke tests visuales en navegador (Playwright) y Expo Go contra la API real.

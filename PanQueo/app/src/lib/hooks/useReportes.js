@@ -37,3 +37,41 @@ export const useReportesBalance = (fechaInicio = null, fechaFin = null) => {
     initialData: { total_ingresos: 0, total_pendientes: 0, desglose: [] },
   });
 };
+
+export const useReportesCierreCaja = (fecha = null, enabled = true) => {
+  const endpoint = !enabled
+    ? null
+    : fecha
+      ? `${ENDPOINTS.REPORTES_CIERRE_CAJA}?fecha=${fecha}`
+      : ENDPOINTS.REPORTES_CIERRE_CAJA;
+  return useData(endpoint, `@panqueo/cache_rep_cierre_${fecha || "hoy"}`, {
+    initialData: {
+      fecha: fecha || null,
+      total_usd: 0,
+      total_bs_estimado: 0,
+      cantidad_pagos: 0,
+      por_metodo: [],
+      pagos: [],
+    },
+    transform: (d) => d,
+  });
+};
+
+export const useReportesAgendaProduccion = (fechaInicio = null, fechaFin = null) => {
+  const params = [];
+  if (fechaInicio) params.push(`fecha_inicio=${fechaInicio}`);
+  if (fechaFin) params.push(`fecha_fin=${fechaFin}`);
+  const endpoint = params.length
+    ? `${ENDPOINTS.REPORTES_AGENDA_PRODUCCION}?${params.join("&")}`
+    : ENDPOINTS.REPORTES_AGENDA_PRODUCCION;
+  return useData(endpoint, `@panqueo/cache_rep_agenda_${fechaInicio || "default"}`, {
+    initialData: {
+      fecha_inicio: fechaInicio || null,
+      fecha_fin: fechaFin || null,
+      total_pedidos: 0,
+      dias: [],
+      insumos_consolidados: [],
+    },
+    transform: (d) => d,
+  });
+};

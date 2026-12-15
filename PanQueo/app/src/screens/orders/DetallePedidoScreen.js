@@ -6,26 +6,74 @@ import {
   ScrollView,
   TouchableOpacity,
   Alert,
+  Linking,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Badge, Button, Loading, ErrorMessage } from '../../components/ui';
-import { CenterModal } from '../../components/ui/Modal';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
-import { usePedidoById } from '../../lib/hooks/usePedidos';
+import { Card, Badge, Button, Input, Loading, ErrorMessage } from '../../components/ui';
+import { CenterModal, SheetModal } from '../../components/ui/Modal';
+import { colors, fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
+import { usePedidoById, usePedidoPagos } from '../../lib/hooks/usePedidos';
 import { useCurrency } from '../../lib/currency';
+import { useAuth } from '../../auth';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 
 const SEGUIMIENTO_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
+const STEP_ICONS = {
+  'Por Preparar': 'receipt-long',
+  'En Cocina': 'soup-kitchen',
+  Listo: 'inventory',
+  Entregado: 'local-shipping',
+};
+const MONEDAS = ['USD', 'Bs', 'EUR'];
+const METODOS_PAGO = [
+  'Pago Movil',
+  'Zelle',
+  'Efectivo USD',
+  'Efectivo Bs',
+  'Punto',
+  'Transferencia',
+];
+
+const normalizarTelefonoVE = (raw) => {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0') && digits.length === 11) return `58${digits.slice(1)}`;
+  if (digits.startsWith('4') && digits.length === 10) return `58${digits}`;
+  if (digits.startsWith('58') && digits.length >= 12) return digits;
+  return digits.length >= 10 ? digits : '';
+};
+
+const formatMontoMoneda = (monto, moneda) => {
+  const n = parseFloat(monto || 0);
+  if (moneda === 'Bs') return `Bs ${n.toFixed(2)}`;
+  if (moneda === 'EUR') return `€${n.toFixed(2)}`;
+  return `$${n.toFixed(2)}`;
+};
 
 export const DetallePedidoScreen = ({ route, navigation }) => {
   const pedidoId = route?.params?.pedidoId;
   const { data: pedido, loading, error, refetch } = usePedidoById(pedidoId);
+  const { data: pagosData, loading: loadingPagos, refetch: refetchPagos } = usePedidoPagos(pedidoId);
   const { formatDual } = useCurrency();
+  const { user } = useAuth();
 
   const [saving, setSaving] = useState(false);
   const [stockError, setStockError] = useState(null);
+
+  // Modal de abono multi-moneda
+  const [showAbonoModal, setShowAbonoModal] = useState(false);
+  const [abonoMonto, setAbonoMonto] = useState('');
+  const [abonoMoneda, setAbonoMoneda] = useState('USD');
+  const [abonoMetodo, setAbonoMetodo] = useState('Pago Movil');
+  const [abonoReferencia, setAbonoReferencia] = useState('');
+  const [abonoObs, setAbonoObs] = useState('');
+
+  // Modal de cancelacion
+  const [showCancelarModal, setShowCancelarModal] = useState(false);
+  const [cancelMotivo, setCancelMotivo] = useState('');
+  const [reintegrarInv, setReintegrarInv] = useState(true);
 
   if (!pedidoId) {
     return (
@@ -76,14 +124,33 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   }
 
   const detalles = Array.isArray(pedido.DetallePedidos) ? pedido.DetallePedidos : [];
+  const pagos = Array.isArray(pagosData?.pagos) ? pagosData.pagos : [];
   const total = parseFloat(pedido.costo_total || 0);
-  const abonado = parseFloat(pedido.monto_abonado || 0);
-  const balance = Math.max(0, total - abonado);
+  const abonado = pagos.length > 0 && pagosData?.total_abonado_usd !== undefined
+    ? parseFloat(pagosData.total_abonado_usd || 0)
+    : parseFloat(pedido.monto_abonado || 0);
+  const balance = pagos.length > 0 && pagosData?.saldo_pendiente_usd !== undefined
+    ? Math.max(0, parseFloat(pagosData.saldo_pendiente_usd || 0))
+    : Math.max(0, total - abonado);
   const esPagado = pedido.estado_pago === 'Pagado';
+  const esCancelado = pedido.estado_entrega === 'Cancelado';
+  const pagoPct = total > 0
+    ? Math.min(100, Math.max(0, Math.round((abonado / total) * 100)))
+    : (esPagado ? 100 : 0);
+  const rolUsuario = String(user?.rol || '').toLowerCase();
+  const puedeCancelar =
+    (rolUsuario === 'admin' || rolUsuario === 'desarrollador') &&
+    pedido.estado_entrega !== 'Entregado' &&
+    !esCancelado;
+  const puedeReintegrar =
+    pedido.estado_entrega === 'En Cocina' || pedido.estado_entrega === 'Listo';
 
   // Lógica de avance secuencial de estado (paridad estricta con app.js web)
   const idx = SEGUIMIENTO_ENTREGA.indexOf(pedido.estado_entrega);
-  const nextEstado = idx >= 0 && idx < SEGUIMIENTO_ENTREGA.length - 1 ? SEGUIMIENTO_ENTREGA[idx + 1] : null;
+  const nextEstado =
+    !esCancelado && idx >= 0 && idx < SEGUIMIENTO_ENTREGA.length - 1
+      ? SEGUIMIENTO_ENTREGA[idx + 1]
+      : null;
 
   const parseStockError = (message) => {
     const match = /Stock insuficiente para ([^.]+)\.\s*Requerido: ([\d.]+), Disponible: ([\d.]+)/.exec(message || '');
@@ -123,10 +190,126 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         estado_pago: 'Pagado',
         monto_abonado: total,
       });
-      await refetch();
+      await Promise.all([refetch(), refetchPagos()]);
       Alert.alert('Cobro Registrado', 'El pedido ha sido marcado como totalmente Pagado.');
     } catch (err) {
       Alert.alert('Error', err.message || 'No se pudo actualizar el pago');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const abrirModalAbono = () => {
+    setAbonoMonto(balance > 0 ? balance.toFixed(2) : '');
+    setAbonoMoneda('USD');
+    setAbonoMetodo('Pago Movil');
+    setAbonoReferencia('');
+    setAbonoObs('');
+    setShowAbonoModal(true);
+  };
+
+  const handleRegistrarAbono = async () => {
+    const montoNum = parseFloat(String(abonoMonto).replace(',', '.'));
+    if (!Number.isFinite(montoNum) || montoNum <= 0) {
+      Alert.alert('Monto inválido', 'Ingresa un monto mayor a 0.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await apiClient.post(ENDPOINTS.PEDIDO_PAGOS(pedidoId), {
+        monto: montoNum,
+        moneda: abonoMoneda,
+        metodo_pago: abonoMetodo,
+        referencia: abonoReferencia.trim() || undefined,
+        observaciones: abonoObs.trim() || undefined,
+      });
+      setShowAbonoModal(false);
+      await Promise.all([refetch(), refetchPagos()]);
+      Alert.alert(
+        'Abono Registrado',
+        `Se registró ${formatMontoMoneda(montoNum, abonoMoneda)} (${abonoMetodo}).`
+      );
+    } catch (err) {
+      Alert.alert('No se pudo registrar el abono', err?.message || 'Error al guardar el pago');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleReciboWhatsApp = async () => {
+    const clienteNombre = `${pedido.Cliente?.nombre || 'Cliente General'} ${pedido.Cliente?.apellido || ''}`.trim();
+    const fechaEnt = pedido.fecha_entrega ? String(pedido.fecha_entrega).slice(0, 10) : 'Por definir';
+    const lineasItems = detalles.map((d) => {
+      const cant = parseFloat(d.cantidad || 0);
+      const precioU = parseFloat(d.precio_unitario || 0);
+      const nom = d.Receta?.nombre_receta || `Receta #${d.id_receta}`;
+      return `- ${cant}x ${nom}: ${formatDual(cant * precioU)}`;
+    });
+
+    const lineas = [
+      `*PanQueo - Recibo de Pedido #${pedido.id_pedido}*`,
+      `Cliente: ${clienteNombre}`,
+      `Entrega: ${fechaEnt}`,
+      `Estado: ${pedido.estado_entrega || 'Pendiente'}`,
+      '',
+      '*Detalle:*',
+      ...(lineasItems.length ? lineasItems : ['- Sin items registrados']),
+      '',
+      `Total: ${formatDual(total)}`,
+      `Abonado: ${formatDual(abonado)}`,
+      `Saldo pendiente: ${formatDual(balance)}`,
+    ];
+
+    if (pagos.length > 0) {
+      lineas.push('', '*Abonos registrados:*');
+      pagos.forEach((p) => {
+        const ref = p.referencia ? ` · Ref: ${p.referencia}` : '';
+        lineas.push(`- ${formatMontoMoneda(p.monto_original, p.moneda)} (${p.metodo_pago}${ref})`);
+      });
+    }
+
+    const phone = normalizarTelefonoVE(pedido.Cliente?.telefono);
+    const encoded = encodeURIComponent(lineas.join('\n'));
+    const url = phone
+      ? `https://wa.me/${phone}?text=${encoded}`
+      : `https://wa.me/?text=${encoded}`;
+
+    try {
+      await Linking.openURL(url);
+    } catch {
+      Alert.alert('WhatsApp no disponible', 'No se pudo abrir WhatsApp en este dispositivo.');
+    }
+  };
+
+  const abrirModalCancelar = () => {
+    setCancelMotivo('');
+    setReintegrarInv(puedeReintegrar);
+    setShowCancelarModal(true);
+  };
+
+  const handleCancelarPedido = async () => {
+    const motivoLimpio = cancelMotivo.trim();
+    if (!motivoLimpio) {
+      Alert.alert('Motivo requerido', 'Indica el motivo de la cancelación.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await apiClient.post(ENDPOINTS.PEDIDO_CANCELAR(pedidoId), {
+        reintegrar_inventario: puedeReintegrar ? reintegrarInv : false,
+        motivo: motivoLimpio,
+      });
+      const payload = res?.data?.data || res?.data || {};
+      setShowCancelarModal(false);
+      await Promise.all([refetch(), refetchPagos()]);
+      Alert.alert(
+        'Pedido Cancelado',
+        payload.reintegrado
+          ? `Pedido cancelado y stock reintegrado (${payload.lotes_afectados ?? 0} lotes).`
+          : 'El pedido ha sido cancelado correctamente.'
+      );
+    } catch (err) {
+      Alert.alert('No se pudo cancelar', err?.message || 'Error al cancelar el pedido');
     } finally {
       setSaving(false);
     }
@@ -154,10 +337,104 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
           </View>
           <Badge
             label={pedido.estado_entrega}
-            variant={pedido.estado_entrega === 'Listo' ? 'success' : pedido.estado_entrega === 'En Cocina' ? 'default' : 'warning'}
+            variant={
+              esCancelado
+                ? 'critical'
+                : pedido.estado_entrega === 'Entregado'
+                  ? 'entregado'
+                  : pedido.estado_entrega === 'Listo'
+                    ? 'listo'
+                    : pedido.estado_entrega === 'En Cocina'
+                      ? 'enCocina'
+                      : 'pendiente'
+            }
             dot
           />
         </View>
+
+        {/* Indicador visual de progreso de 4 pasos o banner de Cancelado */}
+        {esCancelado ? (
+          <View style={styles.cancelledBanner}>
+            <MaterialIcons name="cancel" size={22} color={colors.error} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cancelledTitle}>Pedido Cancelado</Text>
+              <Text style={styles.cancelledSub}>
+                {pedido.motivo_cancelacion || 'Este pedido fue cancelado y no continúa en producción.'}
+              </Text>
+            </View>
+          </View>
+        ) : (
+          <Card style={styles.stepperCard}>
+            <View
+              style={styles.stepperRow}
+              accessible
+              accessibilityLabel={`Progreso del pedido: ${pedido.estado_entrega || 'Por Preparar'}, paso ${Math.max(1, idx + 1)} de ${SEGUIMIENTO_ENTREGA.length}`}
+            >
+              {SEGUIMIENTO_ENTREGA.map((step, stepIdx) => {
+                const isReached = idx >= stepIdx;
+                const isDone = idx > stepIdx || (idx === SEGUIMIENTO_ENTREGA.length - 1 && stepIdx === idx);
+                const isCurrent = idx === stepIdx && !isDone;
+                const lineDone = idx > stepIdx;
+                return (
+                  <View key={step} style={styles.stepItem}>
+                    <View style={styles.stepTopRow}>
+                      {stepIdx > 0 ? (
+                        <View
+                          style={[
+                            styles.stepConnector,
+                            idx >= stepIdx ? styles.stepConnectorActive : styles.stepConnectorIdle,
+                          ]}
+                        />
+                      ) : (
+                        <View style={styles.stepConnectorSpacer} />
+                      )}
+                      <View
+                        style={[
+                          styles.stepCircle,
+                          isDone && styles.stepCircleDone,
+                          isCurrent && styles.stepCircleCurrent,
+                          !isReached && styles.stepCircleIdle,
+                        ]}
+                      >
+                        <MaterialIcons
+                          name={isDone ? 'check' : STEP_ICONS[step]}
+                          size={15}
+                          color={
+                            isDone
+                              ? colors.white
+                              : isCurrent
+                                ? colors.onPrimaryContainer
+                                : colors.outline
+                          }
+                        />
+                      </View>
+                      {stepIdx < SEGUIMIENTO_ENTREGA.length - 1 ? (
+                        <View
+                          style={[
+                            styles.stepConnector,
+                            lineDone ? styles.stepConnectorActive : styles.stepConnectorIdle,
+                          ]}
+                        />
+                      ) : (
+                        <View style={styles.stepConnectorSpacer} />
+                      )}
+                    </View>
+                    <Text
+                      style={[
+                        styles.stepLabel,
+                        isDone && styles.stepLabelDone,
+                        isCurrent && styles.stepLabelCurrent,
+                      ]}
+                      numberOfLines={2}
+                    >
+                      {step}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          </Card>
+        )}
 
         {/* Botones de acción rápida operativos */}
         <View style={styles.actionButtonsRow}>
@@ -173,7 +450,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
             </TouchableOpacity>
           ) : null}
 
-          {!esPagado ? (
+          {!esCancelado && !esPagado ? (
             <TouchableOpacity
               style={[styles.quickActionBtn, styles.quickActionPay, saving && { opacity: 0.6 }]}
               onPress={handleMarcarPagado}
@@ -183,12 +460,37 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               <MaterialIcons name="done-all" size={18} color={colors.white} />
               <Text style={styles.quickActionPayText}>Marcar Pagado</Text>
             </TouchableOpacity>
-          ) : (
+          ) : !esCancelado ? (
             <View style={styles.paidBadgeBox}>
               <MaterialIcons name="check-circle" size={16} color={colors.tertiary} />
               <Text style={styles.paidBadgeText}>Totalmente Pagado</Text>
             </View>
-          )}
+          ) : null}
+
+          <TouchableOpacity
+            style={[styles.quickActionBtn, styles.quickActionWa]}
+            onPress={handleReciboWhatsApp}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Enviar recibo por WhatsApp"
+          >
+            <MaterialIcons name="chat" size={18} color={colors.tertiary} />
+            <Text style={styles.quickActionWaText}>Recibo WhatsApp</Text>
+          </TouchableOpacity>
+
+          {puedeCancelar ? (
+            <TouchableOpacity
+              style={[styles.quickActionBtn, styles.quickActionCancel, saving && { opacity: 0.6 }]}
+              onPress={abrirModalCancelar}
+              disabled={saving}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Cancelar Pedido"
+            >
+              <MaterialIcons name="cancel" size={18} color={colors.error} />
+              <Text style={styles.quickActionCancelText}>Cancelar Pedido</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {/* Tarjeta de Cliente */}
@@ -232,8 +534,39 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               <Text style={styles.paymentLabel}>Estado de pago:</Text>
               <Badge
                 label={pedido.estado_pago || 'Pendiente'}
-                variant={esPagado ? 'success' : pedido.estado_pago === 'Abonado' ? 'default' : 'warning'}
+                variant={esPagado ? 'success' : pedido.estado_pago === 'Abonado' ? 'enCocina' : 'warning'}
               />
+            </View>
+            <View style={styles.payProgressBox}>
+              <View style={styles.payProgressHead}>
+                <Text style={styles.payProgressLabel}>Avance de pago</Text>
+                <Text
+                  style={[
+                    styles.payProgressPct,
+                    { color: pagoPct >= 100 ? colors.tertiary : colors.primary },
+                  ]}
+                >
+                  {pagoPct}%
+                </Text>
+              </View>
+              <View style={styles.payBarBg}>
+                <View
+                  style={[
+                    styles.payBarFill,
+                    {
+                      width: `${pagoPct}%`,
+                      backgroundColor: esCancelado
+                        ? colors.outline
+                        : pagoPct >= 100
+                          ? colors.tertiary
+                          : colors.primaryContainer,
+                    },
+                  ]}
+                />
+              </View>
+              <Text style={styles.payProgressCaption}>
+                {formatDual(abonado)} de {formatDual(total)}
+              </Text>
             </View>
             <View style={styles.paymentRow}>
               <Text style={styles.paymentLabel}>Monto total:</Text>
@@ -250,6 +583,66 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               </Text>
             </View>
           </View>
+        </Card>
+
+        {/* Historial de Abonos Multi-moneda */}
+        <Card style={styles.card}>
+          <View style={styles.abonosHeader}>
+            <View style={styles.abonosTitleRow}>
+              <MaterialIcons name="receipt-long" size={20} color={colors.primary} />
+              <Text style={styles.cardTitle}>Historial de Abonos ({pagos.length})</Text>
+            </View>
+            {!esPagado && !esCancelado ? (
+              <TouchableOpacity
+                style={styles.addAbonoBtn}
+                onPress={abrirModalAbono}
+                disabled={saving}
+                activeOpacity={0.7}
+                accessibilityRole="button"
+                accessibilityLabel="Registrar Abono"
+              >
+                <MaterialIcons name="add" size={16} color={colors.onPrimaryContainer} />
+                <Text style={styles.addAbonoBtnText}>Registrar Abono</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {loadingPagos ? (
+            <Text style={styles.abonoEmptyText}>Cargando pagos...</Text>
+          ) : pagos.length === 0 ? (
+            <Text style={styles.abonoEmptyText}>No hay abonos registrados para este pedido.</Text>
+          ) : (
+            pagos.map((p, i) => (
+              <View
+                key={p.id_pago || i}
+                style={[styles.abonoRow, i < pagos.length - 1 && styles.abonoRowBorder]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.abonoMethod}>
+                    {p.metodo_pago || 'Pago'} · {p.moneda || 'USD'}
+                  </Text>
+                  <Text style={styles.abonoMeta}>
+                    {String(p.fecha_pago || '').slice(0, 10) || '—'}
+                    {p.referencia ? ` · Ref: ${p.referencia}` : ''}
+                    {p.Usuario?.nombre ? ` · ${p.Usuario.nombre}` : ''}
+                  </Text>
+                  {p.observaciones ? (
+                    <Text style={styles.abonoObs}>{p.observaciones}</Text>
+                  ) : null}
+                </View>
+                <View style={styles.abonoAmounts}>
+                  <Text style={styles.abonoOrig}>
+                    {formatMontoMoneda(p.monto_original ?? p.monto_usd, p.moneda || 'USD')}
+                  </Text>
+                  {p.moneda && p.moneda !== 'USD' ? (
+                    <Text style={styles.abonoUsd}>
+                      ≈ ${parseFloat(p.monto_usd || 0).toFixed(2)}
+                    </Text>
+                  ) : null}
+                </View>
+              </View>
+            ))
+          )}
         </Card>
 
         {/* Recetas del Pedido */}
@@ -313,6 +706,154 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
           style={{ marginTop: spacing.md }}
         />
       </CenterModal>
+
+      {/* SheetModal: Registrar Abono Multi-moneda */}
+      <SheetModal
+        visible={showAbonoModal}
+        onClose={() => !saving && setShowAbonoModal(false)}
+        title="Registrar Abono"
+      >
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <Input
+            label={`Monto (${abonoMoneda})`}
+            value={abonoMonto}
+            onChangeText={setAbonoMonto}
+            placeholder="0.00"
+            keyboardType="decimal-pad"
+          />
+
+          <Text style={styles.sheetLabel}>Moneda</Text>
+          <View style={styles.chipsRow}>
+            {MONEDAS.map((m) => {
+              const active = abonoMoneda === m;
+              return (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.chip, active && styles.chipActive]}
+                  onPress={() => setAbonoMoneda(m)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{m}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Text style={styles.sheetLabel}>Método de Pago</Text>
+          <View style={styles.chipsRow}>
+            {METODOS_PAGO.map((met) => {
+              const active = abonoMetodo === met;
+              return (
+                <TouchableOpacity
+                  key={met}
+                  style={[styles.chip, active && styles.chipActive]}
+                  onPress={() => setAbonoMetodo(met)}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{met}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <Input
+            label="Referencia (opcional)"
+            value={abonoReferencia}
+            onChangeText={setAbonoReferencia}
+            placeholder="Ej. 00123456"
+          />
+
+          <Input
+            label="Observaciones (opcional)"
+            value={abonoObs}
+            onChangeText={setAbonoObs}
+            placeholder="Nota del pago..."
+          />
+
+          <View style={styles.sheetActions}>
+            <Button
+              title="Cancelar"
+              variant="outline"
+              onPress={() => setShowAbonoModal(false)}
+              disabled={saving}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Guardar Abono"
+              variant="primary"
+              onPress={handleRegistrarAbono}
+              loading={saving}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </ScrollView>
+      </SheetModal>
+
+      {/* SheetModal: Cancelar Pedido */}
+      <SheetModal
+        visible={showCancelarModal}
+        onClose={() => !saving && setShowCancelarModal(false)}
+        title={`Cancelar Pedido #${pedido.id_pedido}`}
+      >
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <Input
+            label="Motivo de cancelación"
+            value={cancelMotivo}
+            onChangeText={setCancelMotivo}
+            placeholder="Ej. Cliente reprogramó entrega..."
+            multiline
+            autoCapitalize="sentences"
+          />
+
+          {puedeReintegrar ? (
+            <TouchableOpacity
+              style={styles.checkRow}
+              onPress={() => setReintegrarInv((prev) => !prev)}
+              activeOpacity={0.7}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: reintegrarInv }}
+            >
+              <MaterialIcons
+                name={reintegrarInv ? 'check-box' : 'check-box-outline-blank'}
+                size={24}
+                color={reintegrarInv ? colors.primary : colors.outline}
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.checkTitle}>Reintegrar inventario (reversa FIFO)</Text>
+                <Text style={styles.checkSub}>
+                  Devuelve a los lotes los ingredientes descontados al pasar a cocina.
+                </Text>
+              </View>
+            </TouchableOpacity>
+          ) : null}
+
+          <View style={styles.sheetActions}>
+            <Button
+              title="Volver"
+              variant="outline"
+              onPress={() => setShowCancelarModal(false)}
+              disabled={saving}
+              style={{ flex: 1 }}
+            />
+            <TouchableOpacity
+              style={[styles.confirmCancelBtn, saving && { opacity: 0.6 }]}
+              onPress={handleCancelarPedido}
+              disabled={saving}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Confirmar Cancelación"
+            >
+              <Text style={styles.confirmCancelText}>
+                {saving ? 'Cancelando...' : 'Confirmar Cancelación'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      </SheetModal>
     </ScreenWrapper>
   );
 };
@@ -334,8 +875,98 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'flex-start',
   },
-  orderId: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
-  orderDates: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
+  orderId: { ...typography.headlineMd, ...tabularNums, fontSize: 20, color: colors.onSurface },
+  orderDates: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant, fontSize: 11 },
+  cancelledBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.errorContainer,
+    borderWidth: 1,
+    borderColor: `${colors.error}45`,
+    padding: spacing.md,
+    borderRadius: borderRadius.lg,
+  },
+  cancelledTitle: {
+    ...typography.labelBold,
+    color: colors.onErrorContainer,
+    fontSize: 14,
+  },
+  cancelledSub: {
+    ...typography.metadata,
+    color: colors.onErrorContainer,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  stepperCard: {
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.sm,
+    borderRadius: borderRadius.lg,
+  },
+  stepperRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  stepItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+  },
+  stepConnector: {
+    flex: 1,
+    height: 2,
+  },
+  stepConnectorSpacer: {
+    flex: 1,
+  },
+  stepConnectorActive: {
+    backgroundColor: colors.tertiary,
+  },
+  stepConnectorIdle: {
+    backgroundColor: colors.outlineVariant,
+  },
+  stepCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+  },
+  stepCircleDone: {
+    backgroundColor: colors.tertiary,
+    borderColor: colors.tertiary,
+  },
+  stepCircleCurrent: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primary,
+  },
+  stepCircleIdle: {
+    backgroundColor: colors.surfaceContainerHigh,
+    borderColor: colors.outlineVariant,
+  },
+  stepLabel: {
+    ...typography.metadata,
+    fontFamily: fonts.interMedium,
+    color: colors.onSurfaceVariant,
+    fontSize: 10,
+    lineHeight: 13,
+    textAlign: 'center',
+    paddingHorizontal: 2,
+  },
+  stepLabelDone: {
+    fontFamily: fonts.interSemiBold,
+    color: colors.tertiary,
+  },
+  stepLabelCurrent: {
+    fontFamily: fonts.interBold,
+    color: colors.primary,
+  },
   actionButtonsRow: {
     flexDirection: 'row',
     gap: spacing.sm,
@@ -400,7 +1031,7 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   clientDetailRow: { paddingTop: 4, gap: 2 },
-  clientName: { ...typography.bodySm, fontWeight: '700', color: colors.onSurface, fontSize: 15 },
+  clientName: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface, fontSize: 15 },
   clientMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
   deliveryBadge: {
     flexDirection: 'row',
@@ -414,9 +1045,48 @@ const styles = StyleSheet.create({
   deliveryText: { ...typography.metadata, color: colors.onSurface, fontSize: 12 },
   paymentGrid: { gap: 6, paddingTop: 4 },
   paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  payProgressBox: {
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: borderRadius.md,
+    padding: 10,
+    gap: 6,
+    marginVertical: 2,
+  },
+  payProgressHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  payProgressLabel: {
+    ...typography.metadata,
+    fontFamily: fonts.interSemiBold,
+    color: colors.onSurfaceVariant,
+    fontSize: 12,
+  },
+  payProgressPct: {
+    ...typography.labelBold,
+    ...tabularNums,
+    fontSize: 12,
+  },
+  payBarBg: {
+    height: 8,
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surfaceContainerHigh,
+    overflow: 'hidden',
+  },
+  payBarFill: {
+    height: '100%',
+    borderRadius: borderRadius.full,
+  },
+  payProgressCaption: {
+    ...typography.metadata,
+    ...tabularNums,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+  },
   paymentLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
-  paymentValue: { ...typography.bodySm, color: colors.onSurface, fontSize: 12 },
-  paymentValueBold: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
+  paymentValue: { ...typography.bodySm, ...tabularNums, color: colors.onSurface, fontSize: 12 },
+  paymentValueBold: { ...typography.labelBold, ...tabularNums, color: colors.onSurface, fontSize: 13 },
   balanceRow: {
     borderTopWidth: 1,
     borderTopColor: colors.surfaceVariant,
@@ -424,7 +1094,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   balanceLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  balanceValue: { ...typography.headlineMd, fontSize: 15 },
+  balanceValue: { ...typography.headlineMd, ...tabularNums, fontSize: 15 },
   recipeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -433,7 +1103,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.surfaceVariant,
   },
-  recipeName: { ...typography.bodySm, fontWeight: '600', color: colors.onSurface },
+  recipeName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   recipePriceSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   recipeSubtotal: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
   totalOrderBox: {
@@ -463,4 +1133,172 @@ const styles = StyleSheet.create({
   phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
   stockErrorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   stockErrorDesc: { ...typography.bodySm, color: colors.onSurface, lineHeight: 20, flex: 1 },
+  quickActionWa: {
+    backgroundColor: `${colors.tertiaryContainer}35`,
+    borderWidth: 1,
+    borderColor: colors.tertiary,
+  },
+  quickActionWaText: {
+    ...typography.buttonText,
+    color: colors.tertiary,
+    fontSize: 13,
+  },
+  quickActionCancel: {
+    backgroundColor: colors.errorContainer,
+    borderWidth: 1,
+    borderColor: `${colors.error}40`,
+  },
+  quickActionCancelText: {
+    ...typography.buttonText,
+    color: colors.error,
+    fontSize: 13,
+  },
+  abonosHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surfaceVariant,
+    paddingBottom: 6,
+  },
+  abonosTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+  },
+  addAbonoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.primaryContainer,
+    paddingHorizontal: 10,
+    minHeight: 36,
+    borderRadius: borderRadius.full,
+  },
+  addAbonoBtnText: {
+    ...typography.labelBold,
+    color: colors.onPrimaryContainer,
+    fontSize: 12,
+  },
+  abonoEmptyText: {
+    ...typography.bodySm,
+    color: colors.onSurfaceVariant,
+    paddingVertical: spacing.xs,
+  },
+  abonoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingVertical: 8,
+  },
+  abonoRowBorder: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.surfaceVariant,
+  },
+  abonoMethod: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+  },
+  abonoMeta: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  abonoObs: {
+    ...typography.metadata,
+    color: colors.outline,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  abonoAmounts: {
+    alignItems: 'flex-end',
+  },
+  abonoOrig: {
+    ...typography.labelBold,
+    color: colors.tertiary,
+    fontSize: 13,
+  },
+  abonoUsd: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+  },
+  sheetLabel: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    marginBottom: spacing.xs,
+  },
+  chipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: spacing.md,
+  },
+  chip: {
+    paddingHorizontal: 12,
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+  },
+  chipActive: {
+    backgroundColor: colors.primaryContainer,
+    borderColor: colors.primaryContainer,
+  },
+  chipText: {
+    ...typography.labelCaption,
+    color: colors.onSurfaceVariant,
+    fontSize: 12,
+  },
+  chipTextActive: {
+    ...typography.labelBold,
+    color: colors.onPrimaryContainer,
+    fontSize: 12,
+  },
+  sheetActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+    padding: spacing.sm,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surfaceContainerLow,
+    marginBottom: spacing.md,
+  },
+  checkTitle: {
+    ...typography.labelBold,
+    color: colors.onSurface,
+    fontSize: 13,
+  },
+  checkSub: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  confirmCancelBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: borderRadius.lg,
+    backgroundColor: colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+  },
+  confirmCancelText: {
+    ...typography.buttonText,
+    color: colors.onError,
+    fontSize: 14,
+  },
 });

@@ -33,6 +33,8 @@ export const ENDPOINTS = {
   PEDIDOS_ENTREGADOS: "/api/pedidos?estado_entrega=Entregado&limit=200",
   PEDIDO_BY_ID: (id) => `/api/pedidos/${id}`,
   PEDIDO_ESTADO: (id) => `/api/pedidos/${id}/estado`,
+  PEDIDO_PAGOS: (id) => `/api/pedidos/${id}/pagos`,
+  PEDIDO_CANCELAR: (id) => `/api/pedidos/${id}/cancelar`,
 
   // Inventory
   INVENTARIO: "/api/inventario/ingredientes",
@@ -40,6 +42,7 @@ export const ENDPOINTS = {
   INVENTARIO_ALERTAS: "/api/inventario/alertas",
   LOTES: "/api/inventario/lotes",
   AJUSTE_INVENTARIO: "/api/inventario/ajuste",
+  INVENTARIO_MOVIMIENTOS: "/api/inventario/movimientos",
 
   // Proveedores
   PROVEEDORES: "/api/proveedores",
@@ -49,6 +52,8 @@ export const ENDPOINTS = {
   REPORTES_MERMAS: "/api/reportes/mermas",
   REPORTES_TRAZABILIDAD: "/api/reportes/trazabilidad",
   REPORTES_BALANCE: "/api/reportes/balance-pedidos",
+  REPORTES_CIERRE_CAJA: "/api/reportes/cierre-caja",
+  REPORTES_AGENDA_PRODUCCION: "/api/reportes/agenda-produccion",
 
   // Recipes
   RECETAS: "/api/recetas",

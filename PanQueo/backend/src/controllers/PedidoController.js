@@ -1,9 +1,11 @@
-const { Pedido, Cliente, Receta, DetallePedido } = require('../models');
+const { Pedido, Cliente, Receta, DetallePedido, PagoPedido, Usuario } = require('../models');
 const FIFOService = require('../services/FIFOService');
+const TasaCambioService = require('../services/TasaCambioService');
 const sequelize = require('../config/database');
 
 const ESTADOS_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
 const ESTADOS_PAGO = ['Pendiente', 'Abonado', 'Pagado'];
+const MONEDAS_PAGO = new Set(['USD', 'Bs', 'EUR']);
 const TRANSICIONES_VALIDAS = {
   'Por Preparar': 'En Cocina',
   'En Cocina': 'Listo',
@@ -367,10 +369,12 @@ exports.cambiarEstado = async (req, res) => {
 
       if (estado_entrega === 'En Cocina') {
         try {
+          const usuarioId = req.usuario?.id_usuario ?? req.user?.id;
           await FIFOService.consumirIngredientes(pedido.id_pedido, {
             transaction,
             pedido,
             skipPedidoSave: true,
+            ...(usuarioId != null ? { usuarioId } : {}),
           });
         } catch (fifoError) {
           await transaction.rollback();
@@ -434,5 +438,217 @@ exports.cambiarEstado = async (req, res) => {
   } catch (error) {
     await transaction.rollback();
     res.status(500).json({ status: 'error', message: 'Error al actualizar estado' });
+  }
+};
+
+exports.listarPagos = async (req, res) => {
+  try {
+    const pedido = await Pedido.findByPk(req.params.id);
+    if (!pedido) {
+      return res.status(404).json({ status: 'error', message: 'Pedido no encontrado' });
+    }
+
+    const pagos = await PagoPedido.findAll({
+      where: { id_pedido: pedido.id_pedido },
+      include: [{ model: Usuario, attributes: ['nombre', 'apellido'] }],
+      order: [['fecha_pago', 'ASC'], ['id_pago', 'ASC']],
+    });
+
+    const totalAbonadoUsd = pagos.length > 0
+      ? redondear2(pagos.reduce((sum, p) => sum + parseFloat(p.monto_usd || 0), 0))
+      : redondear2(parseFloat(pedido.monto_abonado || 0));
+    const costoTotal = redondear2(parseFloat(pedido.costo_total || 0));
+    const saldoPendienteUsd = redondear2(Math.max(0, costoTotal - totalAbonadoUsd));
+
+    res.json({
+      status: 'success',
+      data: {
+        pagos,
+        total_abonado_usd: totalAbonadoUsd,
+        saldo_pendiente_usd: saldoPendienteUsd,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Error al listar pagos del pedido' });
+  }
+};
+
+exports.registrarPago = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const {
+      monto,
+      moneda = 'USD',
+      metodo_pago,
+      referencia,
+      observaciones,
+    } = req.body || {};
+
+    const montoNum = parseFloat(monto);
+    if (!Number.isFinite(montoNum) || montoNum <= 0) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'El monto debe ser mayor a cero' });
+    }
+
+    const monedaNorm = String(moneda || 'USD').trim();
+    if (!MONEDAS_PAGO.has(monedaNorm)) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'Moneda inválida (use USD, Bs o EUR)' });
+    }
+
+    const metodoNorm = String(metodo_pago || '').trim();
+    if (!metodoNorm) {
+      await transaction.rollback();
+      return res.status(400).json({ status: 'error', message: 'El método de pago es requerido' });
+    }
+
+    let montoUsd = redondear2(montoNum);
+    let tasaBcvUsada = null;
+
+    if (monedaNorm === 'Bs' || monedaNorm === 'EUR') {
+      const tasaReg = await TasaCambioService.obtenerTasaVigente();
+      const tasaUsd = tasaReg ? parseFloat(tasaReg.valor_bs_por_usd) : NaN;
+      const tasaEur = tasaReg ? parseFloat(tasaReg.valor_bs_por_eur) : NaN;
+
+      if (monedaNorm === 'Bs') {
+        if (!Number.isFinite(tasaUsd) || tasaUsd <= 0) {
+          await transaction.rollback();
+          return res.status(400).json({
+            status: 'error',
+            message: 'No existe tasa BCV vigente para convertir Bs a USD',
+          });
+        }
+        tasaBcvUsada = tasaUsd;
+        montoUsd = redondear2(montoNum / tasaUsd);
+      } else {
+        if (!Number.isFinite(tasaUsd) || tasaUsd <= 0 || !Number.isFinite(tasaEur) || tasaEur <= 0) {
+          await transaction.rollback();
+          return res.status(400).json({
+            status: 'error',
+            message: 'No existe tasa BCV vigente (USD/EUR) para convertir EUR a USD',
+          });
+        }
+        tasaBcvUsada = tasaEur;
+        montoUsd = redondear2(montoNum * (tasaEur / tasaUsd));
+      }
+    }
+
+    const pedido = await Pedido.findByPk(req.params.id, {
+      transaction,
+      lock: transaction.LOCK?.UPDATE,
+    });
+    if (!pedido) {
+      await transaction.rollback();
+      return res.status(404).json({ status: 'error', message: 'Pedido no encontrado' });
+    }
+    if (pedido.estado_entrega === 'Cancelado') {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: 'No se pueden registrar pagos en un pedido Cancelado',
+      });
+    }
+
+    const pago = await PagoPedido.create(
+      {
+        id_pedido: pedido.id_pedido,
+        monto_usd: montoUsd,
+        monto_original: redondear2(montoNum),
+        moneda: monedaNorm,
+        tasa_bcv_usada: tasaBcvUsada,
+        metodo_pago: metodoNorm,
+        referencia: referencia ? String(referencia).trim() : null,
+        observaciones: observaciones ? String(observaciones).trim() : null,
+        usuario_id: req.usuario?.id_usuario ?? req.user?.id ?? null,
+        fecha_pago: new Date(),
+      },
+      { transaction }
+    );
+
+    const todosPagos = await PagoPedido.findAll({
+      where: { id_pedido: pedido.id_pedido },
+      attributes: ['monto_usd'],
+      transaction,
+    });
+    const totalAbonado = redondear2(
+      todosPagos.reduce((sum, p) => sum + parseFloat(p.monto_usd || 0), 0)
+    );
+    const costoTotal = redondear2(parseFloat(pedido.costo_total) || 0);
+
+    // Respeta CHECK (monto_abonado <= costo_total) en PostgreSQL; el detalle exacto queda en pagos_pedido
+    pedido.monto_abonado = costoTotal > 0 ? redondear2(Math.min(totalAbonado, costoTotal)) : 0;
+    if (totalAbonado >= costoTotal && (costoTotal > 0 || totalAbonado > 0)) {
+      pedido.estado_pago = 'Pagado';
+    } else if (totalAbonado > 0) {
+      pedido.estado_pago = 'Abonado';
+    } else {
+      pedido.estado_pago = 'Pendiente';
+    }
+
+    await pedido.save({ transaction });
+    await transaction.commit();
+
+    res.status(201).json({
+      status: 'success',
+      data: {
+        pago,
+        pedido: {
+          id_pedido: pedido.id_pedido,
+          monto_abonado: parseFloat(pedido.monto_abonado),
+          estado_pago: pedido.estado_pago,
+          costo_total: parseFloat(pedido.costo_total),
+        },
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    res.status(500).json({ status: 'error', message: 'Error al registrar pago del pedido' });
+  }
+};
+
+exports.cancelar = async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const { reintegrar_inventario = true, motivo = '' } = req.body || {};
+
+    const pedido = await Pedido.findByPk(req.params.id, {
+      transaction,
+      lock: transaction.LOCK?.UPDATE,
+    });
+    if (!pedido) {
+      await transaction.rollback();
+      return res.status(404).json({ status: 'error', message: 'Pedido no encontrado' });
+    }
+    if (pedido.estado_entrega === 'Cancelado' || pedido.estado_entrega === 'Entregado') {
+      await transaction.rollback();
+      return res.status(400).json({
+        status: 'error',
+        message: `No se puede cancelar un pedido en estado "${pedido.estado_entrega}"`,
+      });
+    }
+
+    const resultadoFifo = await FIFOService.revertirConsumoPedido(pedido.id_pedido, {
+      transaction,
+      reintegrar: reintegrar_inventario !== false,
+      motivo: String(motivo || '').trim(),
+      usuarioId: req.usuario?.id_usuario ?? req.user?.id ?? null,
+    });
+
+    pedido.estado_entrega = 'Cancelado';
+    await pedido.save({ transaction });
+    await transaction.commit();
+
+    res.json({
+      status: 'success',
+      message: 'Pedido cancelado correctamente',
+      data: {
+        pedido,
+        reintegrado: resultadoFifo.reintegrado,
+        lotes_afectados: resultadoFifo.lotes_afectados,
+      },
+    });
+  } catch (error) {
+    await transaction.rollback();
+    res.status(500).json({ status: 'error', message: 'Error al cancelar pedido' });
   }
 };

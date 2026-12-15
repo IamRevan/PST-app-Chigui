@@ -150,7 +150,19 @@ function resetSessionState() {
     window.__pqTasaTimer = null;
   }
   PQ_CALC = { recetas: [], recetaId: null, costo: null, qty: 1, margin: 35 };
-  PQ_REP = { tab: 'produccion', produccion: null, mermas: null, trazabilidad: null, balance: null, historial: null };
+  PQ_REP = {
+    tab: 'produccion',
+    produccion: null,
+    mermas: null,
+    trazabilidad: null,
+    balance: null,
+    historial: null,
+    cierreFecha: fechaLocalYMD(),
+    cierreCaja: null,
+    agendaDias: 7,
+    agenda: null,
+  };
+  PQ_ORDER_DETAIL_CACHE = null;
   PQ_PEDIDO = { cliente: null, lineas: {} };
   PQ_NUEVA_RECETA.id = null;
   PQ_NUEVA_RECETA.ingredientes = [];
@@ -352,10 +364,7 @@ function initEventListeners() {
     invFilters.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
-      invFilters.querySelectorAll('button').forEach(b => {
-        b.className = 'inactive-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-all shadow-sm text-xs';
-      });
-      btn.className = 'active-pill px-3 py-1 rounded-full font-label-bold text-label-bold whitespace-nowrap transition-all shadow-sm text-xs';
+      invFilters.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
       activeInventoryFilter = btn.dataset.filter || 'all';
       renderInventory();
     });
@@ -367,12 +376,19 @@ function initEventListeners() {
     ordFilters.addEventListener('click', (e) => {
       const btn = e.target.closest('button');
       if (!btn) return;
-      ordFilters.querySelectorAll('button').forEach(b => {
-        b.className = 'px-3 py-1 rounded-full bg-surface-container-highest text-on-surface-variant font-label-bold text-label-bold whitespace-nowrap hover:bg-secondary-container/50 transition-colors text-xs';
-      });
-      btn.className = 'px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label-bold text-label-bold whitespace-nowrap text-xs';
+      ordFilters.querySelectorAll('button').forEach(b => b.classList.toggle('active', b === btn));
       activeOrderFilter = btn.dataset.filter || 'all';
       renderOrders();
+    });
+  }
+
+  // Notifications filter pills
+  const notifFilters = document.getElementById('notificaciones-filters');
+  if (notifFilters) {
+    notifFilters.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (!btn) return;
+      renderNotificacionesPage(btn.dataset.filter || 'all');
     });
   }
 }
@@ -786,6 +802,20 @@ function processAuthUrlActions() {
 }
 
 // ========== VIEW NAVIGATION & TABS ==========
+const TAB_TITLES = {
+  dashboard: 'Dashboard',
+  inventory: 'Inventario y Lotes',
+  orders: 'Pedidos',
+  clients: 'Clientes',
+  profile: 'Perfil y Tasa BCV',
+  productos: 'Productos',
+  compras: 'Listas de Compra',
+  reportes: 'Reportes',
+  calculadora: 'Calculadora de Precios',
+  usuarios: 'Usuarios y Roles',
+  notificaciones: 'Alertas',
+};
+
 function switchTab(tabId) {
   document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
   const target = document.getElementById('tab-' + tabId) || document.getElementById('tab-dashboard');
@@ -796,10 +826,14 @@ function switchTab(tabId) {
     if (btn.dataset.tab === tabId) btn.classList.add('active');
   });
 
-  // Sincronizar el item activo del sidebar de escritorio
+  // Sincronizar el item activo del sidebar de escritorio y el título de sección
   document.querySelectorAll('.pq-sidebar .pq-nav-item[data-tab]').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tabId);
   });
+  const bellBtn = document.getElementById('pq-topbar-notifs-btn');
+  if (bellBtn) bellBtn.classList.toggle('is-active', tabId === 'notificaciones');
+  const sectionTitle = document.getElementById('pq-topbar-section');
+  if (sectionTitle) sectionTitle.textContent = TAB_TITLES[tabId] || 'Dashboard';
 
   document.querySelectorAll('.full-screen-view.active').forEach(v => v.classList.remove('active'));
   renderTab(tabId);
@@ -973,8 +1007,8 @@ function openAdminUsers() {
     showToast('No tienes permisos para gestionar usuarios.', 'error');
     return;
   }
-  openView('view-admin-users');
-  renderAdminUsers();
+  closeSheets();
+  switchTab('usuarios');
 }
 
 async function renderAdminUsers() {
@@ -1104,10 +1138,10 @@ function showToast(message, type = 'info', icon = null) {
   toast.appendChild(textEl);
   container.appendChild(toast);
   setTimeout(() => {
-    toast.style.transition = 'opacity 0.25s, transform 0.25s';
+    toast.style.transition = 'opacity 160ms ease-in, transform 160ms ease-in';
     toast.style.opacity = '0';
-    toast.style.transform = 'translateY(8px)';
-    setTimeout(() => toast.remove(), 260);
+    toast.style.transform = 'translateY(6px) scale(0.98)';
+    setTimeout(() => toast.remove(), 170);
   }, 3200);
 }
 
@@ -1347,15 +1381,15 @@ function fmtMoney(usd) {
 function fmtMoneyHTML(usd) {
   const usdNum = parseFloat(usd || 0);
   if (PQ_CURRENCY.mode === 'usd') {
-    return `<span>$ ${usdNum.toFixed(2)}</span>`;
+    return `<span class="pq-money">$ ${usdNum.toFixed(2)}</span>`;
   }
   if (!tasaTrabajo()) {
-    return `<span>$ ${usdNum.toFixed(2)}</span>`;
+    return `<span class="pq-money">$ ${usdNum.toFixed(2)}</span>`;
   }
   if (PQ_CURRENCY.mode === 'bs') {
-    return `<span>${fmtBs(usdNum)}</span>`;
+    return `<span class="pq-money">${fmtBs(usdNum)}</span>`;
   }
-  return `<span class="pq-money-dual"><span>$ ${usdNum.toFixed(2)}</span><span class="pq-money-bs">${fmtBs(usdNum)}</span></span>`;
+  return `<span class="pq-money pq-money-dual"><span>$ ${usdNum.toFixed(2)}</span><span class="pq-money-bs">${fmtBs(usdNum)}</span></span>`;
 }
 
 // ---------- SHEETS (bottom-sheet móvil / modal desktop) ----------
@@ -1514,151 +1548,258 @@ async function saveTasa() {
   }
 }
 
-// ---------- NOTIFICACIONES (alertas FEFO reales) ----------
-async function openAlertsSheet() {
+// ---------- NOTIFICACIONES (Centro de Alertas FEFO y Stock) ----------
+let activeNotifFilter = 'all';
+
+function openAlertsSheet() {
   if (!isLoggedIn) return;
-  updateAlertBadges(0); // optimista: se reactualiza tras la consulta
-  const body = document.getElementById('pq-notifs-body');
-  if (body) body.innerHTML = getLoadingHTML();
-  openSheet('sheet-notifs');
-  try {
-    const res = await apiFetch('/inventario/alertas');
-    const data = res?.data || {};
-    const venc = Array.isArray(data.proximosAVencer) ? data.proximosAVencer : [];
-    const bajo = Array.isArray(data.stockBajo) ? data.stockBajo : [];
-    if (body) {
-      body.innerHTML = (venc.length + bajo.length) === 0
-        ? getEmptyHTML('Sin alertas activas. Cocina bajo control.')
-        : `
-        ${bajo.length ? `<h4 style="font-size:12px;color:var(--pq-on-surface-muted);text-transform:uppercase;margin:8px 0;">Stock bajo (${bajo.length})</h4>
-        ${bajo.map(a => `
-          <div style="display:flex;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:12px;background:var(--pq-error-container);color:var(--pq-on-error-container);margin-bottom:6px;font-size:13px;">
-            <span style="font-weight:600;">${escapeHtml(a.nombre || a.ingrediente || 'Ingrediente')}</span>
-            <span style="font-weight:700;">${parseFloat(a.stockActual ?? a.cantidad ?? 0)} ${escapeHtml(a.unidad || '')}</span>
-          </div>`).join('')}` : ''}
-        ${venc.length ? `<h4 style="font-size:12px;color:var(--pq-on-surface-muted);text-transform:uppercase;margin:12px 0 8px;">Lotes por vencer ≤ 7 días (${venc.length})</h4>
-        ${venc.map(a => `
-          <div style="display:flex;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:12px;background:var(--pq-surface-1);margin-bottom:6px;font-size:13px;">
-            <div>
-              <div style="font-weight:600;">${escapeHtml(a.ingrediente || 'Lote')}</div>
-              <div style="font-size:11px;color:var(--pq-on-surface-muted);">${parseFloat(a.cantidad || 0)} ${escapeHtml(a.unidad || '')} · vence ${escapeHtml(a.fechaVencimiento || '—')}</div>
-            </div>
-            <span style="font-weight:700;color:var(--pq-warn-text);white-space:nowrap;">${Number(a.diasRestantes) === 0 ? 'HOY' : `${Number(a.diasRestantes) || 0}d`}</span>
-          </div>`).join('')}` : ''}
-      `;
-    }
-    updateAlertBadges(venc.length + bajo.length);
-  } catch (err) {
-    if (body) body.innerHTML = getErrorHTML('No se pudieron cargar las alertas.', 'openAlertsSheet()');
-  }
+  closeSheets();
+  switchTab('notificaciones');
 }
 
 function updateAlertBadges(total) {
-  ['pq-nav-alert-badge', 'pq-nav-alert-badge-2'].forEach(id => {
+  const count = Math.max(0, Number(total) || 0);
+  const label = count > 99 ? '99+' : String(count);
+  ['pq-nav-alert-badge', 'pq-topbar-alert-badge'].forEach(id => {
     const badge = document.getElementById(id);
     if (!badge) return;
-    if (total > 0) {
-      badge.textContent = total;
+    if (count > 0) {
+      badge.textContent = label;
       badge.classList.remove('hidden');
     } else {
       badge.classList.add('hidden');
     }
   });
+  const bellBtn = document.getElementById('pq-topbar-notifs-btn');
+  if (bellBtn) {
+    const ctxText = count > 0
+      ? `Notificaciones y alertas: ${count} ${count === 1 ? 'activa' : 'activas'}`
+      : 'Sin alertas activas';
+    bellBtn.setAttribute('aria-label', ctxText);
+    bellBtn.setAttribute('title', ctxText);
+  }
 }
 
-// ---------- MÓDULOS SIDEBAR (compras / recetas) ----------
-async function openAuthedModule(name) {
+async function renderNotificacionesPage(filter = null) {
+  if (!isLoggedIn) return;
+  if (filter) {
+    activeNotifFilter = filter;
+    document.querySelectorAll('#notificaciones-filters button').forEach(b => {
+      b.classList.toggle('active', (b.dataset.filter || 'all') === activeNotifFilter);
+    });
+  }
+  const body = document.getElementById('notificaciones-page-body');
+  if (!body) return;
+  body.innerHTML = getLoadingHTML(4);
+
+  try {
+    const res = await apiFetch('/inventario/alertas');
+    const data = res?.data || {};
+    const venc = Array.isArray(data.proximosAVencer) ? data.proximosAVencer : [];
+    const bajo = Array.isArray(data.stockBajo) ? data.stockBajo : [];
+    const total = venc.length + bajo.length;
+    const criticos = venc.filter(a => Number(a.diasRestantes ?? 0) <= 3).length;
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+    setVal('notif-kpi-criticos', criticos);
+    setVal('notif-kpi-proximos', venc.length);
+    setVal('notif-kpi-stock', bajo.length);
+    updateAlertBadges(total);
+
+    const showVenc = activeNotifFilter === 'all' || activeNotifFilter === 'expiring';
+    const showBajo = activeNotifFilter === 'all' || activeNotifFilter === 'low';
+    const visibleVenc = showVenc ? venc : [];
+    const visibleBajo = showBajo ? bajo : [];
+
+    if (visibleVenc.length + visibleBajo.length === 0) {
+      body.innerHTML = getEmptyHTML(
+        total === 0 ? 'Sin alertas activas. Cocina e inventario bajo control.' : 'No hay alertas en esta categoría.',
+        {
+          icon: 'verified',
+          title: total === 0 ? 'Todo al día' : 'Sin alertas filtradas',
+          actionLabel: total > 0 ? 'Ver todas' : '',
+          actionOnclick: total > 0 ? "renderNotificacionesPage('all')" : '',
+        }
+      );
+      return;
+    }
+
+    const vencCards = visibleVenc.map(a => {
+      const ingId = Number(a.ingrediente?.id_ingrediente || a.id_ingrediente || 0);
+      const loteId = Number(a.id_lote || 0);
+      const nombre = escapeHtml(a.ingrediente?.nombre_ing || a.ingrediente || 'Ingrediente');
+      const unidad = escapeHtml(a.ingrediente?.unidad_medida || a.unidad || '');
+      const dias = Number(a.diasRestantes ?? 0);
+      const isCrit = dias <= 3;
+      const diasLabel = dias <= 0 ? 'Vence hoy' : `${dias}d restantes`;
+      const fecha = escapeHtml(a.fechaVencimiento ? new Date(a.fechaVencimiento).toLocaleDateString('es-VE') : '—');
+      return `
+        <div class="pq-notif-card ${isCrit ? 'is-err' : 'is-warn'} pq-card-interactive" ${ingId > 0 ? `onclick="openIngredienteDetail(${ingId})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openIngredienteDetail(${ingId});}" role="button" tabindex="0"` : ''}>
+          <div class="pq-notif-card-head">
+            <div class="pq-notif-icon">
+              <span class="material-symbols-outlined" aria-hidden="true">${isCrit ? 'error' : 'schedule'}</span>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div class="pq-module-card-title">${nombre}</div>
+              <div class="pq-module-card-sub pq-num">Lote #${loteId || '—'} · ${parseFloat(a.cantidad || 0)} ${unidad}</div>
+            </div>
+            <span class="pq-badge ${isCrit ? 'pq-badge-err' : 'pq-badge-warn'}">${escapeHtml(diasLabel)}</span>
+          </div>
+          <div class="pq-notif-card-foot">
+            <span class="pq-num">Vence: ${fecha}</span>
+            ${ingId > 0 ? '<span class="pq-notif-link">Ver lotes <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;">arrow_forward</span></span>' : ''}
+          </div>
+        </div>`;
+    }).join('');
+
+    const bajoCards = visibleBajo.map(a => {
+      const ingId = Number(a.id_ingrediente || 0);
+      const nombre = escapeHtml(a.nombre_ing || a.nombre || 'Ingrediente');
+      const unidad = escapeHtml(a.unidad_medida || a.unidad || '');
+      const stock = parseFloat(a.stock_actual ?? a.stockActual ?? a.cantidad ?? 0);
+      const min = parseFloat(a.stock_minimo ?? 0);
+      const isOut = stock <= 0;
+      return `
+        <div class="pq-notif-card ${isOut ? 'is-err' : 'is-warn'} pq-card-interactive" ${ingId > 0 ? `onclick="openIngredienteDetail(${ingId})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openIngredienteDetail(${ingId});}" role="button" tabindex="0"` : ''}>
+          <div class="pq-notif-card-head">
+            <div class="pq-notif-icon">
+              <span class="material-symbols-outlined" aria-hidden="true">${isOut ? 'inventory_2' : 'warning'}</span>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <div class="pq-module-card-title">${nombre}</div>
+              <div class="pq-module-card-sub pq-num">Disponible: ${stock} ${unidad} · Mín: ${min} ${unidad}</div>
+            </div>
+            <span class="pq-badge ${isOut ? 'pq-badge-err' : 'pq-badge-warn'}">${isOut ? 'Sin Stock' : 'Stock Bajo'}</span>
+          </div>
+          <div class="pq-notif-card-foot">
+            <span>Reposición recomendada</span>
+            ${ingId > 0 ? '<span class="pq-notif-link">Ver lotes <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;">arrow_forward</span></span>' : ''}
+          </div>
+        </div>`;
+    }).join('');
+
+    body.innerHTML = vencCards + bajoCards;
+  } catch (err) {
+    body.innerHTML = getErrorHTML('No se pudieron cargar las alertas.', 'renderNotificacionesPage()');
+  }
+}
+
+// ---------- MÓDULOS DE PÁGINA COMPLETA (productos / compras / reportes) ----------
+async function openAuthedModule(name, subTab = null) {
   if (!isLoggedIn) return;
   if ((name === 'reportes' || name === 'compras') && !puedeGestionarCatalogo()) {
     showToast('No tienes permisos para acceder a este módulo.', 'error');
     return;
   }
+  closeSheets();
   if (name === 'reportes') {
+    if (subTab) PQ_REP.tab = subTab;
     updateRoleVisibility();
-    openSheet('sheet-reportes');
-    await openAuthedModuleReportes();
+    switchTab('reportes');
     return;
   }
-  const title = document.getElementById('pq-module-title');
-  const sub = document.getElementById('pq-module-sub');
-  const body = document.getElementById('pq-module-body');
-  body.innerHTML = getLoadingHTML();
-  openSheet('sheet-recetas');
+  if (name === 'compras') {
+    switchTab('compras');
+    return;
+  }
+  switchTab('productos');
+}
 
+async function renderProductosPage() {
+  const body = document.getElementById('productos-page-body');
+  if (!body) return;
+  body.innerHTML = getLoadingHTML(4);
   try {
-    if (name === 'recetas') {
-      if (title) title.textContent = 'Productos';
-      if (sub) sub.textContent = 'Catálogo de productos con sus ingredientes y costo neto.';
-      const res = await apiFetch('/recetas?limit=50');
-      const recetas = Array.isArray(res?.data) ? res.data : (res?.data?.recetas || res?.data?.items || []);
-      const canEdit = puedeGestionarCatalogo();
-      const canDelete = esAdminODev();
-      const nuevaBtn = canEdit ? `
-        <button type="button" onclick="openNuevaReceta()" style="width:100%;margin-bottom:12px;padding:11px;border:0;border-radius:12px;background:#785900;color:#fff;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
-          <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add</span> Nuevo Producto
-        </button>` : '';
-      if (recetas.length === 0) {
-        body.innerHTML = nuevaBtn + getEmptyHTML('No hay productos registrados todavía.');
-        return;
-      }
-      body.innerHTML = nuevaBtn + recetas.map(r => {
-        const rid = Number(r.id_receta);
-        const rName = escapeHtml(r.nombre_receta);
-        return `
-        <div style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--pq-surface-1);margin-bottom:6px;">
-          <div style="width:36px;height:36px;border-radius:10px;background:rgba(255,193,7,.2);display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-            <span class="material-symbols-outlined" aria-hidden="true" style="color:var(--pq-accent-text);">bakery_dining</span>
+    const res = await apiFetch('/recetas?limit=50');
+    const recetas = Array.isArray(res?.data) ? res.data : (res?.data?.recetas || res?.data?.items || []);
+    const canEdit = puedeGestionarCatalogo();
+    const canDelete = esAdminODev();
+    if (recetas.length === 0) {
+      body.innerHTML = getEmptyHTML('No hay productos registrados todavía.', {
+        icon: 'bakery_dining',
+        title: 'Catálogo vacío',
+        actionLabel: canEdit ? 'Nuevo Producto' : '',
+        actionOnclick: canEdit ? 'openNuevaReceta()' : '',
+      });
+      return;
+    }
+    body.innerHTML = recetas.map(r => {
+      const rid = Number(r.id_receta);
+      const rName = escapeHtml(r.nombre_receta);
+      const costoHtml = r.precio_sugerido != null ? fmtMoneyHTML(r.precio_sugerido) : '<span class="text-xs text-muted">Sin costo asignado</span>';
+      return `
+      <div class="pq-module-card pq-card-interactive">
+        <div class="pq-module-card-head">
+          <div class="pq-module-icon">
+            <span class="material-symbols-outlined" aria-hidden="true">bakery_dining</span>
           </div>
           <div style="flex:1;min-width:0;">
-            <div style="font-weight:600;font-size:13px;">${rName}</div>
-            <div style="font-size:11px;color:var(--pq-on-surface-muted);">${r.precio_sugerido != null ? `Costo: ${fmtMoneyHTML(r.precio_sugerido)} · ` : ''}${escapeHtml(r.instrucciones || '')}</div>
+            <div class="pq-module-card-title">${rName}</div>
+            <div class="pq-module-card-sub">${escapeHtml(r.instrucciones || 'Sin notas de preparación')}</div>
           </div>
-          <button type="button" class="pq-icon-btn" style="color:var(--pq-accent-text);" onclick="openRecetaDetalle(${rid})" title="Ver detalle / costo" aria-label="Ver detalle de ${rName}"><span class="material-symbols-outlined" aria-hidden="true">visibility</span></button>
-          ${canEdit ? `<button type="button" class="pq-icon-btn" style="color:var(--pq-accent-text);" onclick="openNuevaReceta(${rid})" title="Editar" aria-label="Editar ${rName}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>` : ''}
-          ${canDelete ? `<button type="button" class="pq-icon-btn" style="color:var(--pq-danger-text);" onclick="eliminarReceta(${rid})" title="Eliminar" aria-label="Eliminar ${rName}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>` : ''}
-        </div>`;
-      }).join('');
-    } else if (name === 'compras') {
-      if (title) title.textContent = 'Listas de Compra';
-      if (sub) sub.textContent = 'Arma tu lista, marca lo comprado y conviértela en lotes (RF-02).';
-      const res = await apiFetch('/compras/listas?limit=20');
-      const listas = Array.isArray(res?.data) ? res.data : (res?.data?.listas || res?.data?.items || []);
-      const canMutateCompras = esAdminODev();
-      const nuevaBtn = canMutateCompras ? `
-        <button type="button" onclick="openListaCompras()" style="width:100%;margin-bottom:12px;padding:11px;border:0;border-radius:12px;background:#785900;color:#fff;font-weight:600;font-size:13px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
-          <span class="material-symbols-outlined" aria-hidden="true" style="font-size:18px;">add</span> Nueva Lista de Compra
-        </button>` : '';
-      if (listas.length === 0) {
-        body.innerHTML = nuevaBtn + getEmptyHTML('No hay listas de compra registradas.');
-        return;
-      }
-      body.innerHTML = nuevaBtn + listas.map(l => {
-        const lid = Number(l.id_lista);
-        const estado = l.estado_lista || 'Borrador';
-        const color = estado === 'Completada' ? 'var(--pq-success-text)' : 'var(--pq-warn-text)';
-        const bg = estado === 'Completada' ? 'rgba(76,175,80,.14)' : 'rgba(255,193,7,.18)';
-        return `
-        <div style="padding:10px 12px;border-radius:12px;background:var(--pq-surface-1);margin-bottom:8px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
-            <div style="font-weight:600;font-size:13px;">Lista #${lid} · ${(l.DetalleListaCompras || []).length} ítem(s)</div>
-            <span style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:999px;color:${color};background:${bg};">${escapeHtml(estado)}</span>
+        </div>
+        <div class="pq-module-card-foot">
+          <div class="pq-module-price">${costoHtml}</div>
+          <div class="pq-module-actions">
+            <button type="button" class="pq-icon-btn" style="color:var(--pq-accent-text);" onclick="openRecetaDetalle(${rid})" title="Ver detalle / costo" aria-label="Ver detalle de ${rName}"><span class="material-symbols-outlined" aria-hidden="true">visibility</span></button>
+            ${canEdit ? `<button type="button" class="pq-icon-btn" style="color:var(--pq-accent-text);" onclick="openNuevaReceta(${rid})" title="Editar" aria-label="Editar ${rName}"><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>` : ''}
+            ${canDelete ? `<button type="button" class="pq-icon-btn" style="color:var(--pq-danger-text);" onclick="eliminarReceta(${rid})" title="Eliminar" aria-label="Eliminar ${rName}"><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>` : ''}
           </div>
-          ${(l.DetalleListaCompras || []).map(d => `
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--pq-on-surface-muted);padding:2px 0;">
-              <span>${escapeHtml(d.Ingrediente?.nombre_ing || `Ingrediente #${Number(d.id_ingrediente)}`)}</span>
-              <span>sugerido ${parseFloat(d.cantidad_sugerida || 0)}${d.cantidad_comprada ? ` · comprado ${parseFloat(d.cantidad_comprada)}` : ''}</span>
-            </div>`).join('')}
-          ${estado !== 'Completada' && canMutateCompras ? `
-          <div style="display:flex;gap:6px;margin-top:8px;">
-            <button type="button" onclick="openListaCompras(${lid})" class="btn-secondary" style="flex:1;padding:9px 12px;border-radius:10px;font-weight:600;font-size:12px;cursor:pointer;">Editar</button>
-            <button type="button" onclick="completarLista(${lid})" style="flex:1;padding:9px 12px;border:0;border-radius:10px;background:#785900;color:#fff;font-weight:600;font-size:12px;cursor:pointer;">Completar</button>
-          </div>` : ''}
-        </div>`;
-      }).join('');
-    }
+        </div>
+      </div>`;
+    }).join('');
   } catch (err) {
-    const safeMod = name === 'compras' ? 'compras' : 'recetas';
-    body.innerHTML = getErrorHTML('No se pudo cargar el módulo.', `openAuthedModule('${safeMod}')`);
+    body.innerHTML = getErrorHTML('No se pudo cargar el catálogo de productos.', 'renderProductosPage()');
+  }
+}
+
+async function renderComprasPage() {
+  const body = document.getElementById('compras-page-body');
+  if (!body) return;
+  body.innerHTML = getLoadingHTML(4);
+  try {
+    const res = await apiFetch('/compras/listas?limit=20');
+    const listas = Array.isArray(res?.data) ? res.data : (res?.data?.listas || res?.data?.items || []);
+    const canMutateCompras = esAdminODev();
+    if (listas.length === 0) {
+      body.innerHTML = getEmptyHTML('No hay listas de compra registradas.', {
+        icon: 'shopping_cart',
+        title: 'Sin listas de compra',
+        actionLabel: canMutateCompras ? 'Nueva Lista de Compra' : '',
+        actionOnclick: canMutateCompras ? 'openListaCompras()' : '',
+      });
+      return;
+    }
+    body.innerHTML = listas.map(l => {
+      const lid = Number(l.id_lista);
+      const estado = l.estado_lista || 'Borrador';
+      const badgeCls = estado === 'Completada' ? 'pq-badge-ok' : 'pq-badge-warn';
+      const detalles = Array.isArray(l.DetalleListaCompras) ? l.DetalleListaCompras : [];
+      return `
+      <div class="pq-module-card">
+        <div class="pq-module-card-head" style="justify-content:space-between;">
+          <div>
+            <div class="pq-module-card-title">Lista #${lid}</div>
+            <div class="pq-module-card-sub">${detalles.length} ${detalles.length === 1 ? 'ítem' : 'ítems'}</div>
+          </div>
+          <span class="pq-badge ${badgeCls}">${escapeHtml(estado)}</span>
+        </div>
+        <div class="pq-compra-items">
+          ${detalles.map(d => `
+            <div class="pq-compra-row">
+              <span>${escapeHtml(d.Ingrediente?.nombre_ing || `Ingrediente #${Number(d.id_ingrediente)}`)}</span>
+              <span class="pq-num">sug. ${parseFloat(d.cantidad_sugerida || 0)}${d.cantidad_comprada ? ` · comp. ${parseFloat(d.cantidad_comprada)}` : ''}</span>
+            </div>`).join('')}
+        </div>
+        ${estado !== 'Completada' && canMutateCompras ? `
+        <div style="display:flex;gap:8px;margin-top:auto;padding-top:8px;">
+          <button type="button" onclick="openListaCompras(${lid})" class="btn btn-secondary btn-sm" style="flex:1;">Editar</button>
+          <button type="button" onclick="completarLista(${lid})" class="btn btn-primary btn-sm" style="flex:1;background:#785900;color:#ffffff;">Completar</button>
+        </div>` : ''}
+      </div>`;
+    }).join('');
+  } catch (err) {
+    body.innerHTML = getErrorHTML('No se pudieron cargar las listas de compra.', 'renderComprasPage()');
   }
 }
 
@@ -2198,27 +2339,32 @@ async function saveNuevoIngrediente() {
 
 async function openRecetaDetalle(id) {
   const rid = Number(id);
-  const body = document.getElementById('pq-module-body');
+  const title = document.getElementById('pq-tool-title');
+  const sub = document.getElementById('pq-tool-sub');
+  const body = document.getElementById('pq-tool-body');
+  if (!body) return;
+  if (title) title.textContent = 'Detalle de Producto';
+  if (sub) sub.textContent = 'Ingredientes requeridos, disponibilidad FIFO y simulación de costo.';
+  openSheet('sheet-receta-tool');
   body.innerHTML = getLoadingHTML();
   try {
     const res = await apiFetch(`/recetas/${rid}`);
     const r = res?.data || {};
     const ingresos = Array.isArray(r.Ingredientes) ? r.Ingredientes : (Array.isArray(r.RecetaIngredientes) ? r.RecetaIngredientes : []);
-    const title = document.getElementById('pq-module-title');
-    if (title) title.textContent = r.nombre_receta || 'Receta';
+    if (title) title.textContent = r.nombre_receta || 'Producto';
     body.innerHTML = `
       <div style="font-size:13px;color:var(--pq-on-surface-muted);margin-bottom:10px;">${r.instrucciones ? 'Instrucciones: ' + escapeHtml(r.instrucciones) : 'Sin instrucciones registradas.'}</div>
       <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin-bottom:8px;">Ingredientes requeridos</div>
       ${ingresos.length === 0 ? getEmptyHTML('Sin ingredientes asociados.') : ingresos.map(i => `
         <div style="display:flex;justify-content:space-between;padding:8px 12px;border-radius:10px;background:var(--pq-surface-1);margin-bottom:5px;font-size:12px;">
           <span style="font-weight:600;">${escapeHtml(i.Ingrediente?.nombre_ing || i.nombre_ing || `ID ${Number(i.id_ingrediente)}`)}</span>
-          <span>${parseFloat(i.cantidad_requerida || 0)} ${escapeHtml(i.Ingrediente?.unidad_medida || '')}</span>
+          <span class="pq-num">${parseFloat(i.cantidad_requerida || 0)} ${escapeHtml(i.Ingrediente?.unidad_medida || '')}</span>
         </div>`).join('')}
-      <div style="display:flex;gap:8px;margin-top:12px;">
+      <div style="display:flex;gap:8px;margin-top:14px;">
         <button type="button" onclick="toolReceta(${rid}, 'stock')" style="flex:1;padding:10px;border:0;border-radius:12px;background:#785900;color:#fff;font-weight:600;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
           <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">inventory</span> Verificar stock
         </button>
-        <button type="button" onclick="toolReceta(${rid}, 'costo')" style="flex:1;padding:10px;border:0;border-radius:12px;background:#785900;color:#fff;font-weight:600;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
+        <button type="button" onclick="toolReceta(${rid}, 'costo')" style="flex:1;padding:10px;border:0;border-radius:12px;background:#ffc107;color:#261a00;font-weight:700;font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">
           <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">calculate</span> Simular costo
         </button>
       </div>
@@ -2228,12 +2374,26 @@ async function openRecetaDetalle(id) {
   }
 }
 
-// ---------- REPORTES (producción / mermas / trazabilidad FEFO) ----------
-let PQ_REP = { tab: 'produccion', produccion: null, mermas: null, trazabilidad: null, balance: null, historial: null };
+// ---------- REPORTES (producción / agenda / cierre de caja / mermas / trazabilidad FEFO) ----------
+let PQ_REP = {
+  tab: 'produccion',
+  produccion: null,
+  mermas: null,
+  trazabilidad: null,
+  balance: null,
+  historial: null,
+  cierreFecha: fechaLocalYMD(),
+  cierreCaja: null,
+  agendaDias: 7,
+  agenda: null,
+};
 
 async function openAuthedModuleReportes(initialTab = 'produccion') {
   const body = document.getElementById('pq-rep-body');
   if (body) body.innerHTML = getLoadingHTML();
+  PQ_REP.cierreCaja = null;
+  PQ_REP.agenda = null;
+  if (!PQ_REP.cierreFecha) PQ_REP.cierreFecha = fechaLocalYMD();
   const [prod, merm, traz, bal, hist] = await Promise.allSettled([
     apiFetch('/reportes/produccion'),
     apiFetch('/reportes/mermas'),
@@ -2247,13 +2407,49 @@ async function openAuthedModuleReportes(initialTab = 'produccion') {
   PQ_REP.balance = bal.status === 'fulfilled' && bal.value ? (bal.value?.data || bal.value) : null;
   PQ_REP.historial = hist.status === 'fulfilled' ? (hist.value?.data?.pedidos || []) : null;
   if (body) body.innerHTML = '';
-  const safeTab = (initialTab === 'balance' && !esAdminODev()) ? 'produccion' : initialTab;
+  const restricted = (initialTab === 'balance' || initialTab === 'cierre-caja') && !esAdminODev();
+  const safeTab = restricted ? 'produccion' : initialTab;
   renderReporteTab(safeTab);
 }
 
+async function loadCierreCaja(fecha) {
+  if (!esAdminODev()) return;
+  const f = (fecha && /^\d{4}-\d{2}-\d{2}$/.test(fecha)) ? fecha : fechaLocalYMD();
+  PQ_REP.cierreFecha = f;
+  PQ_REP.cierreCaja = 'loading';
+  const body = document.getElementById('pq-rep-body');
+  if (body && PQ_REP.tab === 'cierre-caja') body.innerHTML = getLoadingHTML();
+  try {
+    const res = await apiFetch(`/reportes/cierre-caja?fecha=${encodeURIComponent(f)}`);
+    PQ_REP.cierreCaja = res?.data || res || {};
+  } catch (err) {
+    PQ_REP.cierreCaja = { _error: true, message: err?.message || 'No se pudo cargar el cierre de caja.' };
+  }
+  if (PQ_REP.tab === 'cierre-caja') renderReporteTab('cierre-caja');
+}
+
+async function loadAgendaProduccion(dias) {
+  const n = [1, 7, 14].includes(Number(dias)) ? Number(dias) : 7;
+  PQ_REP.agendaDias = n;
+  PQ_REP.agenda = 'loading';
+  const body = document.getElementById('pq-rep-body');
+  if (body && PQ_REP.tab === 'agenda') body.innerHTML = getLoadingHTML();
+  const hoy = new Date();
+  const inicio = fechaLocalYMD(hoy);
+  const finDate = new Date(hoy.getTime() + (n - 1) * 86400000);
+  const fin = fechaLocalYMD(finDate);
+  try {
+    const res = await apiFetch(`/reportes/agenda-produccion?fecha_inicio=${encodeURIComponent(inicio)}&fecha_fin=${encodeURIComponent(fin)}`);
+    PQ_REP.agenda = res?.data || res || {};
+  } catch (err) {
+    PQ_REP.agenda = { _error: true, message: err?.message || 'No se pudo cargar la agenda de producción.' };
+  }
+  if (PQ_REP.tab === 'agenda') renderReporteTab('agenda');
+}
+
 function renderReporteTab(tab) {
-  if (tab === 'balance' && !esAdminODev()) {
-    showToast('El balance financiero es solo para administradores.', 'error');
+  if ((tab === 'balance' || tab === 'cierre-caja') && !esAdminODev()) {
+    showToast('Este reporte es solo para administradores.', 'error');
     return;
   }
   PQ_REP.tab = tab;
@@ -2261,11 +2457,204 @@ function renderReporteTab(tab) {
   const body = document.getElementById('pq-rep-body');
   if (!body) return;
   const box = (label, valueHTML, sub = '') => `
-    <div style="flex:1;min-width:0;padding:12px;border-radius:14px;background:var(--pq-surface-1);text-align:center;">
-      <div style="font-family:Poppins,sans-serif;font-weight:700;font-size:20px;">${valueHTML}</div>
+    <div style="flex:1;min-width:110px;padding:12px;border-radius:14px;background:var(--pq-surface-1);text-align:center;">
+      <div style="font-family:Poppins,sans-serif;font-weight:700;font-size:19px;font-variant-numeric:tabular-nums;">${valueHTML}</div>
       <div style="font-size:11px;color:var(--pq-on-surface-muted);margin-top:2px;">${escapeHtml(label)}</div>
       ${sub ? `<div style="font-size:10px;color:var(--pq-on-surface-muted);margin-top:2px;">${escapeHtml(sub)}</div>` : ''}
     </div>`;
+
+  if (tab === 'cierre-caja') {
+    const fechaSel = PQ_REP.cierreFecha || fechaLocalYMD();
+    if (PQ_REP.cierreCaja === 'loading') {
+      body.innerHTML = getLoadingHTML();
+      return;
+    }
+    if (PQ_REP.cierreCaja === null) {
+      loadCierreCaja(fechaSel);
+      return;
+    }
+    const d = PQ_REP.cierreCaja;
+    if (!d || d._error || typeof d !== 'object') {
+      body.innerHTML = getErrorHTML(d?.message || 'No se pudo cargar el cierre de caja.', `loadCierreCaja('${escapeHtml(fechaSel)}')`);
+      return;
+    }
+    const totalUsd = parseFloat(d.total_usd || 0);
+    const totalBs = parseFloat(d.total_bs_estimado || 0);
+    const cantPagos = Number(d.cantidad_pagos ?? 0);
+    const porMetodo = Array.isArray(d.por_metodo) ? d.por_metodo : [];
+    const pagos = Array.isArray(d.pagos) ? d.pagos : [];
+    const bsFmt = `${totalBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`;
+
+    body.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <label for="pq-rep-cierre-fecha" style="font-size:12px;font-weight:700;color:var(--pq-on-surface-muted);">Fecha de cierre</label>
+        <input type="date" id="pq-rep-cierre-fecha" class="pq-op-input" style="width:auto;flex:1;min-width:150px;" value="${escapeHtml(d.fecha || fechaSel)}" onchange="loadCierreCaja(this.value)">
+        <button type="button" class="btn btn-secondary btn-sm" style="height:40px;" onclick="loadCierreCaja(document.getElementById('pq-rep-cierre-fecha')?.value)">Actualizar</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+        ${box('Recaudado (USD)', `$ ${totalUsd.toFixed(2)}`, 'equivalente total')}
+        ${box('Estimado (Bs.)', `<span style="font-size:16px;">${escapeHtml(bsFmt)}</span>`, 'según tasa BCV')}
+        ${box('Pagos registrados', `${cantPagos}`, escapeHtml(d.fecha || fechaSel))}
+      </div>
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin:6px 0 8px;">Desglose por método y moneda</div>
+      ${porMetodo.length === 0 ? getEmptyHTML('Sin pagos registrados para esta fecha.') : `
+        <div class="pq-table-wrap" style="margin-bottom:14px;">
+          <table class="pq-table">
+            <thead>
+              <tr>
+                <th>Método</th>
+                <th>Moneda</th>
+                <th style="text-align:center;">Cant.</th>
+                <th style="text-align:right;">Original</th>
+                <th style="text-align:right;">Equiv. USD</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${porMetodo.map(m => `
+                <tr>
+                  <td style="font-weight:600;">${escapeHtml(m.metodo_pago || '—')}</td>
+                  <td><span class="pq-badge pq-badge-warn">${escapeHtml(m.moneda || 'USD')}</span></td>
+                  <td style="text-align:center;">${Number(m.cantidad || 0)}</td>
+                  <td style="text-align:right;white-space:nowrap;">${escapeHtml(monedaFmt(m.total_original, m.moneda))}</td>
+                  <td style="text-align:right;font-weight:700;white-space:nowrap;">$ ${parseFloat(m.total_usd || 0).toFixed(2)}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin:6px 0 8px;">Pagos del día</div>
+      ${pagos.length === 0 ? getEmptyHTML('No hay movimientos de caja en esta fecha.') : pagos.map(p => {
+        const pid = Number(p.id_pedido || p.Pedido?.id_pedido || 0);
+        const hora = p.fecha_pago ? String(p.fecha_pago).slice(11, 16) : '';
+        const usr = p.Usuario ? `${p.Usuario.nombre || ''} ${p.Usuario.apellido || ''}`.trim() : '';
+        return `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;background:var(--pq-surface-1);margin-bottom:6px;font-size:12px;">
+          <div style="min-width:0;">
+            <div style="font-weight:600;">${pid ? `Pedido #${pid}` : 'Pago'} · ${escapeHtml(p.metodo_pago || '—')}</div>
+            <div style="font-size:11px;color:var(--pq-on-surface-muted);">
+              ${hora ? `${escapeHtml(hora)} · ` : ''}${p.referencia ? `Ref. ${escapeHtml(p.referencia)} · ` : ''}${usr ? escapeHtml(usr) : escapeHtml(p.moneda || 'USD')}
+            </div>
+          </div>
+          <div style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">
+            <div style="font-weight:700;">${escapeHtml(monedaFmt(p.monto_original ?? p.monto_usd, p.moneda || 'USD'))}</div>
+            ${p.moneda && p.moneda !== 'USD' ? `<div style="font-size:10px;color:var(--pq-on-surface-muted);">$ ${parseFloat(p.monto_usd || 0).toFixed(2)}</div>` : ''}
+          </div>
+        </div>`;
+      }).join('')}
+    `;
+    return;
+  }
+
+  if (tab === 'agenda') {
+    const diasSel = PQ_REP.agendaDias || 7;
+    if (PQ_REP.agenda === 'loading') {
+      body.innerHTML = getLoadingHTML();
+      return;
+    }
+    if (PQ_REP.agenda === null) {
+      loadAgendaProduccion(diasSel);
+      return;
+    }
+    const d = PQ_REP.agenda;
+    if (!d || d._error || typeof d !== 'object') {
+      body.innerHTML = getErrorHTML(d?.message || 'No se pudo cargar la agenda de producción.', `loadAgendaProduccion(${diasSel})`);
+      return;
+    }
+    const dias = Array.isArray(d.dias) ? d.dias : [];
+    const insumos = Array.isArray(d.insumos_consolidados) ? d.insumos_consolidados : [];
+    const faltantesCount = insumos.filter(i => i.suficiente === false || parseFloat(i.faltante || 0) > 0).length;
+
+    const pillBtn = (n, label) => `<button type="button" class="pq-range-pill ${diasSel === n ? 'active' : ''}" onclick="loadAgendaProduccion(${n})">${escapeHtml(label)}</button>`;
+    const formatAgendaItem = (it) => {
+      if (typeof it === 'string') return it;
+      const nom = it?.nombre_receta || it?.receta || it?.Receta?.nombre_receta || 'Producto';
+      const qty = parseFloat(it?.cantidad ?? 1);
+      return `${qty}× ${nom}`;
+    };
+
+    body.innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
+        <div class="pq-range-pills" role="group" aria-label="Rango de agenda">
+          ${pillBtn(1, 'Hoy')}
+          ${pillBtn(7, '7 días')}
+          ${pillBtn(14, '14 días')}
+        </div>
+        <span style="font-size:11px;color:var(--pq-on-surface-muted);">${escapeHtml(d.fecha_inicio || '')} → ${escapeHtml(d.fecha_fin || '')}</span>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
+        ${box('Pedidos programados', `${Number(d.total_pedidos ?? 0)}`, `${dias.length} ${dias.length === 1 ? 'día' : 'días'}`)}
+        ${box('Insumos con faltante', `<span style="color:${faltantesCount > 0 ? 'var(--pq-danger-text)' : 'var(--pq-success-text)'};">${faltantesCount}</span>`, faltantesCount > 0 ? 'requieren reposición' : 'stock suficiente')}
+      </div>
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin:6px 0 8px;">Pedidos por fecha de entrega</div>
+      ${dias.length === 0 ? getEmptyHTML('No hay pedidos programados en este rango.') : dias.map(dia => {
+        const pedidosDia = Array.isArray(dia.pedidos) ? dia.pedidos : [];
+        return `
+        <div style="margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:700;color:var(--pq-accent-text);margin-bottom:6px;display:flex;align-items:center;gap:6px;">
+            <span class="material-symbols-outlined" aria-hidden="true" style="font-size:16px;">event</span>
+            <span>${escapeHtml(dia.fecha || 'Sin fecha')}</span>
+            <span style="font-weight:600;font-size:11px;color:var(--pq-on-surface-muted);">(${pedidosDia.length})</span>
+          </div>
+          ${pedidosDia.map(p => {
+            const pid = Number(p.id_pedido);
+            const cli = typeof p.cliente === 'string'
+              ? p.cliente
+              : (p.cliente ? `${p.cliente.nombre || ''} ${p.cliente.apellido || ''}`.trim() : 'Cliente general');
+            const itemsList = Array.isArray(p.items) ? p.items.map(formatAgendaItem).join(' · ') : '';
+            const badgeCls = p.estado_entrega === 'Listo' ? 'pq-badge-ok' : (p.estado_entrega === 'En Cocina' ? 'pq-badge-info' : 'pq-badge-warn');
+            return `
+            <button type="button" onclick="closeSheets(); showOrderDetailBackend(${pid})" style="width:100%;text-align:left;border:0;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;background:var(--pq-surface-1);color:var(--pq-on-surface);margin-bottom:6px;font-size:12px;cursor:pointer;">
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <span style="font-weight:700;">Pedido #${pid}</span>
+                  <span style="font-weight:600;">${escapeHtml(cli || 'Cliente general')}</span>
+                  <span class="pq-badge ${badgeCls}">${escapeHtml(p.estado_entrega || '—')}</span>
+                </div>
+                ${itemsList ? `<div style="font-size:11px;color:var(--pq-on-surface-muted);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(itemsList)}</div>` : ''}
+              </div>
+              <div style="font-weight:700;white-space:nowrap;">${fmtMoneyHTML(p.costo_total)}</div>
+            </button>`;
+          }).join('')}
+        </div>`;
+      }).join('')}
+      <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin:10px 0 8px;">Explosión consolidada de insumos</div>
+      ${insumos.length === 0 ? getEmptyHTML('Sin insumos requeridos para el rango seleccionado.') : `
+        <div class="pq-table-wrap">
+          <table class="pq-table">
+            <thead>
+              <tr>
+                <th>Ingrediente</th>
+                <th style="text-align:right;">Requerido</th>
+                <th style="text-align:right;">Disponible</th>
+                <th style="text-align:right;">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${insumos.map(ins => {
+                const req = parseFloat(ins.requerido || 0);
+                const disp = parseFloat(ins.disponible || 0);
+                const falt = parseFloat(ins.faltante ?? Math.max(0, req - disp));
+                const ok = ins.suficiente !== undefined ? Boolean(ins.suficiente) : falt <= 0;
+                const u = escapeHtml(ins.unidad_medida || '');
+                return `
+                <tr>
+                  <td style="font-weight:600;">${escapeHtml(ins.nombre_ing || `Ingrediente #${Number(ins.id_ingrediente)}`)}</td>
+                  <td style="text-align:right;white-space:nowrap;">${req.toFixed(2).replace(/\.00$/, '')} ${u}</td>
+                  <td style="text-align:right;white-space:nowrap;">${disp.toFixed(2).replace(/\.00$/, '')} ${u}</td>
+                  <td style="text-align:right;white-space:nowrap;">
+                    ${ok
+                      ? '<span class="pq-badge pq-badge-ok">Suficiente</span>'
+                      : `<span class="pq-badge pq-badge-err">Falta ${falt.toFixed(2).replace(/\.00$/, '')} ${u}</span>`}
+                  </td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `}
+    `;
+    return;
+  }
 
   if (tab === 'produccion') {
     const d = PQ_REP.produccion;
@@ -2384,20 +2773,25 @@ function renderReporteTab(tab) {
 let PQ_CALC = { recetas: [], recetaId: null, costo: null, qty: 1, margin: 35 };
 
 async function openCalculadora() {
-  openSheet('sheet-calculadora');
+  closeSheets();
+  switchTab('calculadora');
+}
+
+async function renderCalculadoraPage() {
   const body = document.getElementById('pq-calc-body');
+  if (!body) return;
   if (PQ_CALC.recetas.length === 0) {
     body.innerHTML = getLoadingHTML();
     try {
       const res = await apiFetch('/recetas?limit=50');
       PQ_CALC.recetas = Array.isArray(res?.data) ? res.data : (res?.data?.recetas || res?.data?.items || []);
     } catch (err) {
-      body.innerHTML = getErrorHTML('No se pudo cargar el catálogo de recetas.', 'openCalculadora()');
+      body.innerHTML = getErrorHTML('No se pudo cargar el catálogo de recetas.', 'renderCalculadoraPage()');
       return;
     }
   }
   if (PQ_CALC.recetas.length === 0) {
-    body.innerHTML = getEmptyHTML('Registra una receta primero para poder calcular su precio.');
+    body.innerHTML = getEmptyHTML('Registra un producto primero para poder calcular su precio.');
     return;
   }
   const options = PQ_CALC.recetas.map(r => {
@@ -2411,21 +2805,23 @@ async function openCalculadora() {
       <span class="material-symbols-outlined" aria-hidden="true">expand_more</span>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:12px 0;">
-      <span style="font-size:12px;color:var(--pq-on-surface-muted);font-weight:600;">Cantidad a producir</span>
+      <span style="font-size:13px;color:var(--pq-on-surface-muted);font-weight:600;">Cantidad a producir</span>
       <div style="display:flex;align-items:center;gap:10px;">
         <button type="button" onclick="calcQty(-1)" aria-label="Disminuir cantidad" style="width:40px;height:40px;border-radius:10px;border:1px solid var(--pq-outline);background:var(--pq-surface-1);color:var(--pq-on-surface);font-size:18px;font-weight:700;cursor:pointer;">−</button>
-        <span id="pq-calc-qty" style="font-family:Poppins,sans-serif;font-weight:700;font-size:16px;min-width:26px;text-align:center;">1</span>
+        <span id="pq-calc-qty" class="pq-num" style="font-family:Poppins,sans-serif;font-weight:700;font-size:16px;min-width:26px;text-align:center;">1</span>
         <button type="button" onclick="calcQty(1)" aria-label="Aumentar cantidad" style="width:40px;height:40px;border-radius:10px;border:0;background:#ffc107;color:#261a00;font-size:18px;font-weight:700;cursor:pointer;">+</button>
       </div>
     </div>
-    <div style="margin-bottom:10px;">
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--pq-on-surface-muted);font-weight:600;margin-bottom:4px;">
-        <label for="pq-calc-margin">Margen de ganancia</label><span id="pq-calc-margin-label" style="color:var(--pq-accent-text);font-weight:700;">35%</span>
+    <div style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;font-size:13px;color:var(--pq-on-surface-muted);font-weight:600;margin-bottom:6px;">
+        <label for="pq-calc-margin">Margen de ganancia</label><span id="pq-calc-margin-label" class="pq-num" style="color:var(--pq-accent-text);font-weight:700;">35%</span>
       </div>
       <input type="range" min="0" max="100" step="5" value="35" id="pq-calc-margin" oninput="calcMargin(this.value)" style="width:100%;accent-color:#ffc107;">
     </div>
     <div id="pq-calc-result"></div>
   `;
+  PQ_CALC.qty = 1;
+  PQ_CALC.margin = 35;
   PQ_CALC.recetaId = Number(document.getElementById('pq-calc-receta').value);
   await loadCalcCosto();
 }
@@ -2553,6 +2949,12 @@ function renderTab(tabId) {
   else if (tabId === 'orders') renderOrders();
   else if (tabId === 'clients') renderClients();
   else if (tabId === 'profile') renderProfile();
+  else if (tabId === 'productos') renderProductosPage();
+  else if (tabId === 'compras') renderComprasPage();
+  else if (tabId === 'reportes') openAuthedModuleReportes(PQ_REP.tab || 'produccion');
+  else if (tabId === 'calculadora') renderCalculadoraPage();
+  else if (tabId === 'usuarios') renderAdminUsers();
+  else if (tabId === 'notificaciones') renderNotificacionesPage();
 }
 
 function renderAll() {
@@ -2561,31 +2963,59 @@ function renderAll() {
   renderOrders();
   renderClients();
   renderProfile();
-  if (document.getElementById('sheet-reportes')?.classList.contains('open')) {
+  if (document.getElementById('tab-productos')?.classList.contains('active')) renderProductosPage();
+  if (document.getElementById('tab-compras')?.classList.contains('active')) renderComprasPage();
+  if (document.getElementById('tab-reportes')?.classList.contains('active')) {
     renderReporteTab(PQ_REP.tab || 'produccion');
   }
-  if (document.getElementById('sheet-calculadora')?.classList.contains('open')) {
+  if (document.getElementById('tab-calculadora')?.classList.contains('active')) {
     renderCalcResult();
+  }
+  if (document.getElementById('tab-notificaciones')?.classList.contains('active')) {
+    renderNotificacionesPage();
   }
 }
 
 // ========== RENDER DATA FROM BACKEND APIs ==========
 
 // Helper for UI loading / empty / error state templates
-function getLoadingHTML() {
-  return `<div class="p-6 text-center"><div class="loader-ring"></div><p class="mt-2 text-sm text-secondary">Cargando datos...</p></div>`;
+function getLoadingHTML(count = 3) {
+  const n = Math.max(1, Math.min(6, Number(count) || 3));
+  const cards = Array.from({ length: n }, () => `
+    <div class="pq-skeleton-card" aria-hidden="true">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <span class="pq-skeleton" style="width:48%;height:14px;"></span>
+        <span class="pq-skeleton" style="width:22%;height:20px;border-radius:999px;"></span>
+      </div>
+      <span class="pq-skeleton" style="width:72%;height:12px;"></span>
+      <span class="pq-skeleton" style="width:38%;height:12px;"></span>
+    </div>
+  `).join('');
+  return `<div class="pq-skeleton-grid" role="status" aria-label="Cargando contenido">${cards}</div>`;
 }
 
-function getEmptyHTML(message = 'No se encontraron registros.') {
-  return `<div class="p-6 text-center text-on-surface-variant font-body-sm bg-surface-container-lowest rounded-xl card-shadow">${escapeHtml(message)}</div>`;
+function getEmptyHTML(message = 'No se encontraron registros.', opts = {}) {
+  const icon = escapeHtml(opts.icon || 'inbox');
+  const title = opts.title ? `<div class="pq-empty-title">${escapeHtml(opts.title)}</div>` : '';
+  const action = opts.actionLabel && opts.actionOnclick
+    ? `<button type="button" class="pq-empty-action" onclick="${opts.actionOnclick}"><span class="material-symbols-outlined" aria-hidden="true" style="font-size:17px;">add</span>${escapeHtml(opts.actionLabel)}</button>`
+    : '';
+  return `
+    <div class="pq-empty-state">
+      <div class="pq-empty-icon"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span></div>
+      ${title}
+      <p class="pq-empty-msg">${escapeHtml(message)}</p>
+      ${action}
+    </div>
+  `;
 }
 
 function getErrorHTML(message, retryFn) {
   return `
-    <div class="p-6 text-center bg-error-container/30 rounded-xl border border-error/20 card-shadow">
+    <div class="pq-error-state bg-error-container/30 border border-error/20">
       <span class="material-symbols-outlined text-error text-3xl mb-1" aria-hidden="true">wifi_off</span>
-      <p class="text-error font-semibold text-sm mb-3">${escapeHtml(message)}</p>
-      <button type="button" class="px-4 py-2 bg-primary-container text-on-primary-container font-button-text text-xs rounded-xl shadow-sm hover:brightness-95 active:scale-95 transition-all" onclick="${retryFn}">
+      <p class="text-error font-semibold text-sm mb-2">${escapeHtml(message)}</p>
+      <button type="button" class="px-4 py-2 bg-primary-container text-on-primary-container font-button-text text-xs rounded-xl shadow-sm hover:brightness-95 transition-all" onclick="${retryFn}">
         Reintentar conexión
       </button>
     </div>
@@ -2595,9 +3025,20 @@ function getErrorHTML(message, retryFn) {
 // --- DASHBOARD ---
 async function renderDashboard() {
   const container = document.getElementById('dashboard-orders');
+  const alertsPanel = document.getElementById('dashboard-alerts-panel');
+  const dateEl = document.getElementById('dashboard-date');
+  if (dateEl) {
+    try {
+      const formatted = new Intl.DateTimeFormat('es-VE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+      dateEl.textContent = formatted.charAt(0).toUpperCase() + formatted.slice(1);
+    } catch {
+      dateEl.textContent = fechaLocalYMD();
+    }
+  }
   if (!container) return;
 
   container.innerHTML = getLoadingHTML();
+  if (alertsPanel) alertsPanel.innerHTML = getLoadingHTML(2);
 
   try {
     const [pedRes, alertRes] = await Promise.all([
@@ -2609,27 +3050,77 @@ async function renderDashboard() {
     // KPIs reales
     const hoy = fechaLocalYMD();
     const porCobrar = pedidos
-      .filter(p => p.estado_pago !== 'Pagado')
+      .filter(p => p.estado_pago !== 'Pagado' && p.estado_entrega !== 'Cancelado')
       .reduce((sum, p) => sum + Math.max(0, (parseFloat(p.costo_total) || 0) - (parseFloat(p.monto_abonado) || 0)), 0);
     const entregaHoy = pedidos
-      .filter(p => (p.fecha_entrega || '').slice(0, 10) === hoy).length;
+      .filter(p => p.estado_entrega !== 'Cancelado' && (p.fecha_entrega || '').slice(0, 10) === hoy).length;
     const enCocina = pedidos.filter(p => p.estado_entrega === 'En Cocina').length;
-    const stockBajo = alertRes?.data?.stockBajo?.length ?? null;
+    const stockBajoList = Array.isArray(alertRes?.data?.stockBajo) ? alertRes.data.stockBajo : [];
+    const proxVencerList = Array.isArray(alertRes?.data?.proximosAVencer) ? alertRes.data.proximosAVencer : [];
+    const stockBajo = alertRes?.data ? stockBajoList.length : null;
 
     const setKpi = (id, val) => { const el = document.getElementById(id); if (el) el.innerHTML = val; };
-    // "Pedidos Pendientes" = órdenes aún no entregadas (se excluyen los Entregado, que van al historial).
-    setKpi('kpi-pedidos', pedidos.filter(p => p.estado_entrega !== 'Entregado').length);
+    setKpi('kpi-pedidos', pedidos.filter(p => !['Entregado', 'Cancelado'].includes(p.estado_entrega)).length);
     setKpi('kpi-stock', stockBajo === null ? '—' : stockBajo);
     setKpi('kpi-porcobrar', fmtMoneyHTML(porCobrar));
     setKpi('kpi-entrega', entregaHoy);
     const badgeCocina = document.getElementById('kpi-cocina-badge');
     if (badgeCocina) badgeCocina.textContent = `${enCocina} en cocina`;
 
-    // Producción activa: aún no entregada
+    // Panel derecho de Alertas FEFO y Stock Bajo
+    if (alertsPanel) {
+      const topVenc = proxVencerList.slice(0, 3);
+      const topStock = stockBajoList.slice(0, 3);
+      if (topVenc.length === 0 && topStock.length === 0) {
+        alertsPanel.innerHTML = getEmptyHTML('Inventario saludable: sin lotes próximos a vencer ni insumos en mínimo.', {
+          icon: 'verified',
+          title: 'Todo al día',
+        });
+      } else {
+        const vencHTML = topVenc.map(a => {
+          const ingId = Number(a.ingrediente?.id_ingrediente || a.id_ingrediente || 0);
+          const nombre = escapeHtml(a.ingrediente?.nombre_ing || 'Ingrediente');
+          const unidad = escapeHtml(a.ingrediente?.unidad_medida || '');
+          const dias = Number(a.diasRestantes ?? 0);
+          const diasLabel = dias <= 0 ? 'Vence hoy' : `En ${dias}d`;
+          return `
+            <button type="button" class="pq-alert-row is-critical" ${ingId ? `onclick="openIngredienteDetail(${ingId})"` : ''}>
+              <span class="material-symbols-outlined pq-alert-icon" aria-hidden="true">schedule</span>
+              <div style="flex:1;min-width:0;text-align:left;">
+                <div class="pq-alert-title">${nombre}</div>
+                <div class="pq-alert-sub">Lote #${Number(a.id_lote || 0)} · ${parseFloat(a.cantidad || 0)} ${unidad}</div>
+              </div>
+              <span class="pq-badge pq-badge-err">${escapeHtml(diasLabel)}</span>
+            </button>`;
+        }).join('');
+        const stockHTML = topStock.map(i => {
+          const ingId = Number(i.id_ingrediente || 0);
+          const nombre = escapeHtml(i.nombre_ing || 'Ingrediente');
+          const unidad = escapeHtml(i.unidad_medida || '');
+          return `
+            <button type="button" class="pq-alert-row is-warn" ${ingId ? `onclick="openIngredienteDetail(${ingId})"` : ''}>
+              <span class="material-symbols-outlined pq-alert-icon" aria-hidden="true">inventory_2</span>
+              <div style="flex:1;min-width:0;text-align:left;">
+                <div class="pq-alert-title">${nombre}</div>
+                <div class="pq-alert-sub">Stock ${parseFloat(i.stock_actual || 0)} / mín. ${parseFloat(i.stock_minimo || 0)} ${unidad}</div>
+              </div>
+              <span class="pq-badge pq-badge-warn">Stock bajo</span>
+            </button>`;
+        }).join('');
+        alertsPanel.innerHTML = vencHTML + stockHTML;
+      }
+    }
+
+    // Producción activa: aún no entregada ni cancelada
     const activeOrders = pedidos.filter(p => ['Por Preparar', 'En Cocina', 'Listo'].includes(p.estado_entrega));
 
     if (activeOrders.length === 0) {
-      container.innerHTML = getEmptyHTML('No hay producción activa en este momento.');
+      container.innerHTML = getEmptyHTML('No hay producción activa en este momento.', {
+        icon: 'bakery_dining',
+        title: 'Cocina al día',
+        actionLabel: 'Nuevo Pedido',
+        actionOnclick: 'openSelectClient()',
+      });
       return;
     }
 
@@ -2640,10 +3131,10 @@ async function renderDashboard() {
       const totalFmt = fmtMoneyHTML(o.costo_total);
       return `
         <button type="button" class="order-item" onclick="showOrderDetailBackend(${oid})" style="width:100%;text-align:left;cursor:pointer;font:inherit;">
-          <div>
+          <div style="min-width:0;flex:1;">
             <div class="order-id">#${oid}</div>
             <div class="order-detail">${escapeHtml(clienteNombre)}</div>
-            <div style="font-size:11px;color:var(--pq-on-surface-muted);">Total: <span style="display:inline-block;">${totalFmt}</span></div>
+            <div class="pq-order-total-inline"><span class="pq-order-total-lbl">Total</span> ${totalFmt}</div>
           </div>
           <span class="order-status ${statusClass}">${escapeHtml(o.estado_entrega)}</span>
         </button>
@@ -2651,6 +3142,7 @@ async function renderDashboard() {
     }).join('');
   } catch (err) {
     container.innerHTML = getErrorHTML('Error al cargar datos del dashboard.', 'renderDashboard()');
+    if (alertsPanel) alertsPanel.innerHTML = '';
   }
 }
 
@@ -2680,8 +3172,8 @@ async function renderInventory() {
       items = items.filter(item => parseFloat(item.stock_actual || 0) <= 0);
     } else if (activeInventoryFilter === 'expiring') {
       const proximos = Array.isArray(alertRes?.data?.proximosAVencer) ? alertRes.data.proximosAVencer : [];
-      const idsExp = new Set(proximos.map(a => Number(a.id_ingrediente)).filter(Number.isFinite));
-      const nombresExp = new Set(proximos.map(a => String(a.ingrediente || '').toLowerCase()).filter(Boolean));
+      const idsExp = new Set(proximos.map(a => Number(a.ingrediente?.id_ingrediente || a.id_ingrediente)).filter(Number.isFinite));
+      const nombresExp = new Set(proximos.map(a => String(a.ingrediente?.nombre_ing || a.ingrediente || '').toLowerCase()).filter(Boolean));
       items = items.filter(item => {
         const idMatch = idsExp.has(Number(item.id_ingrediente));
         const nameMatch = nombresExp.has(String(item.nombre_ing || item.nombre_ingrediente || '').toLowerCase());
@@ -2693,7 +3185,12 @@ async function renderInventory() {
       const msg = activeInventoryFilter === 'expiring'
         ? 'No hay ingredientes con lotes próximos a vencer (≤ 7 días).'
         : 'No hay productos en el inventario.';
-      container.innerHTML = getEmptyHTML(msg);
+      container.innerHTML = getEmptyHTML(msg, {
+        icon: 'inventory_2',
+        title: activeInventoryFilter === 'expiring' ? 'Sin vencimientos próximos' : 'Sin ingredientes',
+        actionLabel: puedeGestionarCatalogo() && activeInventoryFilter === 'all' ? 'Agregar Lote' : '',
+        actionOnclick: 'openRegisterLot()',
+      });
       return;
     }
 
@@ -2701,41 +3198,42 @@ async function renderInventory() {
       const ingId = Number(item.id_ingrediente);
       const stock = parseFloat(item.stock_actual || 0);
       const minStock = parseFloat(item.stock_minimo || 0);
+      const isOut = stock <= 0;
       const isCritical = stock <= minStock;
+      const meterPct = minStock > 0
+        ? Math.min(100, Math.round((stock / (minStock * 2)) * 100))
+        : (stock > 0 ? 100 : 0);
+      const badgeCls = isOut ? 'pq-badge-err' : isCritical ? 'pq-badge-warn' : 'pq-badge-ok';
+      const badgeLbl = isOut ? 'Sin Stock' : isCritical ? 'Stock Bajo' : 'Óptimo';
+      const meterCls = isOut ? 'is-err' : isCritical ? 'is-warn' : 'is-ok';
       const nombreIng = escapeHtml(item.nombre_ing || item.nombre_ingrediente || 'Ingrediente');
       const unidad = escapeHtml(item.unidad_medida || '');
 
       return `
-        <div class="bg-surface-container-lowest p-3 rounded-xl card-shadow flex flex-col gap-2 relative overflow-hidden">
-          <div class="absolute top-0 right-0 w-1.5 h-full ${isCritical ? 'bg-error' : 'bg-tertiary'}"></div>
-          <div class="flex items-start justify-between">
-            <div class="flex items-center gap-2">
-              <div class="w-10 h-10 rounded-lg bg-primary-container/20 flex items-center justify-center">
-                <span class="material-symbols-outlined text-primary text-2xl" aria-hidden="true">bakery_dining</span>
+        <div class="pq-module-card pq-inv-card pq-card-interactive">
+          <div class="pq-module-card-head" style="justify-content:space-between;">
+            <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1;">
+              <div class="pq-module-icon">
+                <span class="material-symbols-outlined" aria-hidden="true">bakery_dining</span>
               </div>
-              <div>
-                <h3 class="font-title-sm text-sm text-on-surface">${nombreIng}</h3>
-                <p class="font-body-sm text-xs text-outline">Unidad: ${unidad}</p>
+              <div style="min-width:0;flex:1;">
+                <div class="pq-module-card-title">${nombreIng}</div>
+                <div class="pq-module-card-sub">Unidad: ${unidad || '—'}</div>
               </div>
             </div>
-            <div class="text-right">
-              <span class="${isCritical ? 'text-error' : 'text-tertiary'} font-label-bold text-xs flex items-center justify-end gap-1">
-                <span class="material-symbols-outlined text-sm" aria-hidden="true" style="font-variation-settings:'FILL'1;">${isCritical ? 'warning' : 'check_circle'}</span>
-                ${isCritical ? 'Stock Bajo' : 'Óptimo'}
-              </span>
-              <p class="font-display-lg text-lg ${isCritical ? 'text-error' : 'text-tertiary'}">${stock} ${unidad}</p>
-            </div>
+            <span class="pq-badge ${badgeCls}">${badgeLbl}</span>
           </div>
-          <div class="flex items-center justify-between mt-1 pt-2 border-t border-surface-variant">
-            <div class="flex items-center gap-1 text-on-surface-variant">
-              <span class="material-symbols-outlined text-sm" aria-hidden="true">inventory_2</span>
-              <span class="font-body-sm text-xs">Mínimo: ${minStock} ${unidad}</span>
+          <div class="pq-inv-stats">
+            <div>
+              <div class="pq-inv-qty pq-num ${isOut || isCritical ? 'is-low' : 'is-ok'}">${stock} ${unidad}</div>
+              <div class="pq-inv-min pq-num">Mínimo: ${minStock} ${unidad}</div>
             </div>
-            <div class="flex gap-1">
-              <button type="button" class="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg bg-surface-container-high text-on-surface-variant hover:bg-primary-container hover:text-on-primary-container transition-all active:scale-90" onclick="openIngredienteDetail(${ingId})" aria-label="Ver lotes de ${nombreIng}">
-                <span class="material-symbols-outlined text-sm" aria-hidden="true">visibility</span>
-              </button>
-            </div>
+            <button type="button" class="pq-link-btn" onclick="openIngredienteDetail(${ingId})" aria-label="Ver lotes de ${nombreIng}">
+              Ver lotes <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;vertical-align:-3px;">visibility</span>
+            </button>
+          </div>
+          <div class="pq-stock-meter" aria-hidden="true">
+            <div class="pq-stock-meter-fill ${meterCls}" style="width:${meterPct}%"></div>
           </div>
         </div>
       `;
@@ -2815,7 +3313,7 @@ async function saveLote() {
   }
 }
 
-// ---------- INGREDIENTE: detalle con lotes + ajuste FEFO ----------
+// ---------- INGREDIENTE: detalle con lotes + ajuste FEFO + bitácora ----------
 async function openIngredienteDetail(id) {
   const ingId = Number(id);
   const title = document.getElementById('pq-ing-title');
@@ -2824,21 +3322,63 @@ async function openIngredienteDetail(id) {
   if (!body) return;
   body.innerHTML = getLoadingHTML();
   if (title) title.textContent = 'Ingrediente';
-  if (sub) sub.textContent = 'Lotes disponibles y ajuste de stock (FEFO).';
+  if (sub) sub.textContent = 'Lotes disponibles, ajuste FEFO y bitácora de movimientos.';
   openSheet('sheet-ingrediente');
 
   try {
-    const res = await apiFetch(`/inventario/ingredientes/${ingId}`);
-    const ing = res?.data || {};
-    const lotes = ing.LoteIngredientes || [];
-    const canAdjust = esAdminODev();
-    if (title) title.textContent = ing.nombre_ing || 'Ingrediente';
-    if (sub) sub.textContent = `Stock actual: ${(ing.stock_actual ?? 0)} ${ing.unidad_medida || ''} · Mínimo: ${ing.stock_minimo ?? 0}`;
+    const [ingRes, movRes] = await Promise.allSettled([
+      apiFetch(`/inventario/ingredientes/${ingId}`),
+      apiFetch(`/inventario/movimientos?id_ingrediente=${ingId}&limit=20`),
+    ]);
+    if (ingRes.status !== 'fulfilled') throw ingRes.reason;
 
-    body.innerHTML = lotes.length === 0
+    const ing = ingRes.value?.data || {};
+    const lotes = ing.LoteIngredientes || [];
+    const movimientos = movRes.status === 'fulfilled'
+      ? (Array.isArray(movRes.value?.data?.movimientos) ? movRes.value.data.movimientos : [])
+      : null;
+    const canAdjust = esAdminODev();
+    const unidad = ing.unidad_medida || '';
+    const stockNum = parseFloat(ing.stock_actual ?? 0);
+    const minStockNum = parseFloat(ing.stock_minimo ?? 0);
+    const isOut = stockNum <= 0;
+    const isCritical = stockNum <= minStockNum;
+    const meterPct = minStockNum > 0
+      ? Math.min(100, Math.max(0, Math.round((stockNum / (minStockNum * 2)) * 100)))
+      : (stockNum > 0 ? 100 : 0);
+    const meterCls = isOut ? 'is-err' : isCritical ? 'is-warn' : 'is-ok';
+    const stockBadgeCls = isOut ? 'pq-badge-err' : isCritical ? 'pq-badge-warn' : 'pq-badge-ok';
+    const stockBadgeLbl = isOut ? 'Sin Stock' : isCritical ? 'Stock Bajo' : 'Óptimo';
+    if (title) title.textContent = ing.nombre_ing || 'Ingrediente';
+    if (sub) sub.textContent = `Stock actual: ${stockNum} ${unidad} · Mínimo: ${minStockNum}`;
+
+    const stockPanelHTML = `
+      <div class="pq-ing-stock-panel">
+        <div class="pq-ing-stock-head">
+          <div>
+            <div class="pq-ing-stock-qty pq-num ${isOut || isCritical ? 'is-low' : 'is-ok'}">${stockNum} ${escapeHtml(unidad)}</div>
+            <div class="pq-ing-stock-min pq-num">Mínimo: ${minStockNum} ${escapeHtml(unidad)}</div>
+          </div>
+          <span class="pq-badge ${stockBadgeCls}">${stockBadgeLbl}</span>
+        </div>
+        <div class="pq-stock-meter" role="progressbar" aria-valuenow="${meterPct}" aria-valuemin="0" aria-valuemax="100" aria-label="Nivel de stock respecto al mínimo">
+          <div class="pq-stock-meter-fill ${meterCls}" style="width:${meterPct}%"></div>
+        </div>
+      </div>
+    `;
+
+    const tipoMeta = {
+      compra: { label: 'Compra', cls: 'pq-badge-ok', dot: 'is-ok' },
+      consumo_pedido: { label: 'Consumo pedido', cls: 'pq-badge-warn', dot: 'is-warn' },
+      ajuste_manual: { label: 'Ajuste manual', cls: 'pq-badge-info', dot: 'is-info' },
+      reversa_cancelacion: { label: 'Reversa cancelación', cls: 'pq-badge-ok', dot: 'is-ok' },
+      merma_produccion: { label: 'Merma producción', cls: 'pq-badge-err', dot: 'is-err' },
+    };
+
+    const lotesHTML = lotes.length === 0
       ? getEmptyHTML('Sin lotes registrados. Usa "Agregar Lote".')
       : `
-        <div style="font-weight:700;font-size:12px;text-transform:uppercase;color:var(--pq-on-surface-muted);margin-bottom:8px;">Lotes (procedimiento FEFO)</div>
+        <div class="pq-ing-section-title" style="margin-top:0;">Lotes (procedimiento FEFO)</div>
         ${lotes.map(l => {
           const loteId = Number(l.id_lote);
           const cant = parseFloat(l.cantidad_actual || 0);
@@ -2847,24 +3387,63 @@ async function openIngredienteDetail(id) {
           const vencePronto = dias !== null && dias <= 7;
           const precio = l.precio_compra_unitario ? `${monedaFmt(l.precio_compra_unitario, l.moneda)}` : '—';
           return `
-          <div style="padding:10px 12px;border-radius:12px;background:var(--pq-surface-1);margin-bottom:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;">
+          <div class="pq-lote-card">
+            <div class="pq-lote-head">
               <div>
-                <div style="font-weight:600;font-size:13px;">Lote #${loteId} · ${cant} ${escapeHtml(ing.unidad_medida || '')}</div>
-                <div style="font-size:11px;color:var(--pq-on-surface-muted);">Vence ${escapeHtml(venc)}${dias !== null ? ` · ${dias >= 0 ? dias + ' días' : 'VENCIDO'}` : ''} · ${escapeHtml(precio)}</div>
+                <div class="pq-lote-title">Lote #${loteId} · ${cant} ${escapeHtml(unidad)}</div>
+                <div class="pq-lote-meta">Vence ${escapeHtml(venc)}${dias !== null ? ` · ${dias >= 0 ? dias + ' días' : 'VENCIDO'}` : ''} · ${escapeHtml(precio)}</div>
               </div>
-              ${vencePronto ? `<span style="font-size:10px;font-weight:700;padding:3px 9px;border-radius:999px;color:${dias < 0 ? 'var(--pq-on-error-container)' : 'var(--pq-warn-text)'};background:${dias < 0 ? 'var(--pq-error-container)' : 'rgba(255,193,7,.18)'};">${dias < 0 ? 'VENCIDO' : 'PRÓXIMO A VENCER'}</span>` : ''}
+              ${vencePronto ? `<span class="pq-badge ${dias < 0 ? 'pq-badge-err' : 'pq-badge-warn'}">${dias < 0 ? 'VENCIDO' : 'PRÓXIMO A VENCER'}</span>` : ''}
             </div>
             ${canAdjust ? `
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div class="pq-lote-adjust">
               <input type="number" min="0" step="0.01" placeholder="Cantidad real" aria-label="Cantidad real para lote ${loteId}"
-                style="flex:1;padding:9px 10px;border:1px solid var(--pq-outline);border-radius:10px;background:var(--pq-surface);color:var(--pq-on-surface);font-size:12px;"
+                class="pq-op-input pq-lote-input"
                 id="ajuste-${loteId}">
-              <button type="button" id="btn-ajuste-${loteId}" onclick="saveAjuste(${loteId}, ${ingId})"
-                style="padding:9px 14px;border:0;border-radius:10px;background:#785900;color:#fff;font-weight:600;font-size:12px;cursor:pointer;white-space:nowrap;">Ajustar</button>
+              <button type="button" id="btn-ajuste-${loteId}" class="pq-lote-btn" onclick="saveAjuste(${loteId}, ${ingId})">Ajustar</button>
             </div>` : ''}
           </div>`;
         }).join('')}
+      `;
+
+    let bitacoraHTML = '';
+    if (movimientos === null) {
+      bitacoraHTML = `<div class="pq-mov-error">No se pudo cargar la bitácora de movimientos.</div>`;
+    } else if (movimientos.length === 0) {
+      bitacoraHTML = getEmptyHTML('Sin movimientos registrados aún para este ingrediente.');
+    } else {
+      bitacoraHTML = `<div class="pq-mov-timeline">${movimientos.map(m => {
+        const meta = tipoMeta[m.tipo] || { label: m.tipo || 'Movimiento', cls: 'pq-badge-info', dot: 'is-info' };
+        const delta = parseFloat(m.cantidad_delta || 0);
+        const deltaStr = `${delta > 0 ? '+' : ''}${delta.toFixed(2).replace(/\.00$/, '')} ${escapeHtml(unidad)}`;
+        const deltaCls = delta >= 0 ? 'is-pos' : 'is-neg';
+        const fechaRaw = m.created_at || m.createdAt || '';
+        const fechaFmt = fechaRaw ? String(fechaRaw).slice(0, 16).replace('T', ' ') : '—';
+        const usr = m.Usuario ? `${m.Usuario.nombre || ''} ${m.Usuario.apellido || ''}`.trim() : '';
+        const stockRes = m.stock_resultante != null ? `Stock: ${parseFloat(m.stock_resultante).toFixed(2).replace(/\.00$/, '')} ${escapeHtml(unidad)}` : '';
+        return `
+        <div class="pq-mov-item">
+          <span class="pq-mov-dot ${meta.dot || 'is-info'}" aria-hidden="true"></span>
+          <div class="pq-mov-card">
+            <div class="pq-mov-head">
+              <span class="pq-badge ${meta.cls}">${escapeHtml(meta.label)}</span>
+              <span class="pq-mov-delta ${deltaCls}">${deltaStr}</span>
+            </div>
+            ${m.motivo ? `<div class="pq-mov-motivo">${escapeHtml(m.motivo)}</div>` : ''}
+            <div class="pq-mov-foot">
+              <span>${usr ? `${escapeHtml(usr)} · ` : ''}${escapeHtml(fechaFmt)}</span>
+              ${stockRes ? `<span>${stockRes}</span>` : ''}
+            </div>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    body.innerHTML = `
+      ${stockPanelHTML}
+      ${lotesHTML}
+      <div class="pq-ing-section-title">Bitácora de Movimientos</div>
+      ${bitacoraHTML}
     `;
   } catch (err) {
     body.innerHTML = getErrorHTML('No se pudo cargar el ingrediente.', `openIngredienteDetail(${ingId})`);
@@ -3022,43 +3601,62 @@ async function renderOrders() {
     }
 
     if (orders.length === 0) {
-      container.innerHTML = getEmptyHTML('No hay órdenes pendientes.');
+      container.innerHTML = getEmptyHTML('No hay órdenes pendientes.', {
+        icon: 'receipt_long',
+        title: 'Sin pedidos pendientes',
+        actionLabel: 'Nuevo Pedido',
+        actionOnclick: 'openSelectClient()',
+      });
       return;
     }
 
     const statusMap = {
-      'Por Preparar': { label: 'Por Preparar', class: 'bg-[#FFF8E1] text-primary', border: 'border-orange-400' },
-      'En Cocina': { label: 'En Cocina', class: 'bg-blue-50 text-blue-600', border: 'border-blue-400' },
-      'Listo': { label: 'Listo', class: 'bg-tertiary-container/20 text-tertiary', border: 'border-tertiary-container' },
-      'Entregado': { label: 'Entregado', class: 'bg-gray-100 text-gray-600', border: 'border-gray-400' }
+      'Por Preparar': { label: 'Por Preparar', badge: 'pq-badge-warn' },
+      'En Cocina': { label: 'En Cocina', badge: 'pq-badge-info' },
+      'Listo': { label: 'Listo', badge: 'pq-badge-ok' },
+      'Entregado': { label: 'Entregado', badge: 'pq-badge-ok' }
+    };
+
+    const payBadgeMap = {
+      'Pagado': 'pq-badge-ok',
+      'Abonado': 'pq-badge-info',
+      'Pendiente': 'pq-badge-warn',
     };
 
     container.innerHTML = orders.map(o => {
       const oid = Number(o.id_pedido || o.id);
       const clientName = o.Cliente ? `${o.Cliente.nombre || ''} ${o.Cliente.apellido || ''}`.trim() : 'Sin cliente';
-      const statusConfig = statusMap[o.estado_entrega] || { label: o.estado_entrega || '—', class: 'bg-gray-100 text-gray-600', border: 'border-gray-300' };
+      const statusConfig = statusMap[o.estado_entrega] || { label: o.estado_entrega || '—', badge: 'pq-badge-info' };
+      const payState = o.estado_pago || 'Pendiente';
+      const payBadge = payBadgeMap[payState] || 'pq-badge-warn';
       const fecha = o.fecha_pedido ? new Date(o.fecha_pedido).toLocaleDateString('es-VE') : '—';
       const total = fmtMoneyHTML(o.costo_total);
 
       return `
-        <div class="bg-surface-container-lowest p-3 rounded-xl card-shadow border-l-3 ${statusConfig.border}">
-          <div class="flex justify-between items-start mb-2">
-            <div class="flex items-center gap-1.5">
-              <span class="font-label-bold text-sm text-on-surface">#${oid}</span>
-              <span class="${statusConfig.class} px-2 py-0.5 rounded-lg text-xs font-label-bold flex items-center gap-1">
-                ${escapeHtml(statusConfig.label)}
-              </span>
+        <div class="pq-module-card pq-order-card pq-card-interactive">
+          <div class="pq-module-card-head" style="justify-content:space-between;align-items:flex-start;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="order-id">#${oid}</span>
+              <span class="pq-badge ${statusConfig.badge}">${escapeHtml(statusConfig.label)}</span>
             </div>
-            <span class="text-primary font-title-sm text-sm">${total}</span>
+            <div class="pq-order-total-right">${total}</div>
           </div>
-          <div class="grid grid-cols-2 gap-y-0.5 text-xs text-on-surface-variant mb-2">
-            <span class="font-label-bold">Cliente:</span><span>${escapeHtml(clientName)}</span>
-            <span class="font-label-bold">Fecha:</span><span>${escapeHtml(fecha)}</span>
-            <span class="font-label-bold">Pago:</span><span>${escapeHtml(o.estado_pago || 'Pendiente')}</span>
+          <div class="pq-order-meta">
+            <div class="pq-order-meta-row">
+              <span class="material-symbols-outlined" aria-hidden="true">person</span>
+              <span class="truncate" style="font-weight:600;color:var(--pq-on-surface);">${escapeHtml(clientName)}</span>
+            </div>
+            <div class="pq-order-meta-row" style="justify-content:space-between;">
+              <span class="pq-num" style="display:inline-flex;align-items:center;gap:5px;"><span class="material-symbols-outlined" aria-hidden="true">calendar_today</span> ${escapeHtml(fecha)}</span>
+              <span class="pq-badge ${payBadge}">${escapeHtml(payState)}</span>
+            </div>
           </div>
-          <button type="button" class="w-full flex items-center justify-between text-primary font-button-text py-2 border-t border-surface-variant mt-1.5 group text-sm" onclick="showOrderDetailBackend(${oid})">
-            Ver Detalle <span class="material-symbols-outlined group-hover:translate-x-1 transition-transform text-sm" aria-hidden="true">arrow_forward</span>
-          </button>
+          <div class="pq-module-card-foot">
+            <button type="button" class="pq-order-detail-btn" onclick="showOrderDetailBackend(${oid})">
+              <span>Ver Detalle y Pagos</span>
+              <span class="material-symbols-outlined" aria-hidden="true" style="font-size:17px;">arrow_forward</span>
+            </button>
+          </div>
         </div>
       `;
     }).join('');
@@ -3083,6 +3681,8 @@ function puedeCobrarPedido() {
   return hasRole('admin', 'desarrollador', 'vendedor');
 }
 
+let PQ_ORDER_DETAIL_CACHE = null;
+
 async function showOrderDetailBackend(orderId) {
   const oid = Number(orderId);
   const body = document.getElementById('order-detail-body');
@@ -3090,8 +3690,15 @@ async function showOrderDetailBackend(orderId) {
   body.innerHTML = getLoadingHTML();
   openView('view-order-detail');
   try {
-    const res = await apiFetch(`/pedidos/${oid}`);
-    const o = res?.data || {};
+    const [orderRes, pagosRes] = await Promise.allSettled([
+      apiFetch(`/pedidos/${oid}`),
+      apiFetch(`/pedidos/${oid}/pagos`),
+    ]);
+    if (orderRes.status !== 'fulfilled') throw orderRes.reason;
+
+    const o = orderRes.value?.data || {};
+    const pagosData = pagosRes.status === 'fulfilled' ? (pagosRes.value?.data || {}) : null;
+    const pagos = Array.isArray(pagosData?.pagos) ? pagosData.pagos : [];
     const pid = Number(o.id_pedido || oid);
     const client = o.Cliente || {};
     const clientName = `${client.nombre || ''} ${client.apellido || ''}`.trim() || 'Cliente general';
@@ -3101,19 +3708,90 @@ async function showOrderDetailBackend(orderId) {
       const cant = parseFloat(d.cantidad || 0);
       const sub = precio * cant;
       return `<tr>
-        <td class="px-3 py-2"><div class="flex items-center gap-2"><span class="material-symbols-outlined text-sm" aria-hidden="true">cake</span> ${escapeHtml(d.Receta?.nombre_receta || `Receta #${Number(d.id_receta)}`)}</div></td>
-        <td class="px-3 py-2 text-center">${cant}</td>
-        <td class="px-3 py-2 text-right font-semibold">${fmtMoneyHTML(sub)}</td>
+        <td><div class="flex items-center gap-2"><span class="material-symbols-outlined text-sm" aria-hidden="true">cake</span> <span>${escapeHtml(d.Receta?.nombre_receta || `Receta #${Number(d.id_receta)}`)}</span></div></td>
+        <td class="pq-num" style="text-align:center;">${cant}</td>
+        <td class="pq-num" style="text-align:right;font-weight:600;">${fmtMoneyHTML(sub)}</td>
       </tr>`;
     }).join('');
     const estadoBadge = (txt, clase) => `<span class="${clase} px-2 py-0.5 rounded-full font-label-bold text-xs">${escapeHtml(txt)}</span>`;
     const seguimiento = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
+    const stepIcons = ['schedule', 'soup_kitchen', 'task_alt', 'local_shipping'];
+    const esCancelado = o.estado_entrega === 'Cancelado';
     const idx = seguimiento.indexOf(o.estado_entrega);
-    const nextEstado = idx >= 0 && idx < seguimiento.length - 1 ? seguimiento[idx + 1] : null;
+    const stepperHTML = esCancelado
+      ? `<div class="pq-stepper-cancelled" role="status">
+          <span class="material-symbols-outlined" aria-hidden="true">cancel</span>
+          <div>
+            <div class="pq-stepper-cancelled-title">Pedido Cancelado</div>
+            <div class="pq-stepper-cancelled-sub">Este pedido fue cancelado y no continúa en el flujo de cocina.</div>
+          </div>
+        </div>`
+      : `<ol class="pq-stepper" aria-label="Progreso del pedido">
+          ${seguimiento.map((paso, i) => {
+            const isDone = idx >= 0 && (i < idx || (idx === seguimiento.length - 1 && i === idx));
+            const isActive = idx >= 0 && i === idx;
+            const cls = [isDone ? 'is-done' : '', isActive ? 'is-active' : ''].filter(Boolean).join(' ');
+            const icon = isDone ? 'check' : stepIcons[i];
+            return `<li class="pq-step ${cls}"${isActive ? ' aria-current="step"' : ''}>
+              <span class="pq-step-dot" aria-hidden="true"><span class="material-symbols-outlined">${icon}</span></span>
+              <span class="pq-step-label">${escapeHtml(paso)}</span>
+            </li>`;
+          }).join('')}
+        </ol>`;
+    const nextEstado = !esCancelado && idx >= 0 && idx < seguimiento.length - 1 ? seguimiento[idx + 1] : null;
     const canAdvance = nextEstado && puedeAvanzarPedido(o.estado_entrega, nextEstado);
     const esPagado = o.estado_pago === 'Pagado';
-    const canPay = !esPagado && puedeCobrarPedido();
+    const canPay = !esPagado && !esCancelado && puedeCobrarPedido();
+    const canCancel = esAdminODev() && o.estado_entrega !== 'Entregado' && !esCancelado;
+    const permiteReversaFifo = o.estado_entrega === 'En Cocina' || o.estado_entrega === 'Listo';
     const costoTotalNum = parseFloat(o.costo_total || 0);
+    const totalAbonadoNum = pagosData?.total_abonado_usd != null
+      ? parseFloat(pagosData.total_abonado_usd)
+      : parseFloat(o.monto_abonado || 0);
+    const saldoPendienteNum = pagosData?.saldo_pendiente_usd != null
+      ? parseFloat(pagosData.saldo_pendiente_usd)
+      : Math.max(0, costoTotalNum - totalAbonadoNum);
+    const payPct = costoTotalNum > 0
+      ? Math.min(100, Math.max(0, Math.round((totalAbonadoNum / costoTotalNum) * 100)))
+      : (esPagado ? 100 : 0);
+    const payBarCls = payPct >= 100 || esPagado ? 'is-full' : (payPct <= 0 ? 'is-zero' : '');
+
+    PQ_ORDER_DETAIL_CACHE = {
+      id_pedido: pid,
+      pedido: o,
+      clientName,
+      clientPhone: client.telefono || '',
+      detalles,
+      costoTotalNum,
+      totalAbonadoNum,
+      saldoPendienteNum,
+    };
+
+    const pagosHTML = pagosRes.status !== 'fulfilled'
+      ? `<p class="font-body-sm text-xs text-on-surface-variant">No se pudo cargar el historial de pagos.</p>`
+      : (pagos.length === 0
+        ? `<p class="font-body-sm text-xs text-on-surface-variant">Sin abonos registrados aún.</p>`
+        : pagos.map(p => {
+          const mon = p.moneda || 'USD';
+          const orig = parseFloat(p.monto_original ?? p.monto_usd ?? 0);
+          const usd = parseFloat(p.monto_usd ?? 0);
+          const fechaFmt = p.fecha_pago ? String(p.fecha_pago).slice(0, 16).replace('T', ' ') : '—';
+          const usr = p.Usuario ? `${p.Usuario.nombre || ''} ${p.Usuario.apellido || ''}`.trim() : '';
+          return `
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:9px 11px;border-radius:10px;background:var(--pq-surface-1);font-size:12px;">
+            <div style="min-width:0;">
+              <div style="font-weight:600;">${escapeHtml(p.metodo_pago || 'Pago')} · <span class="pq-badge pq-badge-warn">${escapeHtml(mon)}</span></div>
+              <div style="font-size:11px;color:var(--pq-on-surface-muted);margin-top:2px;">
+                ${escapeHtml(fechaFmt)}${p.referencia ? ` · Ref. ${escapeHtml(p.referencia)}` : ''}${usr ? ` · ${escapeHtml(usr)}` : ''}
+              </div>
+              ${p.observaciones ? `<div style="font-size:11px;color:var(--pq-on-surface-muted);margin-top:2px;">${escapeHtml(p.observaciones)}</div>` : ''}
+            </div>
+            <div style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;">
+              <div style="font-weight:700;">${escapeHtml(monedaFmt(orig, mon))}</div>
+              ${mon !== 'USD' ? `<div style="font-size:10px;color:var(--pq-on-surface-muted);">$ ${usd.toFixed(2)}</div>` : ''}
+            </div>
+          </div>`;
+        }).join(''));
 
     body.innerHTML = `
       <div class="flex justify-between items-start gap-2">
@@ -3121,34 +3799,265 @@ async function showOrderDetailBackend(orderId) {
           <h2 class="font-headline-md text-lg">Pedido #${pid}</h2>
           <p class="font-body-sm text-xs text-on-surface-variant">Creado: ${escapeHtml(o.createdAt ? new Date(o.createdAt).toLocaleDateString('es-VE') : '—')} · Entrega: ${escapeHtml(o.fecha_entrega ? String(o.fecha_entrega).slice(0, 10) : '—')}</p>
         </div>
-        ${estadoBadge(o.estado_entrega || '—', 'bg-[#FFF8E1] text-primary')}
+        ${estadoBadge(o.estado_entrega || '—', esCancelado ? 'pq-badge pq-badge-err' : 'bg-[#FFF8E1] text-primary')}
       </div>
-      <div class="bg-surface-container-lowest rounded-xl card-shadow p-4">
+      ${stepperHTML}
+      <div class="bg-surface-container-lowest rounded-xl card-shadow p-4 pq-order-summary-card">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div class="flex gap-3"><div class="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container"><span class="material-symbols-outlined text-sm" aria-hidden="true">person</span></div>
-          <div><p class="font-label-bold text-xs text-on-surface-variant">Cliente</p><p class="font-body-md text-sm font-semibold">${escapeHtml(clientName)}</p><p class="font-body-sm text-xs text-on-surface-variant">${escapeHtml(client.cedula || '')}</p></div></div>
-          <div class="flex gap-3"><div class="w-8 h-8 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed"><span class="material-symbols-outlined text-sm" aria-hidden="true">payments</span></div>
-          <div><p class="font-label-bold text-xs text-on-surface-variant">Estado de pago</p><p class="font-body-md text-sm font-semibold ${esPagado ? 'text-tertiary' : 'text-error'}">${escapeHtml(o.estado_pago || 'Pendiente')}</p><p class="font-body-sm text-xs text-on-surface-variant">Abonado: ${fmtMoneyHTML(o.monto_abonado)}</p></div></div>
+          <div class="flex gap-3"><div class="w-8 h-8 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container shrink-0"><span class="material-symbols-outlined text-sm" aria-hidden="true">person</span></div>
+          <div><p class="font-label-bold text-xs text-on-surface-variant">Cliente</p><p class="font-body-md text-sm font-semibold">${escapeHtml(clientName)}</p><p class="font-body-sm text-xs text-on-surface-variant">${escapeHtml(client.cedula || '')}${client.telefono ? ` · ${escapeHtml(client.telefono)}` : ''}</p></div></div>
+          <div class="flex gap-3"><div class="w-8 h-8 rounded-full bg-primary-fixed flex items-center justify-center text-on-primary-fixed shrink-0"><span class="material-symbols-outlined text-sm" aria-hidden="true">payments</span></div>
+          <div class="pq-money-left"><p class="font-label-bold text-xs text-on-surface-variant">Estado de pago</p><p class="font-body-md text-sm font-semibold ${esPagado ? 'text-tertiary' : 'text-error'}">${escapeHtml(o.estado_pago || 'Pendiente')}</p><div class="font-body-sm text-xs text-on-surface-variant pq-order-abonado-row"><span>Abonado:</span> ${fmtMoneyHTML(totalAbonadoNum)}</div></div></div>
         </div>
       </div>
       <div class="bg-surface-container-lowest rounded-xl card-shadow overflow-hidden">
         <div class="p-4 border-b border-surface-variant"><h3 class="font-title-sm text-sm">Recetas del Pedido</h3></div>
-        <div class="overflow-x-auto"><table class="w-full text-left border-collapse text-sm">
-          <thead class="bg-surface-container-low"><tr><th class="px-3 py-2 font-label-bold text-on-surface-variant">Receta</th><th class="px-3 py-2 font-label-bold text-on-surface-variant text-center">Cant.</th><th class="px-3 py-2 font-label-bold text-on-surface-variant text-right">Subtotal</th></tr></thead>
+        <div class="pq-table-wrap" style="border:0;border-radius:0;"><table class="pq-table">
+          <thead><tr><th>Receta</th><th style="text-align:center;">Cant.</th><th style="text-align:right;">Subtotal</th></tr></thead>
           <tbody>${lineas}</tbody>
         </table></div>
         <div class="p-4 pt-2 border-t border-surface-variant flex justify-between items-center">
           <span class="font-title-sm text-sm">Total</span>
-          <span class="font-display-lg text-lg font-bold" style="color:var(--pq-accent-text);">${fmtMoneyHTML(costoTotalNum)}</span>
+          <span class="font-display-lg text-lg font-bold pq-num" style="color:var(--pq-accent-text);">${fmtMoneyHTML(costoTotalNum)}</span>
         </div>
       </div>
+
+      <div class="bg-surface-container-lowest rounded-xl card-shadow p-4 space-y-3">
+        <div class="flex justify-between items-center gap-2 flex-wrap">
+          <h3 class="font-title-sm text-sm">Abonos y Pagos</h3>
+          <div class="text-right">
+            <span class="font-label-bold text-xs text-on-surface-variant block">Saldo pendiente</span>
+            <span class="font-label-bold text-sm" style="color:${saldoPendienteNum > 0.005 ? 'var(--pq-danger-text)' : 'var(--pq-success-text)'};">${fmtMoneyHTML(saldoPendienteNum)}</span>
+          </div>
+        </div>
+        <div class="pq-pay-bar">
+          <div class="pq-pay-bar-head">
+            <span class="pq-money-left">Abonado: ${fmtMoneyHTML(totalAbonadoNum)}</span>
+            <span class="pq-pay-bar-pct">${payPct}%</span>
+          </div>
+          <div class="pq-pay-bar-track" role="progressbar" aria-valuenow="${payPct}" aria-valuemin="0" aria-valuemax="100" aria-label="Porcentaje abonado del pedido">
+            <div class="pq-pay-bar-fill ${payBarCls}" style="width:${payPct}%"></div>
+          </div>
+        </div>
+        <div class="space-y-2">${pagosHTML}</div>
+        ${canPay ? `
+        <form id="order-pago-form" class="pt-3 border-t border-surface-variant space-y-2" onsubmit="event.preventDefault(); submitPedidoPago(${pid}, document.getElementById('btn-submit-abono'));">
+          <div class="font-label-bold text-xs text-on-surface-variant">Registrar Abono</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs text-on-surface-variant mb-1" for="pago-monto">Monto *</label>
+              <input id="pago-monto" class="pq-op-input" type="number" min="0.01" step="0.01" required placeholder="${saldoPendienteNum > 0 ? saldoPendienteNum.toFixed(2) : '0.00'}">
+            </div>
+            <div>
+              <label class="block text-xs text-on-surface-variant mb-1" for="pago-moneda">Moneda</label>
+              <select id="pago-moneda" class="pq-op-select">
+                <option value="USD" selected>USD ($)</option>
+                <option value="Bs">Bs. (VES)</option>
+                <option value="EUR">EUR (€)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-on-surface-variant mb-1" for="pago-metodo">Método</label>
+              <select id="pago-metodo" class="pq-op-select">
+                <option value="Pago Movil">Pago Móvil</option>
+                <option value="Zelle">Zelle</option>
+                <option value="Efectivo USD">Efectivo USD</option>
+                <option value="Efectivo Bs">Efectivo Bs</option>
+                <option value="Punto de Venta">Punto de Venta</option>
+                <option value="Transferencia">Transferencia</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs text-on-surface-variant mb-1" for="pago-referencia">Referencia (opcional)</label>
+              <input id="pago-referencia" class="pq-op-input" type="text" maxlength="60" placeholder="Últimos dígitos o ref.">
+            </div>
+            <div>
+              <label class="block text-xs text-on-surface-variant mb-1" for="pago-obs">Observaciones (opcional)</label>
+              <input id="pago-obs" class="pq-op-input" type="text" maxlength="140" placeholder="Nota del pago">
+            </div>
+          </div>
+          <button id="btn-submit-abono" type="submit" class="bg-primary-container text-on-primary-container h-[42px] px-4 rounded-xl font-button-text text-button-text flex items-center justify-center gap-1 text-sm w-full sm:w-auto active:scale-95 transition-all">
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">add_card</span> Registrar Abono
+          </button>
+        </form>` : ''}
+      </div>
+
       <div class="flex flex-wrap gap-2">
         ${canAdvance ? `<button type="button" class="bg-primary-container text-on-primary-container h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center gap-1 text-sm active:scale-95 transition-all" data-pedido-id="${pid}" data-next-estado="${escapeHtml(nextEstado)}" onclick="patchPedido(${pid}, { estado_entrega: this.dataset.nextEstado }, this)"><span class="material-symbols-outlined text-sm" aria-hidden="true">sync_alt</span> Pasar a ${escapeHtml(nextEstado)}</button>` : ''}
         ${canPay ? `<button type="button" class="bg-tertiary text-on-tertiary h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center gap-1 text-sm active:scale-95 transition-all" onclick="patchPedido(${pid}, { estado_pago: 'Pagado', monto_abonado: ${costoTotalNum} }, this)"><span class="material-symbols-outlined text-sm" aria-hidden="true">done_all</span> Marcar Pagado</button>` : ''}
+        <button type="button" class="pq-btn-wa h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center gap-1 text-sm active:scale-95 transition-all" onclick="enviarReciboWhatsApp(${pid})">
+          <span class="material-symbols-outlined text-sm" aria-hidden="true">share</span> Recibo WhatsApp
+        </button>
+        ${canCancel ? `<button type="button" class="pq-btn-danger h-[44px] px-4 rounded-xl font-button-text text-button-text flex items-center gap-1 text-sm active:scale-95 transition-all" onclick="toggleCancelarPedidoPanel()"><span class="material-symbols-outlined text-sm" aria-hidden="true">cancel</span> Cancelar Pedido</button>` : ''}
       </div>
+
+      ${canCancel ? `
+      <div id="cancel-order-panel" class="pq-cancel-panel hidden space-y-3">
+        <div class="font-title-sm text-sm" style="color:var(--pq-danger-text);">Confirmar cancelación del Pedido #${pid}</div>
+        <div>
+          <label class="block text-xs text-on-surface-variant mb-1" for="cancel-order-motivo">Motivo (opcional)</label>
+          <input id="cancel-order-motivo" class="pq-op-input" type="text" maxlength="160" placeholder="Ej: Cliente solicitó cancelación">
+        </div>
+        ${permiteReversaFifo ? `
+        <label class="flex items-start gap-2 text-xs text-on-surface cursor-pointer">
+          <input id="cancel-order-reintegrar" type="checkbox" checked class="mt-0.5 rounded">
+          <span>Reintegrar insumos al inventario (reversa FIFO)</span>
+        </label>` : ''}
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-confirm-cancel-order" type="button" class="h-[40px] px-4 rounded-xl font-button-text text-sm flex items-center gap-1" style="background:#ba1a1a;color:#fff;border:0;cursor:pointer;" onclick="confirmarCancelarPedido(${pid}, ${permiteReversaFifo}, this)">
+            <span class="material-symbols-outlined text-sm" aria-hidden="true">delete_forever</span> Confirmar Cancelación
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="toggleCancelarPedidoPanel(false)">Volver</button>
+        </div>
+      </div>` : ''}
     `;
   } catch (err) {
     body.innerHTML = getErrorHTML('Error al cargar el pedido.', `showOrderDetailBackend(${oid})`);
+  }
+}
+
+async function submitPedidoPago(orderId, btn = null) {
+  if (btn?.disabled) return;
+  const oid = Number(orderId);
+  const montoEl = document.getElementById('pago-monto');
+  const monedaEl = document.getElementById('pago-moneda');
+  const metodoEl = document.getElementById('pago-metodo');
+  const refEl = document.getElementById('pago-referencia');
+  const obsEl = document.getElementById('pago-obs');
+
+  const monto = parseFloat(montoEl?.value || '');
+  if (!Number.isFinite(monto) || monto <= 0) {
+    showToast('Ingresa un monto válido mayor a 0.', 'error');
+    montoEl?.focus();
+    return;
+  }
+  const moneda = monedaEl?.value || 'USD';
+  const metodo_pago = metodoEl?.value || 'Pago Movil';
+  const referencia = (refEl?.value || '').trim();
+  const observaciones = (obsEl?.value || '').trim();
+
+  if (btn) btn.disabled = true;
+  try {
+    await apiFetch(`/pedidos/${oid}/pagos`, {
+      method: 'POST',
+      body: JSON.stringify({
+        monto,
+        moneda,
+        metodo_pago,
+        referencia: referencia || undefined,
+        observaciones: observaciones || undefined,
+      }),
+    });
+    showToast('Abono registrado correctamente ✓', 'success');
+    await showOrderDetailBackend(oid);
+    renderOrders();
+    renderDashboard();
+  } catch (err) {
+    showToast(err.message || 'No se pudo registrar el abono.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function enviarReciboWhatsApp(orderId) {
+  const ctx = PQ_ORDER_DETAIL_CACHE;
+  if (!ctx || Number(ctx.id_pedido) !== Number(orderId)) {
+    showToast('Recarga el detalle del pedido para generar el recibo.', 'error');
+    return;
+  }
+  const o = ctx.pedido || {};
+  const tasa = tasaTrabajo();
+  const formatLineTotal = (usd) => {
+    const u = parseFloat(usd || 0);
+    return tasa ? `$${u.toFixed(2)} (${fmtBs(u)})` : `$${u.toFixed(2)}`;
+  };
+  const productosTexto = (ctx.detalles || []).map(d => {
+    const nom = d.Receta?.nombre_receta || `Receta #${Number(d.id_receta)}`;
+    const cant = parseFloat(d.cantidad || 0);
+    const sub = cant * parseFloat(d.precio_unitario || 0);
+    return `• ${cant}× ${nom} — $${sub.toFixed(2)}`;
+  }).join('\n');
+
+  const fechaEnt = o.fecha_entrega ? String(o.fecha_entrega).slice(0, 10) : 'Por definir';
+  const texto = [
+    `*PanQueo · Recibo Pedido #${ctx.id_pedido}*`,
+    `Cliente: ${ctx.clientName}`,
+    `Entrega: ${fechaEnt} · Estado: ${o.estado_entrega || '—'}`,
+    '',
+    '*Productos:*',
+    productosTexto || '• Sin detalle de productos',
+    '',
+    `Total: ${formatLineTotal(ctx.costoTotalNum)}`,
+    `Abonado: ${formatLineTotal(ctx.totalAbonadoNum)}`,
+    `Saldo pendiente: ${formatLineTotal(ctx.saldoPendienteNum)}`,
+  ].join('\n');
+
+  const digitsRaw = String(ctx.clientPhone || '').replace(/\D/g, '');
+  let phone = digitsRaw;
+  if (phone.length === 11 && phone.startsWith('0')) {
+    phone = `58${phone.slice(1)}`;
+  }
+
+  if (phone.length >= 7) {
+    window.open(`https://wa.me/${phone}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
+    showToast('Abriendo recibo en WhatsApp…', 'info', 'share');
+    return;
+  }
+
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(texto).then(() => {
+      showToast('Cliente sin teléfono: recibo copiado al portapapeles ✓', 'success', 'content_copy');
+    }).catch(() => {
+      window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
+    });
+  } else {
+    window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
+  }
+}
+
+function toggleCancelarPedidoPanel(force) {
+  const panel = document.getElementById('cancel-order-panel');
+  if (!panel) return;
+  const open = typeof force === 'boolean' ? force : panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !open);
+  if (open) {
+    document.getElementById('cancel-order-motivo')?.focus();
+  }
+}
+
+async function confirmarCancelarPedido(orderId, permiteReversaFifo, btn = null) {
+  if (btn?.disabled) return;
+  const oid = Number(orderId);
+  const motivo = (document.getElementById('cancel-order-motivo')?.value || '').trim();
+  const chk = document.getElementById('cancel-order-reintegrar');
+  const reintegrar_inventario = Boolean(permiteReversaFifo && chk?.checked);
+
+  if (btn) btn.disabled = true;
+  try {
+    const res = await apiFetch(`/pedidos/${oid}/cancelar`, {
+      method: 'POST',
+      body: JSON.stringify({
+        reintegrar_inventario,
+        motivo: motivo || 'Cancelado desde la web',
+      }),
+    });
+    const d = res?.data || {};
+    const lotes = Number(d.lotes_afectados || 0);
+    const msg = d.reintegrado
+      ? `Pedido #${oid} cancelado · Insumos reintegrados (${lotes} ${lotes === 1 ? 'lote' : 'lotes'})`
+      : `Pedido #${oid} cancelado ✓`;
+    showToast(msg, 'success');
+    await showOrderDetailBackend(oid);
+    renderOrders();
+    renderDashboard();
+    renderInventory();
+    checkAlertBadgesOnLoad();
+  } catch (err) {
+    showToast(err.message || 'No se pudo cancelar el pedido.', 'error');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -3506,7 +4415,12 @@ async function renderClients() {
     if (!searchVal) PQ_CLIENTES_CACHE = clients;
 
     if (clients.length === 0) {
-      container.innerHTML = getEmptyHTML('No se encontraron clientes.');
+      container.innerHTML = getEmptyHTML('No se encontraron clientes.', {
+        icon: 'group',
+        title: 'Sin clientes',
+        actionLabel: searchVal ? '' : 'Nuevo Cliente',
+        actionOnclick: 'openRegisterClient()',
+      });
       return;
     }
 
@@ -3518,18 +4432,20 @@ async function renderClients() {
       const cedula = c.cedula ? `C.I. ${c.cedula}` : '';
 
       return `
-        <div class="bg-surface-container-lowest p-3 rounded-xl card-shadow flex items-center justify-between group active:scale-[0.99] transition-transform">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-10 h-10 rounded-full bg-[#FFC107] flex items-center justify-center text-on-primary-container font-bold text-sm shrink-0">${escapeHtml(initial)}</div>
-            <div class="min-w-0">
-              <h3 class="font-title-sm text-sm font-semibold text-on-surface truncate">${escapeHtml(name)}</h3>
-              <p class="text-xs text-[#757575] flex items-center gap-1"><span class="material-symbols-outlined text-sm" aria-hidden="true">call</span> ${escapeHtml(phone)}</p>
-              ${cedula ? `<p class="text-[11px] font-medium text-primary bg-[#FFF8E1] px-2 py-0.5 rounded-full inline-block">${escapeHtml(cedula)}</p>` : ''}
+        <div class="pq-module-card pq-client-card pq-card-interactive">
+          <div class="pq-module-card-head">
+            <div class="pq-client-avatar">${escapeHtml(initial)}</div>
+            <div style="min-width:0;flex:1;">
+              <div class="pq-module-card-title">${escapeHtml(name)}</div>
+              <div class="pq-module-card-sub pq-num" style="display:flex;align-items:center;gap:4px;"><span class="material-symbols-outlined" aria-hidden="true" style="font-size:14px;">call</span> ${escapeHtml(phone)}</div>
             </div>
           </div>
-          <button type="button" class="w-10 h-10 rounded-full flex items-center justify-center text-primary hover:bg-secondary-container transition-colors shrink-0" onclick="showClientHistoryBackend(${cid})" aria-label="Ver historial de ${escapeHtml(name)}">
-            <span class="material-symbols-outlined text-sm" aria-hidden="true">arrow_forward_ios</span>
-          </button>
+          <div class="pq-module-card-foot">
+            ${cedula ? `<span class="pq-badge pq-badge-warn pq-num">${escapeHtml(cedula)}</span>` : '<span class="text-xs" style="color:var(--pq-on-surface-muted);">Sin cédula</span>'}
+            <button type="button" class="pq-link-btn" onclick="showClientHistoryBackend(${cid})" aria-label="Ver historial de ${escapeHtml(name)}">
+              Historial <span class="material-symbols-outlined" aria-hidden="true" style="font-size:15px;vertical-align:-3px;">arrow_forward</span>
+            </button>
+          </div>
         </div>
       `;
     }).join('');

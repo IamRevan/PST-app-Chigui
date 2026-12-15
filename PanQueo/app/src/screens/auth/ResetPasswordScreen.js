@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import apiClient from '../../lib/api/client';
 
 export const ResetPasswordScreen = ({ navigation }) => {
@@ -83,7 +84,7 @@ export const ResetPasswordScreen = ({ navigation }) => {
           <View style={styles.card}>
             {step === 'done' ? (
               <View style={styles.successContainer}>
-                <Text style={styles.successIcon}>✓</Text>
+                <MaterialIcons name="check-circle" size={48} color={colors.tertiary} />
                 <Text style={styles.title}>Contraseña actualizada</Text>
                 <Text style={styles.message}>{message}</Text>
                 <Button
@@ -132,7 +133,7 @@ export const ResetPasswordScreen = ({ navigation }) => {
               </>
             ) : step === 'sent' ? (
               <View style={styles.successContainer}>
-                <Text style={styles.successIcon}>✓</Text>
+                <MaterialIcons name="mark-email-read" size={48} color={colors.tertiary} />
                 <Text style={styles.title}>Revisa tu correo</Text>
                 <Text style={styles.message}>{message}</Text>
 
@@ -204,7 +205,7 @@ const styles = StyleSheet.create({
   successIcon: {
     fontSize: 48,
     color: colors.tertiary,
-    fontWeight: '700',
+    fontFamily: fonts.interBold,
   },
   title: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
   message: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
@@ -213,6 +214,6 @@ const styles = StyleSheet.create({
     ...typography.bodySm,
     color: colors.primary,
     textAlign: 'center',
-    fontWeight: '600',
+    fontFamily: fonts.interSemiBold,
   },
 });

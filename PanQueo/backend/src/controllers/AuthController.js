@@ -215,7 +215,8 @@ const verificarSegundoFactor = (usuario, codigo, { permitirRecuperacion = true }
     }
   }
 
-  const resultado = TotpService.verificarCodigo(usuario.mfa_secret, limpio, {
+  const secretoPlano = TotpService.descifrarSecreto(usuario.mfa_secret);
+  const resultado = TotpService.verificarCodigo(secretoPlano, limpio, {
     ultimoStep: usuario.mfa_last_step,
   });
 
@@ -765,7 +766,7 @@ exports.mfaIniciar = async (req, res) => {
     }
 
     const secreto = TotpService.generarSecreto();
-    await usuario.update({ mfa_pending_secret: secreto });
+    await usuario.update({ mfa_pending_secret: TotpService.cifrarSecreto(secreto) });
 
     return res.json({
       status: 'success',
@@ -798,7 +799,8 @@ exports.mfaActivar = async (req, res) => {
       return respuestaError(res, 400, 'MFA_SIN_INICIAR', 'Primero inicia la configuración de MFA.');
     }
 
-    const resultado = TotpService.verificarCodigo(usuario.mfa_pending_secret, code);
+    const secretoPendiente = TotpService.descifrarSecreto(usuario.mfa_pending_secret);
+    const resultado = TotpService.verificarCodigo(secretoPendiente, code);
     if (!resultado.ok) {
       return respuestaError(res, 400, 'MFA_INVALIDO', 'El código no es válido. Verifica la hora de tu dispositivo e intenta de nuevo.');
     }
@@ -806,7 +808,7 @@ exports.mfaActivar = async (req, res) => {
     const { codigos, hashes } = TotpService.generarCodigosRecuperacion();
 
     await usuario.update({
-      mfa_secret: usuario.mfa_pending_secret,
+      mfa_secret: TotpService.cifrarSecreto(secretoPendiente),
       mfa_pending_secret: null,
       mfa_enabled: true,
       mfa_recovery_codes: hashes,

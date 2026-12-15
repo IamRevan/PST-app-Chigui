@@ -1,12 +1,19 @@
 const { Op } = require('sequelize');
 const {
-  Pedido, Receta, Ingrediente, ConsumoLote, LoteIngrediente, DetallePedido, sequelize,
+  Pedido, Cliente, Receta, Ingrediente, ConsumoLote, LoteIngrediente, DetallePedido, PagoPedido, Usuario, sequelize,
 } = require('../models');
 const { obtenerTasaVigente } = require('../services/TasaCambioService');
+const FIFOService = require('../services/FIFOService');
 
 const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
 const fechaVETDe = (fecha) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date(fecha));
 const redondear2 = (n) => Math.round(n * 100) / 100;
+const sumarDiasISO = (fechaISO, dias) => {
+  const d = new Date(`${fechaISO}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
+const FECHA_ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const convertirAUsd = (monto, moneda, tasaUsd, tasaEur) => {
   if (moneda === 'Bs') {
@@ -252,7 +259,9 @@ exports.trazabilidad = async (req, res) => {
 
 exports.balancePedidos = async (req, res) => {
   try {
-    const pedidos = await Pedido.findAll();
+    const pedidos = await Pedido.findAll({
+      where: { estado_entrega: { [Op.ne]: 'Cancelado' } },
+    });
 
     const totales = pedidos.reduce(
       (acc, p) => {
@@ -278,5 +287,195 @@ exports.balancePedidos = async (req, res) => {
     });
   } catch (error) {
     res.status(500).json({ status: 'error', message: 'Error al generar reporte de balances' });
+  }
+};
+
+exports.cierreCaja = async (req, res) => {
+  try {
+    const fechaStr = req.query?.fecha ? String(req.query.fecha).trim() : hoyVET();
+    if (!FECHA_ISO_RE.test(fechaStr) || Number.isNaN(new Date(`${fechaStr}T00:00:00Z`).getTime())) {
+      return res.status(400).json({ status: 'error', message: 'Formato de fecha inválido (use YYYY-MM-DD)' });
+    }
+
+    // Día calendario en America/Caracas (UTC-04:00, sin horario de verano)
+    const inicioDia = new Date(`${fechaStr}T00:00:00.000-04:00`);
+    const finDia = new Date(`${fechaStr}T23:59:59.999-04:00`);
+
+    const pagos = await PagoPedido.findAll({
+      where: { fecha_pago: { [Op.between]: [inicioDia, finDia] } },
+      include: [
+        {
+          model: Pedido,
+          attributes: ['id_pedido', 'costo_total', 'estado_pago'],
+          include: [{ model: Cliente, attributes: ['nombre', 'apellido'] }],
+        },
+        { model: Usuario, attributes: ['nombre', 'apellido'] },
+      ],
+      order: [['fecha_pago', 'ASC'], ['id_pago', 'ASC']],
+    });
+
+    const agrupado = new Map();
+    let totalUsd = 0;
+    for (const p of pagos) {
+      const metodo = p.metodo_pago || 'Otro';
+      const moneda = p.moneda || 'USD';
+      const key = `${metodo}|${moneda}`;
+      const montoOrig = parseFloat(p.monto_original || 0);
+      const montoUsd = parseFloat(p.monto_usd || 0);
+      totalUsd += montoUsd;
+
+      const acc = agrupado.get(key) || {
+        metodo_pago: metodo,
+        moneda,
+        cantidad: 0,
+        total_original: 0,
+        total_usd: 0,
+      };
+      acc.cantidad += 1;
+      acc.total_original = redondear2(acc.total_original + montoOrig);
+      acc.total_usd = redondear2(acc.total_usd + montoUsd);
+      agrupado.set(key, acc);
+    }
+
+    totalUsd = redondear2(totalUsd);
+    const tasaReg = await obtenerTasaVigente();
+    const tasaUsd = tasaReg && parseFloat(tasaReg.valor_bs_por_usd) > 0
+      ? parseFloat(tasaReg.valor_bs_por_usd)
+      : null;
+    const totalBsEstimado = tasaUsd ? redondear2(totalUsd * tasaUsd) : null;
+
+    res.json({
+      status: 'success',
+      data: {
+        fecha: fechaStr,
+        cantidad_pagos: pagos.length,
+        total_usd: totalUsd,
+        total_bs_estimado: totalBsEstimado,
+        tasa_bcv: tasaUsd,
+        por_metodo: [...agrupado.values()],
+        pagos,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Error al generar cierre de caja' });
+  }
+};
+
+exports.agendaProduccion = async (req, res) => {
+  try {
+    const hoy = hoyVET();
+    const fechaInicio = req.query?.fecha_inicio ? String(req.query.fecha_inicio).trim() : hoy;
+    const fechaFin = req.query?.fecha_fin ? String(req.query.fecha_fin).trim() : sumarDiasISO(hoy, 7);
+
+    if (!FECHA_ISO_RE.test(fechaInicio) || !FECHA_ISO_RE.test(fechaFin)) {
+      return res.status(400).json({ status: 'error', message: 'Formato de fecha inválido (use YYYY-MM-DD)' });
+    }
+
+    const pedidos = await Pedido.findAll({
+      where: {
+        estado_entrega: { [Op.in]: ['Por Preparar', 'En Cocina'] },
+        fecha_entrega: { [Op.between]: [fechaInicio, fechaFin] },
+      },
+      include: [
+        { model: Cliente, attributes: ['nombre', 'apellido'] },
+        { model: Receta, attributes: ['id_receta', 'nombre_receta'] },
+        { model: DetallePedido, include: [{ model: Receta, as: 'Receta', attributes: ['id_receta', 'nombre_receta'] }] },
+      ],
+      order: [['fecha_entrega', 'ASC'], ['id_pedido', 'ASC']],
+    });
+
+    const diasMap = new Map();
+    const lineasTotales = [];
+
+    for (const p of pedidos) {
+      const fecha = String(p.fecha_entrega).slice(0, 10);
+      if (!diasMap.has(fecha)) {
+        diasMap.set(fecha, { fecha, pedidos: [] });
+      }
+
+      const detalles = p.DetallePedidos || p.pedido_detalles || [];
+      const items = [];
+      if (detalles.length > 0) {
+        for (const d of detalles) {
+          const cantidad = redondear2(parseFloat(d.cantidad) || 1);
+          items.push({
+            nombre_receta: d.Receta?.nombre_receta || `Receta #${d.id_receta}`,
+            cantidad,
+          });
+          if (d.id_receta) {
+            lineasTotales.push({ id_receta: d.id_receta, cantidad });
+          }
+        }
+      } else if (p.id_receta) {
+        items.push({
+          nombre_receta: p.Receta?.nombre_receta || `Receta #${p.id_receta}`,
+          cantidad: 1,
+        });
+        lineasTotales.push({ id_receta: p.id_receta, cantidad: 1 });
+      }
+
+      const clienteNombre = p.Cliente
+        ? `${p.Cliente.nombre || ''} ${p.Cliente.apellido || ''}`.trim()
+        : 'Sin cliente';
+
+      diasMap.get(fecha).pedidos.push({
+        id_pedido: p.id_pedido,
+        cliente: clienteNombre,
+        estado_entrega: p.estado_entrega,
+        costo_total: redondear2(parseFloat(p.costo_total) || 0),
+        items,
+      });
+    }
+
+    const requerimientos = await FIFOService.agregarRequerimientosDeLineas(lineasTotales, { strict: false });
+    const insumosConsolidados = [];
+
+    if (requerimientos.size > 0) {
+      const ingredientIds = [...requerimientos.keys()];
+      const stockTotales = await LoteIngrediente.findAll({
+        attributes: [
+          'id_ingrediente',
+          [sequelize.fn('SUM', sequelize.col('cantidad_actual')), 'total_stock'],
+        ],
+        where: {
+          id_ingrediente: { [Op.in]: ingredientIds },
+          cantidad_actual: { [Op.gt]: 0 },
+          fecha_venc: { [Op.gte]: hoy },
+        },
+        group: ['id_ingrediente'],
+        raw: true,
+      });
+
+      const stockMap = new Map(
+        stockTotales.map((s) => [Number(s.id_ingrediente), redondear2(parseFloat(s.total_stock || 0))])
+      );
+
+      for (const [idIngrediente, reqIng] of requerimientos.entries()) {
+        const disponible = stockMap.get(Number(idIngrediente)) || 0;
+        const faltante = redondear2(Math.max(0, reqIng.cantidad - disponible));
+        insumosConsolidados.push({
+          id_ingrediente: idIngrediente,
+          nombre_ing: reqIng.nombre,
+          unidad_medida: reqIng.unidad,
+          requerido: reqIng.cantidad,
+          disponible,
+          faltante,
+          suficiente: disponible >= reqIng.cantidad,
+        });
+      }
+    }
+
+    res.json({
+      status: 'success',
+      data: {
+        fecha_inicio: fechaInicio,
+        fecha_fin: fechaFin,
+        total_pedidos: pedidos.length,
+        dias: [...diasMap.values()],
+        insumos_consolidados: insumosConsolidados,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ status: 'error', message: 'Error al generar agenda de producción' });
   }
 };

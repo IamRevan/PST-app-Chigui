@@ -11,7 +11,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button, ErrorMessage } from "../../components/ui";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -312,7 +312,7 @@ const styles = StyleSheet.create({
   },
   productIconSelected: { backgroundColor: `${colors.primaryContainer}40` },
   productInfo: { flex: 1, gap: 2 },
-  productName: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
+  productName: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface },
   metaBadgeRow: { flexDirection: "row", alignItems: "center", gap: 4, flexWrap: "wrap" },
   metaBadgeChip: {
     flexDirection: "row",

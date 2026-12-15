@@ -11,9 +11,10 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button } from "../../components/ui";
+import { Button, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   colors,
+  fonts,
   typography,
   spacing,
   borderRadius,
@@ -104,46 +105,55 @@ export const ClientsScreen = ({ navigation }) => {
           ) : null}
         </View>
 
-        {loading && <Text style={styles.emptyText}>Cargando clientes...</Text>}
+        {loading && (
+          <View style={styles.skeletonList}>
+            <SkeletonBox height={84} radius={borderRadius.lg} />
+            <SkeletonBox height={84} radius={borderRadius.lg} />
+            <SkeletonBox height={84} radius={borderRadius.lg} />
+          </View>
+        )}
 
         {!loading &&
-          filtered.map((c) => (
-            <TouchableOpacity
-              key={c.id_cliente}
-              style={styles.clientCard}
-              activeOpacity={0.7}
-              onPress={() =>
-                navigation.navigate("HistorialCliente", {
-                  clienteId: c.id_cliente,
-                })
-              }
-            >
-              <View style={styles.clientLeft}>
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>{getInitial(c.nombre)}</Text>
-                </View>
-                <View style={styles.clientInfo}>
-                  <Text style={styles.clientName}>
-                    {c.nombre} {c.apellido || ""}
-                  </Text>
-                  <View style={styles.phoneRow}>
-                    <MaterialIcons name="phone" size={14} color={colors.primary} />
-                    <Text style={styles.clientPhone}>{c.telefono || "Sin teléfono"}</Text>
+          filtered.map((c, idx) => (
+            <FadeInView key={c.id_cliente} delay={Math.min(120, idx * 25)}>
+              <PressableScale
+                style={styles.clientCard}
+                onPress={() =>
+                  navigation.navigate("HistorialCliente", {
+                    clienteId: c.id_cliente,
+                  })
+                }
+              >
+                <View style={styles.clientLeft}>
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>{getInitial(c.nombre)}</Text>
                   </View>
-                  <Text style={styles.clientMeta}>
-                    CI: {c.cedula || "—"} · Fidelidad: {c.puntos_fidelidad || 0} pts
-                  </Text>
+                  <View style={styles.clientInfo}>
+                    <Text style={styles.clientName}>
+                      {c.nombre} {c.apellido || ""}
+                    </Text>
+                    <View style={styles.phoneRow}>
+                      <MaterialIcons name="phone" size={14} color={colors.primary} />
+                      <Text style={styles.clientPhone}>{c.telefono || "Sin teléfono"}</Text>
+                    </View>
+                    <Text style={styles.clientMeta}>
+                      CI: {c.cedula || "—"} · Fidelidad: {c.puntos_fidelidad || 0} pts
+                    </Text>
+                  </View>
                 </View>
-              </View>
-              <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
-            </TouchableOpacity>
+                <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
+              </PressableScale>
+            </FadeInView>
           ))}
 
         {!loading && filtered.length === 0 && (
-          <View style={styles.emptyCard}>
+          <FadeInView style={styles.emptyCard}>
             <MaterialIcons name="people-outline" size={40} color={colors.outline} />
-            <Text style={styles.emptyText}>No se encontraron clientes</Text>
-          </View>
+            <Text style={styles.emptyTitle}>Sin clientes encontrados</Text>
+            <Text style={styles.emptyText}>
+              {search ? "No hay coincidencias para tu búsqueda." : "Registra tu primer cliente para llevar su historial y fidelidad."}
+            </Text>
+          </FadeInView>
         )}
       </ScrollView>
 
@@ -181,6 +191,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   searchInput: { flex: 1, fontSize: 14, color: colors.onSurface },
+  skeletonList: { gap: spacing.sm },
   clientCard: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -189,7 +200,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
     ...shadows.sm,
   },
   clientLeft: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
@@ -203,10 +214,11 @@ const styles = StyleSheet.create({
   },
   avatarText: { ...typography.titleSm, color: colors.onPrimaryContainer },
   clientInfo: { flex: 1, gap: 2 },
-  clientName: { ...typography.bodySm, fontWeight: "700", color: colors.onSurface },
+  clientName: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface },
   phoneRow: { flexDirection: "row", alignItems: "center", gap: 4 },
   clientPhone: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
   clientMeta: { ...typography.metadata, color: colors.outline, fontSize: 11 },
+  emptyTitle: { ...typography.titleSm, fontSize: 15, color: colors.onSurface },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
   emptyCard: {
     alignItems: "center",
@@ -214,7 +226,9 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
-    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.borderWarm,
+    gap: 6,
     marginTop: spacing.md,
   },
 });

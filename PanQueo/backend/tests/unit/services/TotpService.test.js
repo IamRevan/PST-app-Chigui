@@ -59,4 +59,22 @@ describe('TotpService', () => {
     expect(TotpService.indiceCodigoRecuperacion(codigos[1], hashes)).toBe(1);
     expect(TotpService.indiceCodigoRecuperacion('AAAAA-BBBBB', hashes)).toBe(-1);
   });
+
+  test('cifra y descifra secretos MFA con AES-256-GCM manteniendo retrocompatibilidad', () => {
+    const secreto = TotpService.generarSecreto();
+    const cifrado1 = TotpService.cifrarSecreto(secreto);
+    const cifrado2 = TotpService.cifrarSecreto(secreto);
+
+    expect(cifrado1.startsWith('enc:v1:')).toBe(true);
+    expect(cifrado1).not.toBe(cifrado2); // IV aleatorio en cada cifrado
+    expect(TotpService.descifrarSecreto(cifrado1)).toBe(secreto);
+    expect(TotpService.descifrarSecreto(cifrado2)).toBe(secreto);
+
+    // No re-cifra un valor ya cifrado
+    expect(TotpService.cifrarSecreto(cifrado1)).toBe(cifrado1);
+
+    // Retrocompatibilidad: secretos base32 en texto plano se retornan tal cual
+    expect(TotpService.descifrarSecreto(SECRETO_RFC)).toBe(SECRETO_RFC);
+    expect(TotpService.descifrarSecreto(null)).toBeNull();
+  });
 });

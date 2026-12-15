@@ -1,4 +1,4 @@
-const { ListaCompra, DetalleListaCompra, Ingrediente, LoteIngrediente } = require('../models');
+const { ListaCompra, DetalleListaCompra, Ingrediente, LoteIngrediente, MovimientoInventario } = require('../models');
 const sequelize = require('../config/database');
 
 const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
@@ -251,7 +251,24 @@ exports.completarLista = async (req, res) => {
     }
 
     if (lotesToCreate.length > 0) {
-      await LoteIngrediente.bulkCreate(lotesToCreate, { transaction, validate: true });
+      const lotesCreados = await LoteIngrediente.bulkCreate(lotesToCreate, { transaction, validate: true });
+      if (MovimientoInventario?.bulkCreate) {
+        const origen = Array.isArray(lotesCreados) && lotesCreados.length > 0 ? lotesCreados : lotesToCreate;
+        const usuarioId = req.usuario?.id_usuario ?? req.user?.id ?? null;
+        await MovimientoInventario.bulkCreate(
+          origen.map((l) => ({
+            id_ingrediente: l.id_ingrediente,
+            id_lote: l.id_lote || null,
+            id_pedido: null,
+            tipo: 'compra',
+            cantidad_delta: parseFloat(l.cantidad_inicial),
+            stock_resultante: parseFloat(l.cantidad_actual),
+            motivo: `Ingreso por lista de compras #${lista.id_lista}`,
+            usuario_id: usuarioId,
+          })),
+          { transaction }
+        );
+      }
     }
 
     await transaction.commit();

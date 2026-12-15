@@ -20,3 +20,14 @@ export const usePedidoById = (id) => {
     { initialData: null },
   );
 };
+
+export const usePedidoPagos = (id) => {
+  return useData(
+    id ? ENDPOINTS.PEDIDO_PAGOS(id) : null,
+    `@panqueo/cache_pedido_pagos_${id}`,
+    {
+      initialData: { pagos: [], total_abonado_usd: 0, saldo_pendiente_usd: 0 },
+      transform: (d) => d,
+    },
+  );
+};

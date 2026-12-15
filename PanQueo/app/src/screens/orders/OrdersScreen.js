@@ -4,19 +4,22 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  TouchableOpacity,
   RefreshControl,
+  TextInput,
+  TouchableOpacity,
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, Button } from "../../components/ui";
+import { Badge, Button, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   colors,
+  fonts,
   typography,
   spacing,
   borderRadius,
   shadows,
+  tabularNums,
 } from "../../lib/theme";
 import { usePedidos } from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
@@ -30,48 +33,32 @@ const FILTER_MAP = {
   Listos: "Listo",
 };
 
-const STATUS_MAP = {
-  Pendiente: {
-    border: colors.pendiente,
-    bg: colors.pendienteBg,
-    text: colors.pendiente,
-  },
-  Abonado: {
-    border: colors.enCocina,
-    bg: colors.enCocinaBg,
-    text: colors.enCocina,
-  },
-  Pagado: { border: colors.listo, bg: colors.listoBg, text: colors.listo },
-  "Por Preparar": {
-    border: colors.pendiente,
-    bg: colors.pendienteBg,
-    text: colors.pendiente,
-  },
-  "En Cocina": {
-    border: colors.enCocina,
-    bg: colors.enCocinaBg,
-    text: colors.enCocina,
-  },
-  Listo: {
-    border: colors.listo,
-    bg: colors.listoBg,
-    text: colors.listo,
-  },
-  Entregado: {
-    border: colors.entregado,
-    bg: colors.entregadoBg,
-    text: colors.entregado,
-  },
+const BADGE_VARIANT_MAP = {
+  "Por Preparar": "pendiente",
+  Pendiente: "pendiente",
+  "En Cocina": "enCocina",
+  Listo: "listo",
+  Entregado: "entregado",
+  Cancelado: "critical",
+};
+
+const PAY_BADGE_VARIANT_MAP = {
+  Pagado: "success",
+  Abonado: "enCocina",
+  Pendiente: "warning",
 };
 
 export const OrdersScreen = ({ navigation }) => {
   const [activeFilter, setActiveFilter] = useState("Todos");
+  const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const { data: rawOrders, loading, refetch } = usePedidos();
   const { format } = useCurrency();
   const orders = Array.isArray(rawOrders) ? rawOrders : (rawOrders?.pedidos || []);
-  // Solo pendientes: se excluyen los entregados (van al historial de Reportes).
-  const ordersPendientes = orders.filter((p) => p.estado_entrega !== "Entregado");
+  // Solo pendientes: se excluyen los entregados y cancelados (paridad con Dashboard y Web).
+  const ordersPendientes = orders.filter(
+    (p) => p.estado_entrega !== "Entregado" && p.estado_entrega !== "Cancelado",
+  );
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -89,9 +76,17 @@ export const OrdersScreen = ({ navigation }) => {
     }, [refetch]),
   );
 
+  const query = search.trim().toLowerCase();
+  const normalizedIdQuery = query.replace(/^#/, "");
+
   const filtered = ordersPendientes.filter((p) => {
-    if (activeFilter === "Todos") return true;
-    return p.estado_entrega === FILTER_MAP[activeFilter];
+    if (activeFilter !== "Todos" && p.estado_entrega !== FILTER_MAP[activeFilter]) {
+      return false;
+    }
+    if (!query) return true;
+    const orderId = String(p.id_pedido || "");
+    const clientName = `${p.Cliente?.nombre || ""} ${p.Cliente?.apellido || ""}`.toLowerCase();
+    return orderId.includes(normalizedIdQuery) || clientName.includes(query);
   });
 
   return (
@@ -99,6 +94,7 @@ export const OrdersScreen = ({ navigation }) => {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -120,20 +116,43 @@ export const OrdersScreen = ({ navigation }) => {
           />
         </View>
 
+        {/* Buscador por #pedido o cliente */}
+        <View style={styles.searchRow}>
+          <MaterialIcons name="search" size={20} color={colors.outline} />
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Buscar por #pedido o cliente..."
+            placeholderTextColor={colors.outline}
+            value={search}
+            onChangeText={setSearch}
+            returnKeyType="search"
+            accessibilityLabel="Buscar pedidos por número o cliente"
+          />
+          {search ? (
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Limpiar búsqueda"
+            >
+              <MaterialIcons name="close" size={18} color={colors.outline} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.filtersRow}
         >
           {FILTERS.map((f) => (
-            <TouchableOpacity
+            <PressableScale
               key={f}
               style={[
                 styles.filterPill,
                 activeFilter === f && styles.filterPillActive,
               ]}
               onPress={() => setActiveFilter(f)}
-              activeOpacity={0.7}
               accessibilityRole="tab"
               accessibilityState={{ selected: activeFilter === f }}
             >
@@ -145,94 +164,88 @@ export const OrdersScreen = ({ navigation }) => {
               >
                 {f}
               </Text>
-            </TouchableOpacity>
+            </PressableScale>
           ))}
         </ScrollView>
 
-        {loading && (
-          <Text style={styles.loadingText}>Cargando pedidos...</Text>
+        {loading && !refreshing && (
+          <View style={styles.skeletonList}>
+            <SkeletonBox height={138} radius={borderRadius.lg} />
+            <SkeletonBox height={138} radius={borderRadius.lg} />
+            <SkeletonBox height={138} radius={borderRadius.lg} />
+          </View>
         )}
 
         {!loading &&
-          filtered.map((order) => {
-            const sc = STATUS_MAP[order.estado_entrega] || STATUS_MAP["Pendiente"];
-            const esPagado = order.estado_pago === "Pagado";
+          filtered.map((order, idx) => {
+            const badgeVariant = BADGE_VARIANT_MAP[order.estado_entrega] || "pendiente";
+            const payState = order.estado_pago || "Pendiente";
+            const payVariant = PAY_BADGE_VARIANT_MAP[payState] || "warning";
             return (
-              <TouchableOpacity
-                key={order.id_pedido}
-                style={[styles.orderCard, { borderLeftColor: sc.border }]}
-                onPress={() =>
-                  navigation.navigate("DetallePedido", {
-                    pedidoId: order.id_pedido,
-                  })
-                }
-                activeOpacity={0.75}
-              >
-                <View style={styles.orderTop}>
-                  <View style={styles.orderTopLeft}>
-                    <Text style={styles.orderId}>#{order.id_pedido}</Text>
-                    <Badge
-                      label={order.estado_entrega}
-                      variant={
-                        order.estado_entrega === "Listo"
-                          ? "success"
-                          : order.estado_entrega === "En Cocina"
-                            ? "default"
-                            : "warning"
-                      }
-                      dot
-                    />
-                    {order.es_delivery && (
-                      <MaterialIcons name="delivery-dining" size={18} color={colors.primary} />
-                    )}
+              <FadeInView key={order.id_pedido} delay={Math.min(120, idx * 30)}>
+                <PressableScale
+                  style={styles.orderCard}
+                  onPress={() =>
+                    navigation.navigate("DetallePedido", {
+                      pedidoId: order.id_pedido,
+                    })
+                  }
+                >
+                  <View style={styles.orderTop}>
+                    <View style={styles.orderTopLeft}>
+                      <Text style={styles.orderId}>#{order.id_pedido}</Text>
+                      <Badge
+                        label={order.estado_entrega}
+                        variant={badgeVariant}
+                        dot
+                      />
+                      {order.es_delivery && (
+                        <MaterialIcons name="delivery-dining" size={18} color={colors.primary} />
+                      )}
+                    </View>
+                    <Text style={styles.orderTotal}>
+                      {format(order.costo_total || 0)}
+                    </Text>
                   </View>
-                  <Text style={styles.orderTotal}>
-                    {format(order.costo_total || 0)}
-                  </Text>
-                </View>
 
-                <View style={styles.orderDetails}>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Cliente:</Text>
-                    <Text style={styles.detailValue}>
-                      {order.Cliente?.nombre || `ID ${order.id_cliente}`} {order.Cliente?.apellido || ""}
-                    </Text>
+                  <View style={styles.orderDetails}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Cliente:</Text>
+                      <Text style={styles.detailValue}>
+                        {order.Cliente?.nombre || `ID ${order.id_cliente}`} {order.Cliente?.apellido || ""}
+                      </Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>Entrega:</Text>
+                      <Text style={styles.detailValue}>
+                        {order.fecha_entrega ? String(order.fecha_entrega).slice(0, 10) : "—"}
+                      </Text>
+                    </View>
+                    <View style={styles.detailRowPay}>
+                      <Text style={styles.detailLabel}>Pago:</Text>
+                      <Badge label={payState} variant={payVariant} />
+                    </View>
                   </View>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Entrega:</Text>
-                    <Text style={styles.detailValue}>
-                      {order.fecha_entrega ? String(order.fecha_entrega).slice(0, 10) : "—"}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Text style={styles.detailLabel}>Pago:</Text>
-                    <Text
-                      style={[
-                        styles.detailValue,
-                        esPagado ? { color: colors.tertiary, fontWeight: "700" } : { color: colors.onSurface },
-                      ]}
-                    >
-                      {order.estado_pago}
-                    </Text>
-                  </View>
-                </View>
 
-                <View style={styles.viewDetail}>
-                  <Text style={styles.viewDetailText}>Ver Detalle Completo</Text>
-                  <MaterialIcons name="arrow-forward" size={16} color={colors.primary} />
-                </View>
-              </TouchableOpacity>
+                  <View style={styles.viewDetail}>
+                    <Text style={styles.viewDetailText}>Ver Detalle Completo</Text>
+                    <MaterialIcons name="arrow-forward" size={16} color={colors.primary} />
+                  </View>
+                </PressableScale>
+              </FadeInView>
             );
           })}
 
         {!loading && filtered.length === 0 && (
-          <View style={styles.emptyCard}>
+          <FadeInView style={styles.emptyCard}>
             <MaterialIcons name="receipt-long" size={40} color={colors.outline} />
+            <Text style={styles.emptyTitle}>Sin pedidos por aquí</Text>
             <Text style={styles.emptyText}>
-              No hay pedidos pendientes{" "}
-              {activeFilter !== "Todos" ? `en "${activeFilter.toLowerCase()}"` : ""}
+              {search.trim()
+                ? `No hay pedidos que coincidan con "${search.trim()}".`
+                : `No hay pedidos pendientes ${activeFilter !== "Todos" ? `en "${activeFilter.toLowerCase()}"` : "registrados en este momento"}.`}
             </Text>
-          </View>
+          </FadeInView>
         )}
       </ScrollView>
     </ScreenWrapper>
@@ -249,16 +262,36 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
-  subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, marginTop: -2 },
+  subtitle: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant, marginTop: -2 },
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: borderRadius.md,
+    paddingHorizontal: spacing.md,
+    height: 44,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+  },
+  searchInput: {
+    flex: 1,
+    fontFamily: fonts.interRegular,
+    fontSize: 14,
+    color: colors.onSurface,
+    paddingVertical: 0,
+  },
   filtersRow: { marginBottom: spacing.xs },
   filterPill: {
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 7,
+    minHeight: 36,
+    justifyContent: "center",
     borderRadius: borderRadius.full,
     backgroundColor: colors.surfaceContainerLow,
     marginRight: spacing.xs,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
   },
   filterPillActive: {
     backgroundColor: colors.primaryContainer,
@@ -266,21 +299,20 @@ const styles = StyleSheet.create({
   },
   filterText: {
     ...typography.labelCaption,
+    fontFamily: fonts.interSemiBold,
     color: colors.onSurfaceVariant,
-    fontWeight: "600",
   },
   filterTextActive: {
+    fontFamily: fonts.interBold,
     color: colors.onPrimaryContainer,
-    fontWeight: "700",
   },
-  loadingText: { textAlign: "center", padding: spacing.xl, color: colors.onSurfaceVariant },
+  skeletonList: { gap: spacing.sm },
   orderCard: {
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
     padding: spacing.md,
-    borderLeftWidth: 4,
     borderWidth: 1,
-    borderColor: colors.surfaceVariant,
+    borderColor: colors.borderWarm,
     ...shadows.sm,
     gap: spacing.xs,
   },
@@ -290,18 +322,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   orderTopLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
-  orderId: { ...typography.titleSm, fontSize: 16, color: colors.onSurface },
-  orderTotal: { ...typography.labelBold, color: colors.primary, fontSize: 14 },
+  orderId: { ...typography.titleSm, ...tabularNums, fontSize: 16, color: colors.onSurface },
+  orderTotal: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 14 },
   orderDetails: {
     backgroundColor: colors.surfaceContainerLow,
     borderRadius: borderRadius.md,
-    padding: 8,
-    gap: 3,
+    padding: 10,
+    gap: 6,
     marginVertical: 4,
   },
-  detailRow: { flexDirection: "row", justifyContent: "space-between" },
+  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  detailRowPay: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingTop: 2,
+  },
   detailLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
-  detailValue: { ...typography.bodySm, color: colors.onSurface, fontSize: 12, fontWeight: "500" },
+  detailValue: { ...typography.bodySm, ...tabularNums, fontFamily: fonts.interMedium, color: colors.onSurface, fontSize: 12 },
   viewDetail: {
     flexDirection: "row",
     alignItems: "center",
@@ -316,8 +354,11 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.borderWarm,
     marginTop: spacing.md,
-    gap: 8,
+    gap: 6,
   },
+  emptyTitle: { ...typography.titleSm, color: colors.onSurface, fontSize: 15 },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
 });

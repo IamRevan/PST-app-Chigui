@@ -10,7 +10,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 import { useCurrency } from '../../lib/currency';
@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
     height: 48,
   },
   recetaSelectorLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  recetaSelectorText: { ...typography.bodyMd, fontWeight: '600', color: colors.onSurface },
+  recetaSelectorText: { ...typography.bodyMd, fontFamily: fonts.interSemiBold, color: colors.onSurface },
   dropdownList: {
     backgroundColor: colors.surfaceContainerLowest,
     borderRadius: borderRadius.md,
@@ -313,7 +313,7 @@ const styles = StyleSheet.create({
   },
   dropdownItemActive: { backgroundColor: `${colors.primaryContainer}20` },
   dropdownItemText: { ...typography.bodySm, color: colors.onSurface },
-  dropdownItemTextActive: { fontWeight: '700', color: colors.primary },
+  dropdownItemTextActive: { fontFamily: fonts.interBold, color: colors.primary },
   stepperContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -334,9 +334,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  stepperBtnText: { fontSize: 18, fontWeight: '700', color: colors.onSurface },
+  stepperBtnText: { fontSize: 18, fontFamily: fonts.interBold, color: colors.onSurface },
   stepperBtnPlus: { backgroundColor: colors.primaryContainer },
-  stepperBtnPlusText: { fontSize: 18, fontWeight: '700', color: colors.onPrimaryContainer },
+  stepperBtnPlusText: { fontSize: 18, fontFamily: fonts.interBold, color: colors.onPrimaryContainer },
   stepperValue: { ...typography.headlineMd, minWidth: 28, textAlign: 'center', fontSize: 18 },
   marginContainer: { gap: 6, marginVertical: 4 },
   marginHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -364,7 +364,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
-  marginPillText: { ...typography.labelCaption, color: colors.onSurface, fontWeight: '600' },
+  marginPillText: { ...typography.labelCaption, color: colors.onSurface, fontFamily: fonts.interSemiBold },
   marginPillTextActive: { color: colors.white },
   emptyBox: {
     padding: spacing.lg,
@@ -398,9 +398,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   resultLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
-  resultLabelHighlight: { fontWeight: '700', color: colors.onSurface },
+  resultLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
   resultValue: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  resultValueHighlight: { color: colors.primary, fontWeight: '700' },
+  resultValueHighlight: { color: colors.primary, fontFamily: fonts.interBold },
   footerCaption: {
     ...typography.metadata,
     color: colors.onSurfaceVariant,

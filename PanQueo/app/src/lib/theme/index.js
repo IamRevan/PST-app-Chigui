@@ -62,6 +62,7 @@ export const colors = {
   background: '#fcf9f8',
   onBackground: '#1b1c1c',
   surfaceVariant: '#e5e2e1',
+  borderWarm: '#e8e1d5',
   surfaceTint: '#785900',
   white: '#ffffff',
   black: '#000000',
@@ -141,6 +142,7 @@ export const typography = {
     fontFamily: 'Poppins_700Bold',
     fontSize: 20,
     lineHeight: 24,
+    fontVariant: ['tabular-nums'],
   },
   productTitle: {
     fontFamily: 'Poppins_600SemiBold',
@@ -180,23 +182,27 @@ export const borderRadius = {
   full: 9999,
 };
 
+export const tabularNums = {
+  fontVariant: ['tabular-nums'],
+};
+
 export const shadows = {
   sm: {
-    shadowColor: '#000',
+    shadowColor: '#261a00',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
     elevation: 2,
   },
   md: {
-    shadowColor: '#000',
+    shadowColor: '#261a00',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.08,
     shadowRadius: 12,
     elevation: 4,
   },
   lg: {
-    shadowColor: '#000',
+    shadowColor: '#261a00',
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.12,
     shadowRadius: 24,

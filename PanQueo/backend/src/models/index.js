@@ -15,6 +15,8 @@ const TokenAuth = require('./TokenAuth');
 const AuthEvento = require('./AuthEvento');
 const Proveedor = require('./Proveedor');
 const ConsumoLote = require('./ConsumoLote');
+const PagoPedido = require('./PagoPedido');
+const MovimientoInventario = require('./MovimientoInventario');
 
 // Relaciones del documento (con ON DELETE del master)
 Cliente.hasMany(Pedido, { foreignKey: 'id_cliente', onDelete: 'RESTRICT' });
@@ -62,6 +64,22 @@ TokenAuth.belongsTo(Usuario, { foreignKey: 'id_usuario' });
 Usuario.hasMany(AuthEvento, { foreignKey: 'id_usuario', onDelete: 'SET NULL' });
 AuthEvento.belongsTo(Usuario, { foreignKey: 'id_usuario' });
 
+// Pagos multi-abono por pedido
+Pedido.hasMany(PagoPedido, { foreignKey: 'id_pedido', onDelete: 'CASCADE' });
+PagoPedido.belongsTo(Pedido, { foreignKey: 'id_pedido' });
+Usuario.hasMany(PagoPedido, { foreignKey: 'usuario_id', onDelete: 'SET NULL' });
+PagoPedido.belongsTo(Usuario, { foreignKey: 'usuario_id' });
+
+// Bitacora persistente de movimientos de inventario
+Ingrediente.hasMany(MovimientoInventario, { foreignKey: 'id_ingrediente', onDelete: 'CASCADE' });
+MovimientoInventario.belongsTo(Ingrediente, { foreignKey: 'id_ingrediente' });
+LoteIngrediente.hasMany(MovimientoInventario, { foreignKey: 'id_lote', onDelete: 'SET NULL' });
+MovimientoInventario.belongsTo(LoteIngrediente, { foreignKey: 'id_lote' });
+Pedido.hasMany(MovimientoInventario, { foreignKey: 'id_pedido', onDelete: 'SET NULL' });
+MovimientoInventario.belongsTo(Pedido, { foreignKey: 'id_pedido' });
+Usuario.hasMany(MovimientoInventario, { foreignKey: 'usuario_id', onDelete: 'SET NULL' });
+MovimientoInventario.belongsTo(Usuario, { foreignKey: 'usuario_id' });
+
 module.exports = {
   sequelize,
   Usuario,
@@ -80,4 +98,6 @@ module.exports = {
   HistorialTasaCambio,
   Proveedor,
   ConsumoLote,
+  PagoPedido,
+  MovimientoInventario,
 };

@@ -1,6 +1,6 @@
 const { Op } = require('sequelize');
 const {
-  LoteIngrediente, Ingrediente, RecetaIngrediente, Pedido, DetallePedido, ConsumoLote,
+  LoteIngrediente, Ingrediente, RecetaIngrediente, Pedido, DetallePedido, ConsumoLote, MovimientoInventario,
 } = require('../models');
 const sequelize = require('../config/database');
 
@@ -149,6 +149,7 @@ class FIFOService {
       // 2. Descontar en memoria redondeando en cada paso para evitar residuos < 0.01
       const lotesModificados = [];
       const consumosParaLog = [];
+      const movimientosParaLog = [];
       for (const [idIngrediente, req] of requerimientos.entries()) {
         let cantidadRequerida = redondear2(req.cantidad);
         const lotes = lotesMap.get(idIngrediente) || [];
@@ -180,6 +181,16 @@ class FIFOService {
             id_ingrediente: lote.id_ingrediente,
             cantidad_consumida: consumidoRedondeado,
           });
+          movimientosParaLog.push({
+            id_ingrediente: lote.id_ingrediente,
+            id_lote: lote.id_lote,
+            id_pedido: idPedido,
+            tipo: 'consumo_pedido',
+            cantidad_delta: -consumidoRedondeado,
+            stock_resultante: parseFloat(lote.cantidad_actual),
+            motivo: `Consumo FIFO pedido #${idPedido}`,
+            usuario_id: options.usuarioId || null,
+          });
         }
       }
 
@@ -189,6 +200,9 @@ class FIFOService {
       }
       if (consumosParaLog.length > 0) {
         await ConsumoLote.bulkCreate(consumosParaLog, { transaction });
+      }
+      if (movimientosParaLog.length > 0 && MovimientoInventario?.bulkCreate) {
+        await MovimientoInventario.bulkCreate(movimientosParaLog, { transaction });
       }
 
       // 4. Actualizar estado del pedido (sin doble UPDATE si el caller guarda la misma instancia)
@@ -203,6 +217,77 @@ class FIFOService {
       if (ownTransaction) await transaction.rollback();
       throw error;
     }
+  }
+
+  /**
+   * Revierte los consumos FIFO de un pedido al cancelarlo, o registra merma de producción.
+   */
+  async revertirConsumoPedido(idPedido, { transaction, reintegrar = true, motivo = '', usuarioId = null } = {}) {
+    const consumos = await ConsumoLote.findAll({
+      where: { id_pedido: idPedido },
+      transaction,
+    });
+
+    if (consumos.length === 0) {
+      return { reintegrado: false, lotes_afectados: 0 };
+    }
+
+    const movimientos = [];
+    const lotesAfectados = new Set();
+
+    if (reintegrar !== false) {
+      for (const consumo of consumos) {
+        const cantidad = redondear2(parseFloat(consumo.cantidad_consumida) || 0);
+        if (cantidad <= 0) continue;
+
+        const lote = await LoteIngrediente.findByPk(consumo.id_lote, {
+          transaction,
+          lock: transaction?.LOCK?.UPDATE,
+        });
+        if (!lote) continue;
+
+        const maxInicial = parseFloat(lote.cantidad_inicial);
+        const stockSumado = redondear2((parseFloat(lote.cantidad_actual) || 0) + cantidad);
+        const nuevoStock = Number.isFinite(maxInicial) ? Math.min(maxInicial, stockSumado) : stockSumado;
+        lote.cantidad_actual = nuevoStock.toFixed(2);
+        await lote.save({ transaction });
+        lotesAfectados.add(lote.id_lote);
+
+        movimientos.push({
+          id_ingrediente: consumo.id_ingrediente,
+          id_lote: lote.id_lote,
+          id_pedido: idPedido,
+          tipo: 'reversa_cancelacion',
+          cantidad_delta: cantidad,
+          stock_resultante: nuevoStock,
+          motivo: motivo || `Cancelacion de pedido #${idPedido} (reintegro FIFO)`,
+          usuario_id: usuarioId || null,
+        });
+      }
+
+      if (movimientos.length > 0 && MovimientoInventario?.bulkCreate) {
+        await MovimientoInventario.bulkCreate(movimientos, { transaction });
+      }
+      return { reintegrado: true, lotes_afectados: lotesAfectados.size };
+    }
+
+    for (const consumo of consumos) {
+      movimientos.push({
+        id_ingrediente: consumo.id_ingrediente,
+        id_lote: consumo.id_lote,
+        id_pedido: idPedido,
+        tipo: 'merma_produccion',
+        cantidad_delta: 0,
+        stock_resultante: null,
+        motivo: motivo || `Cancelacion de pedido #${idPedido} registrada como merma de produccion`,
+        usuario_id: usuarioId || null,
+      });
+    }
+
+    if (movimientos.length > 0 && MovimientoInventario?.bulkCreate) {
+      await MovimientoInventario.bulkCreate(movimientos, { transaction });
+    }
+    return { reintegrado: false, lotes_afectados: 0 };
   }
 
   /**

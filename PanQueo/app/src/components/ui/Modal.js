@@ -1,67 +1,207 @@
-import { Modal as RNModal, View, Text, StyleSheet, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Animated,
+  Easing,
+  Modal as RNModal,
+  View,
+  Text,
+  StyleSheet,
+  Pressable,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { useReduceMotion } from './Motion';
+
+const EASE_OUT = Easing.out(Easing.cubic);
+const EASE_IN = Easing.in(Easing.cubic);
 
 export const SheetModal = ({ visible, onClose, title, children }) => {
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
   const bottomPad = Math.max(spacing.lg, insets.bottom + spacing.md);
+  const [mounted, setMounted] = useState(visible);
+  const backdrop = useRef(new Animated.Value(0)).current;
+  const slideY = useRef(new Animated.Value(36)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      if (reduceMotion) {
+        backdrop.setValue(1);
+        slideY.setValue(0);
+        return;
+      }
+      backdrop.setValue(0);
+      slideY.setValue(36);
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 1,
+          duration: 220,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideY, {
+          toValue: 0,
+          duration: 240,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (mounted) {
+      if (reduceMotion) {
+        setMounted(false);
+        return;
+      }
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 0,
+          duration: 150,
+          easing: EASE_IN,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideY, {
+          toValue: 28,
+          duration: 150,
+          easing: EASE_IN,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+  }, [visible, mounted, reduceMotion, backdrop, slideY]);
+
+  if (!mounted) return null;
 
   return (
-    <RNModal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <RNModal visible={mounted} animationType="none" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.avoid}
       >
-        <Pressable style={styles.overlay} onPress={onClose}>
-          <Pressable style={[styles.sheet, { paddingBottom: bottomPad }]} onPress={() => {}}>
+        <Animated.View style={[styles.overlay, { opacity: backdrop }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <Animated.View
+            style={[
+              styles.sheet,
+              { paddingBottom: bottomPad, transform: [{ translateY: slideY }] },
+            ]}
+          >
             <View style={styles.handle} />
             {title && <Text style={styles.title}>{title}</Text>}
             {children}
-          </Pressable>
-        </Pressable>
+          </Animated.View>
+        </Animated.View>
       </KeyboardAvoidingView>
     </RNModal>
   );
 };
 
-export const CenterModal = ({ visible, onClose, title, children }) => (
-  <RNModal visible={visible} animationType="fade" transparent onRequestClose={onClose}>
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={styles.avoid}
-    >
-      <Pressable style={styles.centerOverlay} onPress={onClose}>
-        <Pressable style={styles.centerCard} onPress={() => {}}>
-          {title && <Text style={styles.centerTitle}>{title}</Text>}
-          {children}
-        </Pressable>
-      </Pressable>
-    </KeyboardAvoidingView>
-  </RNModal>
-);
+export const CenterModal = ({ visible, onClose, title, children }) => {
+  const reduceMotion = useReduceMotion();
+  const [mounted, setMounted] = useState(visible);
+  const backdrop = useRef(new Animated.Value(0)).current;
+  const scale = useRef(new Animated.Value(0.95)).current;
+
+  useEffect(() => {
+    if (visible) {
+      setMounted(true);
+      if (reduceMotion) {
+        backdrop.setValue(1);
+        scale.setValue(1);
+        return;
+      }
+      backdrop.setValue(0);
+      scale.setValue(0.95);
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 1,
+          duration: 200,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+        Animated.timing(scale, {
+          toValue: 1,
+          duration: 220,
+          easing: EASE_OUT,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    } else if (mounted) {
+      if (reduceMotion) {
+        setMounted(false);
+        return;
+      }
+      Animated.parallel([
+        Animated.timing(backdrop, {
+          toValue: 0,
+          duration: 140,
+          easing: EASE_IN,
+          useNativeDriver: true,
+        }),
+        Animated.timing(scale, {
+          toValue: 0.96,
+          duration: 140,
+          easing: EASE_IN,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) setMounted(false);
+      });
+    }
+  }, [visible, mounted, reduceMotion, backdrop, scale]);
+
+  if (!mounted) return null;
+
+  return (
+    <RNModal visible={mounted} animationType="none" transparent onRequestClose={onClose}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.avoid}
+      >
+        <Animated.View style={[styles.centerOverlay, { opacity: backdrop }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+          <Animated.View
+            style={[
+              styles.centerCard,
+              { opacity: backdrop, transform: [{ scale }] },
+            ]}
+          >
+            {title && <Text style={styles.centerTitle}>{title}</Text>}
+            {children}
+          </Animated.View>
+        </Animated.View>
+      </KeyboardAvoidingView>
+    </RNModal>
+  );
+};
 
 const styles = StyleSheet.create({
   avoid: { flex: 1 },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(27,20,10,0.46)',
     justifyContent: 'flex-end',
   },
   centerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(27,20,10,0.46)',
     justifyContent: 'center',
   },
   sheet: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: borderRadius.xl,
     borderTopRightRadius: borderRadius.xl,
+    borderTopWidth: 1,
+    borderColor: colors.borderWarm,
     padding: spacing.gutter,
     maxHeight: '85%',
     ...shadows.lg,
   },
   handle: {
-    width: 40,
+    width: 36,
     height: 4,
     backgroundColor: colors.outlineVariant,
     borderRadius: 2,
@@ -76,6 +216,8 @@ const styles = StyleSheet.create({
   centerCard: {
     backgroundColor: colors.surface,
     borderRadius: borderRadius.xl,
+    borderWidth: 1,
+    borderColor: colors.borderWarm,
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     maxHeight: '75%',

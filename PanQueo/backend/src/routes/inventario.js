@@ -11,6 +11,7 @@ router.put('/ingredientes/:id', authenticate, authorize('admin', 'desarrollador'
 router.get('/lotes', authenticate, InventarioController.listarLotes);
 router.post('/lotes', authenticate, authorize('admin', 'desarrollador', 'cocinero'), InventarioController.crearLote);
 router.post('/ajuste', authenticate, authorize('admin', 'desarrollador'), InventarioController.ajustarInventario);
+router.get('/movimientos', authenticate, InventarioController.listarMovimientos);
 router.get('/alertas', authenticate, InventarioController.alertas);
 
 module.exports = router;

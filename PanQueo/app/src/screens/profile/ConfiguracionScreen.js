@@ -14,7 +14,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Card } from '../../components/ui';
 import { CenterModal, SheetModal } from '../../components/ui/Modal';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { useCurrency } from '../../lib/currency';
 import { getItem, setItem } from '../../lib/utils/storage';
 import { STORAGE_KEYS, getDefaultApiUrl } from '../../lib/utils/constants';
@@ -497,7 +497,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryContainer,
   },
-  currencyOptionText: { ...typography.bodyMd, color: colors.onSurface, fontWeight: '500' },
-  currencyOptionTextActive: { color: colors.primary, fontWeight: '700' },
+  currencyOptionText: { ...typography.bodyMd, color: colors.onSurface, fontFamily: fonts.interMedium },
+  currencyOptionTextActive: { color: colors.primary, fontFamily: fonts.interBold },
   currencyOptionDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
 });

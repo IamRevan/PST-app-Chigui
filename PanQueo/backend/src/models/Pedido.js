@@ -39,7 +39,7 @@ const Pedido = sequelize.define('Pedido', {
     defaultValue: 'Pendiente',
   },
   estado_entrega: {
-    type: DataTypes.ENUM('Por Preparar', 'En Cocina', 'Listo', 'Entregado'),
+    type: DataTypes.ENUM('Por Preparar', 'En Cocina', 'Listo', 'Entregado', 'Cancelado'),
     allowNull: false,
     defaultValue: 'Por Preparar',
   },

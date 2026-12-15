@@ -70,11 +70,11 @@ const Usuario = sequelize.define('Usuario', {
     defaultValue: false,
   },
   mfa_secret: {
-    type: DataTypes.STRING(64),
+    type: DataTypes.STRING(255),
     allowNull: true,
   },
   mfa_pending_secret: {
-    type: DataTypes.STRING(64),
+    type: DataTypes.STRING(255),
     allowNull: true,
   },
   mfa_recovery_codes: {

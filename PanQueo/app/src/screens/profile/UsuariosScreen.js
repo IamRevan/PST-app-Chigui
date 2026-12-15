@@ -17,7 +17,7 @@ import { Card } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
 
 const ROLES = ['admin', 'desarrollador', 'cocinero', 'vendedor'];
 
@@ -201,7 +201,7 @@ export const UsuariosScreen = ({ navigation }) => {
                     <Text style={styles.userEmail}>{usuario.email}</Text>
                     <View style={styles.badges}>
                       <Text style={[styles.badge, usuario.email_verificado ? styles.badgeOk : styles.badgeWarn]}>
-                        {usuario.email_verificado ? '✓ verificado' : '✗ sin verificar'}
+                        {usuario.email_verificado ? 'Verificado' : 'Sin verificar'}
                       </Text>
                       {usuario.mfa_habilitado && (
                         <Text style={styles.badge}>MFA</Text>
@@ -327,7 +327,7 @@ const styles = StyleSheet.create({
   pillActiva: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer },
   pillDeshabilitada: { opacity: 0.5 },
   pillText: { ...typography.labelCaption, color: colors.onSurfaceVariant },
-  pillTextActiva: { color: colors.onPrimaryContainer, fontWeight: '700' },
+  pillTextActiva: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
   pillSpinner: { marginRight: 4 },
   estadoBtn: {
     flexDirection: 'row',

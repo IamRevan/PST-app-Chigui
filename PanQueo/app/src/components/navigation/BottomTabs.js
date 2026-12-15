@@ -16,7 +16,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../ui/Modal';
-import { colors, typography, borderRadius, spacing, shadows } from '../../lib/theme';
+import { PressableScale } from '../ui/Motion';
+import { colors, fonts, typography, borderRadius, spacing, shadows, tabularNums } from '../../lib/theme';
 import { useCurrency } from '../../lib/currency';
 
 const Tab = createBottomTabNavigator();
@@ -31,11 +32,13 @@ const TAB_ICONS = {
 };
 
 const TabIcon = ({ label, focused }) => (
-  <MaterialIcons
-    name={TAB_ICONS[label] || 'apps'}
-    size={24}
-    color={focused ? colors.primary : colors.onSurfaceVariant}
-  />
+  <View style={[styles.tabIconWrap, focused && styles.tabIconWrapActive]}>
+    <MaterialIcons
+      name={TAB_ICONS[label] || 'apps'}
+      size={22}
+      color={focused ? colors.primary : colors.onSurfaceVariant}
+    />
+  </View>
 );
 
 const fmtTasa = (valor) => {
@@ -141,37 +144,34 @@ const HeaderRight = () => {
   return (
     <>
       <View style={styles.headerRight}>
-        <TouchableOpacity
+        <PressableScale
           style={styles.currencyToggle}
           onPress={() => setShowCurrency(true)}
-          activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityRole="button"
           accessibilityLabel={`Cambiar tasa o moneda, actual ${getPillLabel()}`}
         >
           <MaterialIcons name="currency-exchange" size={14} color={colors.primary} />
           <Text style={styles.currencyPill}>{getPillLabel()}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
+        </PressableScale>
+        <PressableScale
           onPress={() => navigation.getParent()?.navigate('Notificaciones')}
           style={styles.iconButton}
-          activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           accessibilityRole="button"
           accessibilityLabel="Notificaciones"
         >
           <MaterialIcons name="notifications-none" size={22} color={colors.onSurfaceVariant} />
-        </TouchableOpacity>
-        <TouchableOpacity
+        </PressableScale>
+        <PressableScale
           style={styles.avatar}
           onPress={() => navigation.navigate('Perfil')}
-          activeOpacity={0.7}
           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           accessibilityRole="button"
           accessibilityLabel="Ir a mi perfil"
         >
           <Image source={require('../../../assets/sparkle.png')} style={styles.avatarImage} />
-        </TouchableOpacity>
+        </PressableScale>
       </View>
 
       <SheetModal visible={showCurrency} onClose={() => setShowCurrency(false)} title="Tasas oficiales BCV">
@@ -331,7 +331,7 @@ export const createBottomTabs = (screens) => {
     // En Android e iOS, ajustamos dinámicamente la altura para que la barra de navegación del sistema
     // (Atrás, Inicio, Recientes o la píldora de gestos) nunca se superponga con los ítems del tab bar.
     const bottomInset = insets.bottom > 0 ? insets.bottom : (Platform.OS === 'android' ? 12 : 8);
-    const tabHeight = 58 + bottomInset;
+    const tabHeight = 64 + bottomInset;
 
     return (
       <Tab.Navigator
@@ -376,18 +376,28 @@ const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: colors.surfaceContainerLowest,
     borderTopWidth: 1,
-    borderTopColor: colors.surfaceVariant,
+    borderTopColor: colors.borderWarm,
     paddingTop: 6,
     ...shadows.sm,
   },
+  tabIconWrap: {
+    width: 52,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabIconWrapActive: {
+    backgroundColor: '#FFF3C4',
+  },
   tabItem: { paddingHorizontal: 4, borderRadius: borderRadius.lg },
-  tabLabel: { ...typography.labelCaption, fontSize: 11, fontWeight: '600' },
+  tabLabel: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, fontSize: 11, marginTop: 2 },
   header: {
     backgroundColor: colors.surfaceContainerLowest,
     elevation: 0,
     shadowOpacity: 0,
     borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
+    borderBottomColor: colors.borderWarm,
   },
   headerTitle: {
     ...typography.headlineMd,
@@ -398,26 +408,30 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     marginRight: spacing.md,
   },
   iconButton: {
-    padding: 6,
+    width: 36,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderRadius: borderRadius.full,
   },
   currencyToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     backgroundColor: colors.metricBg1,
     borderRadius: borderRadius.full,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: colors.metricBorder1,
   },
   currencyPill: {
     ...typography.labelBold,
+    ...tabularNums,
     fontSize: 12,
     color: colors.primary,
   },
@@ -471,19 +485,20 @@ const styles = StyleSheet.create({
   },
   rateInUseText: {
     ...typography.labelCaption,
+    fontFamily: fonts.interBold,
     color: colors.onPrimary,
     fontSize: 8,
-    fontWeight: '700',
     letterSpacing: 0.3,
   },
   rateCur: {
     ...typography.labelCaption,
+    fontFamily: fonts.interBold,
     color: colors.primary,
-    fontWeight: '700',
     letterSpacing: 0.4,
   },
   rateValueBig: {
     ...typography.headlineMd,
+    ...tabularNums,
     color: colors.onSurface,
     marginTop: 2,
   },
@@ -499,7 +514,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginTop: spacing.sm,
   },
-  tasaHintStrong: { color: colors.primary, fontWeight: '700' },
+  tasaHintStrong: { color: colors.primary, fontFamily: fonts.interBold },
   tasaStatusBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -567,8 +582,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.primaryContainer,
   },
-  currencyOptionText: { ...typography.bodyMd, color: colors.onSurface, fontWeight: '500' },
-  currencyOptionTextActive: { color: colors.primary, fontWeight: '700' },
+  currencyOptionText: { ...typography.bodyMd, fontFamily: fonts.interMedium, color: colors.onSurface },
+  currencyOptionTextActive: { color: colors.primary, fontFamily: fonts.interBold },
   currencyOptionDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   tasaUpdateBox: {
     marginTop: spacing.md,

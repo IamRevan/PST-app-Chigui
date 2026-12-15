@@ -13,7 +13,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button, Input, Card } from "../../components/ui";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
   ingredientName: {
     ...typography.bodyMd,
     color: colors.onSurface,
-    fontWeight: "600",
+    fontFamily: fonts.interSemiBold,
   },
   ingredientQty: {
     ...typography.metadata,
@@ -425,7 +425,7 @@ const styles = StyleSheet.create({
   pickerItemText: { ...typography.bodyMd, color: colors.onSurface },
   pickerItemTextSelected: {
     color: colors.onPrimaryContainer,
-    fontWeight: "600",
+    fontFamily: fonts.interSemiBold,
   },
   pickerItemUnit: { ...typography.metadata, color: colors.onSurfaceVariant },
   qtyRow: {

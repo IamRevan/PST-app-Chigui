@@ -10,7 +10,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button } from "../../components/ui";
 import {
-  colors,
+  colors, fonts,
   typography,
   spacing,
   borderRadius,
@@ -281,9 +281,9 @@ const styles = StyleSheet.create({
   tableRowBorder: { borderBottomWidth: 1, borderBottomColor: colors.surfaceVariant },
   td: { ...typography.bodySm, flex: 1, color: colors.onSurface, fontSize: 12 },
   tdId: { ...typography.labelBold, color: colors.primary },
-  tdBold: { fontWeight: "600" },
+  tdBold: { fontFamily: fonts.interSemiBold },
   tdRight: { alignItems: "flex-end" },
-  statusBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: borderRadius.full, fontSize: 10, fontWeight: "700" },
+  statusBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: borderRadius.full, fontSize: 10, fontFamily: fonts.interBold },
   statusOk: { backgroundColor: "rgba(76,175,80,0.12)", color: colors.tertiary },
   statusPending: { backgroundColor: "rgba(255,152,0,0.12)", color: "#FF9800" },
   emptyRow: { padding: spacing.md, textAlign: "center", color: colors.onSurfaceVariant, fontSize: 12 },
