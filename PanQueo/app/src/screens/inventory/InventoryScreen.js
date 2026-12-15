@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -11,9 +11,8 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
-  colors,
   fonts,
   typography,
   spacing,
@@ -21,16 +20,21 @@ import {
   shadows,
   tabularNums,
 } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { RegistrarLoteModal } from "./RegistrarLoteModal";
 import { NuevoIngredienteModal } from "./NuevoIngredienteModal";
 import {
   useInventario,
   useAlertasStockBajo,
+  useAlertasVencimiento,
 } from "../../lib/hooks/useInventario";
 
-const INVENTORY_FILTERS = ["Todos", "Stock Bajo", "Sin Stock"];
+const INVENTORY_FILTERS = ["Todos", "Stock Bajo", "Sin Stock", "Por Vencer"];
 
 export const InventoryScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("Todos");
   const [showLoteModal, setShowLoteModal] = useState(false);
@@ -39,24 +43,28 @@ export const InventoryScreen = ({ navigation }) => {
   const [refreshing, setRefreshing] = useState(false);
 
   const { data: rawIngredientes, loading, refetch } = useInventario();
-  const ingredientes = Array.isArray(rawIngredientes) ? rawIngredientes : (rawIngredientes?.ingredientes || []);
+  const ingredientes = Array.isArray(rawIngredientes)
+    ? rawIngredientes
+    : rawIngredientes?.ingredientes || [];
   const { data: stockBajo, refetch: refetchStock } = useAlertasStockBajo();
+  const { data: rawVencimiento, refetch: refetchVenc } = useAlertasVencimiento();
+  const proximosVencer = Array.isArray(rawVencimiento) ? rawVencimiento : [];
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refetch(), refetchStock()]);
+      await Promise.all([refetch(), refetchStock(), refetchVenc()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refetch, refetchStock]);
+  }, [refetch, refetchStock, refetchVenc]);
 
-  // Refresca al volver a la pantalla (stock actualizado al día)
   useFocusEffect(
     useCallback(() => {
       refetch();
       refetchStock();
-    }, [refetch, refetchStock]),
+      refetchVenc();
+    }, [refetch, refetchStock, refetchVenc]),
   );
 
   const stockBajoCount = stockBajo?.length || 0;
@@ -65,28 +73,79 @@ export const InventoryScreen = ({ navigation }) => {
   const criticalMinimo = criticalItem?.stock_minimo ?? criticalItem?.stockMinimo ?? 0;
   const criticalUnidad = criticalItem?.unidad_medida || criticalItem?.unidad || "";
 
-  const filtered = ingredientes.filter((i) => {
-    const matchesSearch = (i.nombre_ing || i.nombre || "")
-      .toLowerCase()
-      .includes(search.toLowerCase());
-    if (!matchesSearch) return false;
-    const stockActual = parseFloat(i.stock_actual ?? i.stockActual ?? 0);
-    const stockMinimo = parseFloat(i.stock_minimo ?? i.stockMinimo ?? 0);
-    if (activeFilter === "Sin Stock") return stockActual <= 0;
-    if (activeFilter === "Stock Bajo") return stockActual <= stockMinimo;
-    return true;
-  });
+  const expiringIds = useMemo(() => {
+    const ids = new Set();
+    for (const a of proximosVencer) {
+      const id = Number(
+        typeof a.ingrediente === "object" ? a.ingrediente?.id_ingrediente : a.id_ingrediente,
+      );
+      if (Number.isFinite(id)) ids.add(id);
+    }
+    return ids;
+  }, [proximosVencer]);
+
+  const expiringNames = useMemo(() => {
+    const names = new Set();
+    for (const a of proximosVencer) {
+      const name = String(
+        typeof a.ingrediente === "object"
+          ? a.ingrediente?.nombre_ing || ""
+          : a.ingrediente || "",
+      )
+        .trim()
+        .toLowerCase();
+      if (name) names.add(name);
+    }
+    return names;
+  }, [proximosVencer]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return ingredientes.filter((i) => {
+      const name = (i.nombre_ing || i.nombre || "").toLowerCase();
+      if (q && !name.includes(q)) return false;
+      const stockActual = parseFloat(i.stock_actual ?? i.stockActual ?? 0);
+      const stockMinimo = parseFloat(i.stock_minimo ?? i.stockMinimo ?? 0);
+      if (activeFilter === "Sin Stock") return stockActual <= 0;
+      if (activeFilter === "Stock Bajo") return stockActual <= stockMinimo;
+      if (activeFilter === "Por Vencer") {
+        return expiringIds.has(Number(i.id_ingrediente)) || expiringNames.has(name);
+      }
+      return true;
+    });
+  }, [ingredientes, search, activeFilter, expiringIds, expiringNames]);
 
   const getStockStatus = (ing) => {
     const stockActual = parseFloat(ing.stock_actual ?? ing.stockActual ?? 0);
     const stockMinimo = parseFloat(ing.stock_minimo ?? ing.stockMinimo ?? 0);
     if (stockActual <= 0) {
-      return { label: "Sin Stock", variant: "critical", color: colors.error, state: "out" };
+      return {
+        label: "Sin Stock",
+        barColor: colors.error,
+        textColor: colors.metricText2,
+        pillBg: colors.metricBg2,
+        pillText: colors.metricText2,
+        state: "out",
+      };
     }
     if (stockActual <= stockMinimo) {
-      return { label: "Stock Bajo", variant: "warning", color: colors.pendiente, state: "low" };
+      return {
+        label: "Stock Bajo",
+        barColor: colors.primaryContainer,
+        textColor: colors.pendiente,
+        pillBg: colors.pendienteBg,
+        pillText: colors.pendiente,
+        state: "low",
+      };
     }
-    return { label: "Óptimo", variant: "success", color: colors.tertiary, state: "ok" };
+    return {
+      label: "Óptimo",
+      barColor: colors.tertiary,
+      textColor: colors.metricText4,
+      pillBg: colors.metricBg4,
+      pillText: colors.metricText4,
+      state: "ok",
+    };
   };
 
   return (
@@ -94,6 +153,7 @@ export const InventoryScreen = ({ navigation }) => {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -104,9 +164,9 @@ export const InventoryScreen = ({ navigation }) => {
         }
       >
         <View style={styles.header}>
-          <View style={{ flex: 1 }}>
+          <View style={styles.headerTextWrap}>
             <Text style={styles.title}>Inventario de Materias Primas</Text>
-            <Text style={styles.subtitle}>Stock disponible y control de lotes</Text>
+            <Text style={styles.subtitle}>Stock disponible y control de lotes FEFO</Text>
           </View>
           <PressableScale
             style={styles.nuevoIngBtn}
@@ -121,10 +181,10 @@ export const InventoryScreen = ({ navigation }) => {
 
         {/* Buscador de insumos */}
         <View style={styles.inputRow}>
-          <MaterialIcons name="search" size={20} color={colors.outline} />
+          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Buscar ingredientes..."
+            placeholder="Buscar ingrediente..."
             placeholderTextColor={colors.outline}
             value={search}
             onChangeText={setSearch}
@@ -132,11 +192,12 @@ export const InventoryScreen = ({ navigation }) => {
           {search ? (
             <TouchableOpacity
               onPress={() => setSearch("")}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.clearBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.outline} />
+              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -150,7 +211,7 @@ export const InventoryScreen = ({ navigation }) => {
             <View style={styles.alertText}>
               <Text style={styles.alertTitle}>Stock Crítico</Text>
               <Text style={styles.alertDesc}>
-                {criticalNombre}: stock por debajo del mínimo ({criticalMinimo} {criticalUnidad})
+                {criticalNombre}: por debajo del mínimo ({criticalMinimo} {criticalUnidad})
               </Text>
             </View>
             <TouchableOpacity
@@ -159,7 +220,9 @@ export const InventoryScreen = ({ navigation }) => {
                 setSelectedIngrediente(criticalItem?.id_ingrediente);
                 setShowLoteModal(true);
               }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={`Reponer ${criticalNombre}`}
             >
               <Text style={styles.alertBtnText}>Reponer</Text>
             </TouchableOpacity>
@@ -168,17 +231,17 @@ export const InventoryScreen = ({ navigation }) => {
 
         {/* Resumen de Insumos y Alertas */}
         <View style={styles.summaryGrid}>
-          <View style={styles.summaryCard}>
-            <MaterialIcons name="kitchen" size={20} color={colors.primary} />
+          <View style={[styles.summaryCard, { backgroundColor: colors.metricBg1, borderColor: colors.metricBorder1 }]}>
+            <MaterialIcons name="kitchen" size={20} color={colors.metricText1} />
             <Text style={styles.summaryLabel}>Total Insumos</Text>
-            <Text style={[styles.summaryValue, { color: colors.primary }]}>
+            <Text style={[styles.summaryValue, { color: colors.metricText1 }]}>
               {ingredientes?.length || 0}
             </Text>
           </View>
-          <View style={styles.summaryCard}>
-            <MaterialIcons name="notification-important" size={20} color={colors.error} />
+          <View style={[styles.summaryCard, { backgroundColor: colors.metricBg2, borderColor: colors.metricBorder2 }]}>
+            <MaterialIcons name="notification-important" size={20} color={colors.metricText2} />
             <Text style={styles.summaryLabel}>Alertas de Stock</Text>
-            <Text style={[styles.summaryValue, { color: colors.error }]}>
+            <Text style={[styles.summaryValue, { color: colors.metricText2 }]}>
               {stockBajoCount}
             </Text>
           </View>
@@ -209,7 +272,14 @@ export const InventoryScreen = ({ navigation }) => {
               <MaterialIcons name="alarm" size={20} color={colors.primary} />
               <Text style={styles.linkLabel}>Alertas de Vencimiento</Text>
             </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            <View style={styles.linkRight}>
+              {proximosVencer.length > 0 && (
+                <View style={styles.countBadge}>
+                  <Text style={styles.countBadgeText}>{proximosVencer.length}</Text>
+                </View>
+              )}
+              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            </View>
           </PressableScale>
 
           <PressableScale
@@ -228,6 +298,7 @@ export const InventoryScreen = ({ navigation }) => {
 
         <View style={styles.listHeader}>
           <Text style={styles.listTitle}>Catálogo de Insumos</Text>
+          <Text style={styles.listCount}>{filtered.length} ítems</Text>
         </View>
 
         <ScrollView
@@ -255,16 +326,18 @@ export const InventoryScreen = ({ navigation }) => {
 
         {loading && (
           <View style={styles.skeletonList}>
-            <SkeletonBox height={140} radius={borderRadius.lg} />
-            <SkeletonBox height={140} radius={borderRadius.lg} />
-            <SkeletonBox height={140} radius={borderRadius.lg} />
+            <SkeletonBox height={140} radius={borderRadius.xl} />
+            <SkeletonBox height={140} radius={borderRadius.xl} />
+            <SkeletonBox height={140} radius={borderRadius.xl} />
           </View>
         )}
 
         {!loading && filtered.length === 0 && (
           <FadeInView style={styles.emptyCard}>
             <MaterialIcons name="inventory-2" size={40} color={colors.outline} />
-            <Text style={styles.emptyTitle}>Sin ingredientes encontrados</Text>
+            <Text style={styles.emptyTitle}>
+              {activeFilter === "Por Vencer" ? "Sin vencimientos próximos" : "Sin ingredientes encontrados"}
+            </Text>
             <Text style={styles.emptyText}>
               {search
                 ? "Prueba con otro término de búsqueda."
@@ -290,6 +363,7 @@ export const InventoryScreen = ({ navigation }) => {
             const status = getStockStatus(ing);
             const stockActual = parseFloat(ing.stock_actual ?? ing.stockActual ?? 0);
             const stockMinimo = parseFloat(ing.stock_minimo ?? ing.stockMinimo ?? 0);
+            const unidad = ing.unidad_medida || ing.unidad || "";
             const porcentaje =
               stockActual <= 0
                 ? 0
@@ -316,32 +390,27 @@ export const InventoryScreen = ({ navigation }) => {
                       <View style={styles.itemIcon}>
                         <MaterialIcons name="inventory-2" size={22} color={colors.primary} />
                       </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.itemName}>{ing.nombre_ing || ing.nombre || "Ingrediente"}</Text>
-                        <Text style={styles.itemUnit}>
-                          Unidad: {ing.unidad_medida || ing.unidad || "—"} · Mínimo: {stockMinimo}
+                      <View style={styles.itemTextWrap}>
+                        <Text style={styles.itemName} numberOfLines={1}>
+                          {ing.nombre_ing || ing.nombre || "Ingrediente"}
+                        </Text>
+                        <Text style={styles.itemUnit} numberOfLines={1}>
+                          Unidad: {unidad || "—"} · Mínimo: {stockMinimo}
+                          {ing.categoria ? ` · ${ing.categoria}` : ""}
                         </Text>
                       </View>
                     </View>
-                    <Badge label={status.label} variant={status.variant} />
+                    <View style={[styles.statusPill, { backgroundColor: status.pillBg }]}>
+                      <Text style={[styles.statusPillText, { color: status.pillText }]}>
+                        {status.label}
+                      </Text>
+                    </View>
                   </View>
 
                   <View style={styles.stockRow}>
                     <Text style={styles.stockLabel}>Stock actual disponible</Text>
-                    <Text
-                      style={[
-                        styles.stockValue,
-                        {
-                          color:
-                            status.state === "out"
-                              ? colors.error
-                              : status.state === "low"
-                                ? colors.pendiente
-                                : colors.tertiary,
-                        },
-                      ]}
-                    >
-                      {stockActual} {ing.unidad_medida || ing.unidad || ""}
+                    <Text style={[styles.stockValue, { color: status.textColor }]}>
+                      {stockActual} {unidad}
                     </Text>
                   </View>
 
@@ -350,7 +419,7 @@ export const InventoryScreen = ({ navigation }) => {
                       style={[
                         styles.barFill,
                         {
-                          backgroundColor: status.color,
+                          backgroundColor: status.barColor,
                           width: `${porcentaje}%`,
                         },
                       ]}
@@ -360,14 +429,17 @@ export const InventoryScreen = ({ navigation }) => {
                   <View style={styles.itemActions}>
                     <TouchableOpacity
                       style={styles.actionBtn}
-                      onPress={() => {
-                        setSelectedIngrediente(ing.id_ingrediente);
-                        setShowLoteModal(true);
-                      }}
+                      onPress={() =>
+                        navigation.navigate("DetalleProducto", {
+                          ingredienteId: ing.id_ingrediente,
+                        })
+                      }
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver lotes de ${ing.nombre_ing || "ingrediente"}`}
                     >
-                      <MaterialIcons name="add" size={16} color={colors.onSurface} />
-                      <Text style={styles.actionBtnText}>Lote</Text>
+                      <MaterialIcons name="visibility" size={16} color={colors.onSurface} />
+                      <Text style={styles.actionBtnText}>Ver lotes</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
                       style={[styles.actionBtn, styles.actionBtnPrimary]}
@@ -376,10 +448,12 @@ export const InventoryScreen = ({ navigation }) => {
                         setShowLoteModal(true);
                       }}
                       activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Registrar lote de ${ing.nombre_ing || "ingrediente"}`}
                     >
-                      <MaterialIcons name="refresh" size={16} color={colors.onPrimaryContainer} />
+                      <MaterialIcons name="add-box" size={16} color={colors.onPrimaryContainer} />
                       <Text style={[styles.actionBtnText, styles.actionBtnTextPrimary]}>
-                        Restock
+                        Nuevo Lote
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -399,7 +473,7 @@ export const InventoryScreen = ({ navigation }) => {
         accessibilityRole="button"
         accessibilityLabel="Registrar nuevo lote"
       >
-        <MaterialIcons name="add" size={28} color={colors.white} />
+        <MaterialIcons name="add" size={28} color={colors.onPrimaryContainer} />
       </PressableScale>
 
       <NuevoIngredienteModal
@@ -419,201 +493,298 @@ export const InventoryScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  nuevoIngBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: 12,
-    minHeight: 40,
-    borderRadius: borderRadius.full,
-  },
-  nuevoIngText: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.onPrimaryContainer },
-  title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
-  subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, marginTop: -2 },
-  inputRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 44,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: colors.onSurface },
-  alertBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255,82,82,0.1)",
-    borderWidth: 1,
-    borderColor: "rgba(255,82,82,0.3)",
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    gap: spacing.sm,
-  },
-  alertIcon: { justifyContent: "center", alignItems: "center" },
-  alertText: { flex: 1, gap: 2 },
-  alertTitle: { ...typography.labelBold, color: colors.error, fontSize: 13 },
-  alertDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  alertBtn: {
-    backgroundColor: colors.error,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: borderRadius.md,
-  },
-  alertBtnText: { ...typography.buttonText, color: colors.white, fontSize: 12 },
-  summaryGrid: { flexDirection: "row", gap: spacing.sm },
-  summaryCard: {
-    flex: 1,
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    alignItems: "center",
-    gap: 2,
-    ...shadows.sm,
-  },
-  summaryLabel: { ...typography.labelCaption, color: colors.onSurfaceVariant, fontSize: 11 },
-  summaryValue: { ...typography.headlineMd, ...tabularNums, fontSize: 20 },
-  linksRow: { gap: spacing.xs },
-  moduleLink: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    paddingVertical: 11,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  linkLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
-  linkLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  listHeader: { marginTop: spacing.sm, marginBottom: 2 },
-  listTitle: { ...typography.labelBold, color: colors.primary, fontSize: 12, textTransform: "uppercase" },
-  filtersRow: { flexDirection: "row", gap: spacing.base, paddingVertical: 4 },
-  filterPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    minHeight: 36,
-    justifyContent: "center",
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  filterPillActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primaryContainer,
-  },
-  filterText: {
-    ...typography.labelCaption,
-    fontFamily: fonts.interSemiBold,
-    color: colors.onSurfaceVariant,
-  },
-  filterTextActive: {
-    fontFamily: fonts.interBold,
-    color: colors.onPrimaryContainer,
-  },
-  skeletonList: { gap: spacing.sm },
-  emptyCard: {
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: 6,
-  },
-  emptyTitle: { ...typography.titleSm, fontSize: 15, color: colors.onSurface },
-  emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
-  emptyResetBtn: {
-    marginTop: spacing.xs,
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: borderRadius.full,
-  },
-  emptyResetText: {
-    ...typography.labelBold,
-    color: colors.onPrimaryContainer,
-    fontSize: 12,
-  },
-  itemCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: 8,
-    ...shadows.sm,
-  },
-  itemCardCritical: { borderColor: "rgba(186,26,26,0.4)" },
-  itemCardWarning: { borderColor: "rgba(178,106,0,0.35)" },
-  itemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  itemInfo: { flexDirection: "row", alignItems: "center", gap: 10, flex: 1 },
-  itemIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  itemName: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface },
-  itemUnit: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  stockRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  stockLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
-  stockValue: { ...typography.labelBold, ...tabularNums, fontSize: 13 },
-  barBg: {
-    height: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerHigh,
-    overflow: "hidden",
-  },
-  barFill: { height: "100%", borderRadius: borderRadius.full },
-  itemActions: { flexDirection: "row", justifyContent: "flex-end", gap: spacing.xs, paddingTop: 4 },
-  actionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  actionBtnPrimary: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primaryContainer,
-  },
-  actionBtnText: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  actionBtnTextPrimary: { fontFamily: fonts.interBold, color: colors.onPrimaryContainer },
-  fab: {
-    position: "absolute",
-    bottom: 24,
-    right: 20,
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: colors.primary,
-    justifyContent: "center",
-    alignItems: "center",
-    ...shadows.lg,
-  },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
+    header: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+      marginBottom: spacing.xs,
+    },
+    headerTextWrap: { flex: 1 },
+    nuevoIngBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.base,
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: 14,
+      minHeight: 44,
+      borderRadius: borderRadius.full,
+    },
+    nuevoIngText: {
+      ...typography.labelBold,
+      fontFamily: fonts.interBold,
+      fontSize: 13,
+      color: colors.onPrimaryContainer,
+    },
+    title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
+    subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, marginTop: 2 },
+    inputRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      minHeight: 46,
+      gap: spacing.base,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    searchInput: {
+      ...typography.bodySm,
+      flex: 1,
+      color: colors.onSurface,
+      paddingVertical: 8,
+    },
+    clearBtn: {
+      minWidth: 32,
+      minHeight: 32,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    alertBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.errorContainer,
+      borderWidth: 1,
+      borderColor: isDark ? colors.metricBorder2 : colors.error,
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+      gap: spacing.sm,
+    },
+    alertIcon: { justifyContent: "center", alignItems: "center" },
+    alertText: { flex: 1, gap: 2 },
+    alertTitle: { ...typography.labelBold, color: colors.onErrorContainer, fontSize: 13 },
+    alertDesc: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onErrorContainer,
+      fontSize: 12,
+    },
+    alertBtn: {
+      backgroundColor: colors.error,
+      paddingHorizontal: 14,
+      minHeight: 44,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: borderRadius.md,
+    },
+    alertBtnText: { ...typography.buttonText, color: colors.onError, fontSize: 12 },
+    summaryGrid: { flexDirection: "row", gap: spacing.sm },
+    summaryCard: {
+      flex: 1,
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      alignItems: "center",
+      gap: 4,
+      ...shadows.sm,
+    },
+    summaryLabel: { ...typography.labelCaption, color: colors.onSurfaceVariant, fontSize: 11 },
+    summaryValue: { ...typography.valueDisplay, ...tabularNums, fontSize: 22 },
+    linksRow: { gap: spacing.base },
+    moduleLink: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      backgroundColor: colors.surfaceContainerLowest,
+      minHeight: 48,
+      paddingVertical: 10,
+      paddingHorizontal: spacing.md,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: spacing.base,
+    },
+    linkLeft: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
+    linkRight: { flexDirection: "row", alignItems: "center", gap: spacing.base },
+    linkLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
+    countBadge: {
+      backgroundColor: colors.metricBg2,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      borderRadius: borderRadius.full,
+    },
+    countBadgeText: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      color: colors.metricText2,
+      fontSize: 11,
+    },
+    listHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginTop: spacing.sm,
+      marginBottom: 2,
+    },
+    listTitle: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 12,
+      textTransform: "uppercase",
+    },
+    listCount: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+    },
+    filtersRow: { flexDirection: "row", gap: spacing.base, paddingVertical: 4 },
+    filterPill: {
+      paddingHorizontal: 16,
+      minHeight: 44,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    filterPillActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    filterText: {
+      ...typography.labelBold,
+      fontFamily: fonts.interSemiBold,
+      fontSize: 13,
+      color: colors.onSurfaceVariant,
+    },
+    filterTextActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    skeletonList: { gap: spacing.sm },
+    emptyCard: {
+      alignItems: "center",
+      justifyContent: "center",
+      padding: spacing.xl,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: spacing.base,
+    },
+    emptyTitle: { ...typography.titleSm, fontSize: 15, color: colors.onSurface },
+    emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
+    emptyResetBtn: {
+      marginTop: spacing.xs,
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: spacing.md,
+      minHeight: 44,
+      justifyContent: "center",
+      borderRadius: borderRadius.full,
+    },
+    emptyResetText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
+    },
+    itemCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: spacing.base,
+      ...shadows.sm,
+    },
+    itemCardCritical: { borderColor: colors.metricBorder2 },
+    itemCardWarning: { borderColor: colors.metricBorder1 },
+    itemTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: spacing.base,
+    },
+    itemInfo: { flexDirection: "row", alignItems: "center", gap: spacing.sm, flex: 1 },
+    itemTextWrap: { flex: 1 },
+    itemIcon: {
+      width: 42,
+      height: 42,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    itemName: { ...typography.productTitle, fontSize: 15, color: colors.onSurface },
+    itemUnit: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    statusPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: borderRadius.md,
+    },
+    statusPillText: {
+      ...typography.metadata,
+      fontFamily: fonts.interBold,
+      fontSize: 11,
+      textTransform: "uppercase",
+      letterSpacing: 0.3,
+    },
+    stockRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+    stockLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
+    stockValue: { ...typography.labelBold, ...tabularNums, fontSize: 14 },
+    barBg: {
+      height: 8,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerHigh,
+      overflow: "hidden",
+    },
+    barFill: { height: "100%", borderRadius: borderRadius.full },
+    itemActions: {
+      flexDirection: "row",
+      justifyContent: "flex-end",
+      gap: spacing.base,
+      paddingTop: spacing.xs,
+    },
+    actionBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingHorizontal: 14,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    actionBtnPrimary: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    actionBtnText: {
+      ...typography.labelBold,
+      fontFamily: fonts.interSemiBold,
+      fontSize: 12,
+      color: colors.onSurface,
+    },
+    actionBtnTextPrimary: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    fab: {
+      position: "absolute",
+      bottom: 24,
+      right: 20,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      backgroundColor: colors.primaryContainer,
+      justifyContent: "center",
+      alignItems: "center",
+      ...shadows.lg,
+    },
+  });

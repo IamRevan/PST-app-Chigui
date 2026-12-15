@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -10,26 +10,32 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../../components/ui/Modal';
 import { Button } from '../../components/ui';
-import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 import { useCurrency } from '../../lib/currency';
+
+const MARGIN_PRESETS = [15, 20, 25, 30, 35, 40, 50, 60, 75, 100];
 
 export const CalculadoraModal = ({
   visible,
   onClose,
   initialRecetaId = null,
 }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [recetas, setRecetas] = useState([]);
   const [selectedRecetaId, setSelectedRecetaId] = useState(initialRecetaId);
   const [qty, setQty] = useState(1);
-  const [margin, setMargin] = useState(35); // 35% default
+  const [margin, setMargin] = useState(35);
   const [costoData, setCostoData] = useState(null);
   const [loadingRecetas, setLoadingRecetas] = useState(false);
   const [loadingCosto, setLoadingCosto] = useState(false);
   const [showSelector, setShowSelector] = useState(false);
 
-  const { format, formatDual, tasaTrabajo, monedaTrabajo } = useCurrency();
+  const { formatDual, tasaTrabajo, monedaTrabajo } = useCurrency();
 
   useEffect(() => {
     if (visible) {
@@ -82,9 +88,6 @@ export const CalculadoraModal = ({
     (r) => String(r.id_receta) === String(selectedRecetaId),
   );
 
-  const MARGIN_PRESETS = [15, 20, 25, 30, 35, 40, 50, 60];
-
-  // Cálculos reactivos homologados con app.js web
   const costoU = parseFloat(costoData?.costoProduccion?.USD || 0);
   const factorMargen = 1 + margin / 100;
   const precioU = costoU * factorMargen;
@@ -102,16 +105,16 @@ export const CalculadoraModal = ({
         </View>
       ) : (
         <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-          {/* Selector de Receta */}
-          <Text style={styles.fieldLabel}>Receta a Simular</Text>
+          <Text style={styles.fieldLabel}>Producto / Receta</Text>
           <TouchableOpacity
             style={styles.recetaSelector}
             onPress={() => setShowSelector(!showSelector)}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
+            accessibilityRole="button"
           >
             <View style={styles.recetaSelectorLeft}>
               <MaterialIcons name="cake" size={20} color={colors.primary} />
-              <Text style={styles.recetaSelectorText}>
+              <Text style={styles.recetaSelectorText} numberOfLines={1}>
                 {selectedReceta?.nombre_receta || 'Selecciona una receta'}
               </Text>
             </View>
@@ -124,84 +127,120 @@ export const CalculadoraModal = ({
 
           {showSelector && (
             <View style={styles.dropdownList}>
-              {recetas.map((r) => (
-                <TouchableOpacity
-                  key={r.id_receta}
-                  style={[
-                    styles.dropdownItem,
-                    r.id_receta === selectedRecetaId && styles.dropdownItemActive,
-                  ]}
-                  onPress={() => {
-                    setSelectedRecetaId(r.id_receta);
-                    setShowSelector(false);
-                  }}
-                >
-                  <Text
+              {recetas.map((r) => {
+                const active = r.id_receta === selectedRecetaId;
+                return (
+                  <TouchableOpacity
+                    key={r.id_receta}
                     style={[
-                      styles.dropdownItemText,
-                      r.id_receta === selectedRecetaId && styles.dropdownItemTextActive,
+                      styles.dropdownItem,
+                      active && styles.dropdownItemActive,
                     ]}
+                    onPress={() => {
+                      setSelectedRecetaId(r.id_receta);
+                      setShowSelector(false);
+                      setQty(1);
+                    }}
                   >
-                    {r.nombre_receta}
-                  </Text>
-                  {r.id_receta === selectedRecetaId && (
-                    <MaterialIcons name="check" size={16} color={colors.primary} />
-                  )}
-                </TouchableOpacity>
-              ))}
+                    <Text
+                      style={[
+                        styles.dropdownItemText,
+                        active && styles.dropdownItemTextActive,
+                      ]}
+                    >
+                      {r.nombre_receta}
+                    </Text>
+                    {active && (
+                      <MaterialIcons name="check" size={18} color={colors.primary} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           )}
 
           {/* Stepper de Cantidad */}
           <View style={styles.stepperContainer}>
-            <View>
-              <Text style={styles.stepperLabel}>Cantidad a Producir</Text>
+            <View style={styles.stepperInfo}>
+              <Text style={styles.stepperLabel}>Cantidad a producir</Text>
               <Text style={styles.stepperSub}>Porciones o unidades</Text>
             </View>
             <View style={styles.stepperControls}>
               <TouchableOpacity
                 style={styles.stepperBtn}
                 onPress={() => setQty(Math.max(1, qty - 1))}
+                accessibilityRole="button"
+                accessibilityLabel="Disminuir cantidad"
               >
-                <Text style={styles.stepperBtnText}>−</Text>
+                <MaterialIcons name="remove" size={20} color={colors.onSurface} />
               </TouchableOpacity>
               <Text style={styles.stepperValue}>{qty}</Text>
               <TouchableOpacity
                 style={[styles.stepperBtn, styles.stepperBtnPlus]}
-                onPress={() => setQty(qty + 1)}
+                onPress={() => setQty(Math.min(999, qty + 1))}
+                accessibilityRole="button"
+                accessibilityLabel="Aumentar cantidad"
               >
-                <Text style={styles.stepperBtnPlusText}>+</Text>
+                <MaterialIcons name="add" size={20} color={colors.onPrimaryContainer} />
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Margen de Ganancia */}
+          {/* Margen de Ganancia interactivo */}
           <View style={styles.marginContainer}>
             <View style={styles.marginHeader}>
-              <Text style={styles.marginLabel}>Margen de Ganancia</Text>
-              <Text style={styles.marginActiveBadge}>{margin}%</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.marginScroll}>
-              {MARGIN_PRESETS.map((m) => (
+              <Text style={styles.marginLabel}>Margen de ganancia</Text>
+              <View style={styles.marginControls}>
                 <TouchableOpacity
-                  key={m}
-                  style={[styles.marginPill, margin === m && styles.marginPillActive]}
-                  onPress={() => setMargin(m)}
+                  style={styles.marginStepBtn}
+                  onPress={() => setMargin((m) => Math.max(0, m - 5))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reducir margen 5 por ciento"
                 >
-                  <Text
-                    style={[
-                      styles.marginPillText,
-                      margin === m && styles.marginPillTextActive,
-                    ]}
-                  >
-                    {m}%
-                  </Text>
+                  <MaterialIcons name="remove" size={16} color={colors.onSurface} />
                 </TouchableOpacity>
-              ))}
+                <View style={styles.marginActiveBadge}>
+                  <Text style={styles.marginActiveText}>{margin}%</Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.marginStepBtn}
+                  onPress={() => setMargin((m) => Math.min(100, m + 5))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Aumentar margen 5 por ciento"
+                >
+                  <MaterialIcons name="add" size={16} color={colors.onSurface} />
+                </TouchableOpacity>
+              </View>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.marginScroll}
+            >
+              {MARGIN_PRESETS.map((m) => {
+                const active = margin === m;
+                return (
+                  <TouchableOpacity
+                    key={m}
+                    style={[styles.marginPill, active && styles.marginPillActive]}
+                    onPress={() => setMargin(m)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text
+                      style={[
+                        styles.marginPillText,
+                        active && styles.marginPillTextActive,
+                      ]}
+                    >
+                      {m}%
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
 
-          {/* Resultados de cálculo */}
           {loadingCosto ? (
             <View style={styles.centerBox}>
               <ActivityIndicator size="small" color={colors.primary} />
@@ -211,7 +250,7 @@ export const CalculadoraModal = ({
             <View style={styles.emptyBox}>
               <MaterialIcons name="info" size={24} color={colors.outline} />
               <Text style={styles.emptyBoxText}>
-                Esta receta aún no tiene lotes con precio de compra registrados.
+                Esta receta no tiene lotes con precio de compra todavía. Registra lotes en Inventario para simular el costo.
               </Text>
             </View>
           ) : (
@@ -227,16 +266,16 @@ export const CalculadoraModal = ({
                 <Text style={styles.resultValue}>{formatDual(costoU * qty)}</Text>
               </View>
               <View style={styles.resultRow}>
-                <Text style={styles.resultLabel}>Precio mín. recomendado (20%)</Text>
+                <Text style={styles.resultLabel}>Precio mínimo sugerido (20%)</Text>
                 <Text style={styles.resultValue}>{formatDual(precioMinU)}</Text>
               </View>
               <View style={styles.resultRow}>
-                <Text style={styles.resultLabel}>Precio sugerido estándar (35%)</Text>
+                <Text style={styles.resultLabel}>Precio recomendado (35%)</Text>
                 <Text style={styles.resultValue}>{formatDual(precioSugU)}</Text>
               </View>
               <View style={[styles.resultRow, styles.resultRowHighlight]}>
                 <Text style={[styles.resultLabel, styles.resultLabelHighlight]}>
-                  Tu precio unitario ({margin}% margen)
+                  Tu precio con margen {margin}%
                 </Text>
                 <Text style={[styles.resultValue, styles.resultValueHighlight]}>
                   {formatDual(precioU)}
@@ -244,21 +283,24 @@ export const CalculadoraModal = ({
               </View>
               <View style={[styles.resultRow, styles.resultRowHighlight]}>
                 <Text style={[styles.resultLabel, styles.resultLabelHighlight]}>
-                  Ingreso total ({qty} unidades)
+                  Ingreso total ({qty} uds.)
                 </Text>
                 <Text style={[styles.resultValue, styles.resultValueHighlight]}>
                   {formatDual(ingresoTotal)}
                 </Text>
               </View>
               <View style={styles.resultRow}>
-                <Text style={styles.resultLabel}>Ganancia neta estimada por porción</Text>
-                <Text style={[styles.resultValue, { color: '#2e7d32' }]}>
+                <Text style={styles.resultLabel}>Ganancia estimada por porción</Text>
+                <Text style={[styles.resultValue, { color: colors.tertiary }]}>
                   {formatDual(gananciaPorcion)}
                 </Text>
               </View>
 
               <Text style={styles.footerCaption}>
-                Basado en precios de compra de lotes recientes. Tasa BCV usada para bolívares: {tasaTrabajo ? `${tasaTrabajo.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs/${monedaTrabajo}` : '—'} ({monedaTrabajo === 'EUR' ? 'euro' : 'dólar'}).
+                Basado en precios de lotes recientes. Tasa BCV:{' '}
+                {tasaTrabajo
+                  ? `${tasaTrabajo.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs/${monedaTrabajo}`
+                  : '—'}
               </Text>
             </View>
           )}
@@ -267,7 +309,7 @@ export const CalculadoraModal = ({
             title="Cerrar Calculadora"
             variant="primary"
             onPress={onClose}
-            style={{ marginTop: spacing.md }}
+            style={styles.closeBtn}
           />
         </ScrollView>
       )}
@@ -275,137 +317,190 @@ export const CalculadoraModal = ({
   );
 };
 
-const styles = StyleSheet.create({
-  container: { maxHeight: 540 },
-  content: { paddingBottom: spacing.xl, gap: spacing.sm },
-  centerBox: { padding: spacing.xl, alignItems: 'center', gap: 8 },
-  loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  fieldLabel: { ...typography.labelBold, fontSize: 12, color: colors.onSurfaceVariant, textTransform: 'uppercase' },
-  recetaSelector: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 48,
-  },
-  recetaSelectorLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
-  recetaSelectorText: { ...typography.bodyMd, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  dropdownList: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-    maxHeight: 180,
-    marginTop: 2,
-  },
-  dropdownItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  dropdownItemActive: { backgroundColor: `${colors.primaryContainer}20` },
-  dropdownItemText: { ...typography.bodySm, color: colors.onSurface },
-  dropdownItemTextActive: { fontFamily: fonts.interBold, color: colors.primary },
-  stepperContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    marginVertical: 4,
-  },
-  stepperLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  stepperSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  stepperControls: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  stepperBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerHighest,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stepperBtnText: { fontSize: 18, fontFamily: fonts.interBold, color: colors.onSurface },
-  stepperBtnPlus: { backgroundColor: colors.primaryContainer },
-  stepperBtnPlusText: { fontSize: 18, fontFamily: fonts.interBold, color: colors.onPrimaryContainer },
-  stepperValue: { ...typography.headlineMd, minWidth: 28, textAlign: 'center', fontSize: 18 },
-  marginContainer: { gap: 6, marginVertical: 4 },
-  marginHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  marginLabel: { ...typography.labelBold, color: colors.onSurfaceVariant, fontSize: 12, textTransform: 'uppercase' },
-  marginActiveBadge: {
-    ...typography.labelBold,
-    color: colors.primary,
-    backgroundColor: `${colors.primaryContainer}40`,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: borderRadius.full,
-    fontSize: 12,
-  },
-  marginScroll: { flexDirection: 'row', gap: 6, paddingVertical: 4 },
-  marginPill: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    marginRight: 6,
-  },
-  marginPillActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  marginPillText: { ...typography.labelCaption, color: colors.onSurface, fontFamily: fonts.interSemiBold },
-  marginPillTextActive: { color: colors.white },
-  emptyBox: {
-    padding: spacing.lg,
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.lg,
-  },
-  emptyBoxText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
-  cardResult: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-    gap: 6,
-    marginTop: 4,
-  },
-  resultRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  resultRowHighlight: {
-    backgroundColor: `${colors.primaryContainer}20`,
-    paddingHorizontal: 8,
-    borderRadius: borderRadius.md,
-    borderBottomWidth: 0,
-  },
-  resultLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
-  resultLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
-  resultValue: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  resultValueHighlight: { color: colors.primary, fontFamily: fonts.interBold },
-  footerCaption: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 10,
-    marginTop: 6,
-    textAlign: 'center',
-  },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { maxHeight: 560 },
+    content: { paddingBottom: spacing.xl, gap: spacing.sm },
+    centerBox: { padding: spacing.xl, alignItems: 'center', gap: spacing.base },
+    loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+    fieldLabel: {
+      ...typography.labelBold,
+      fontSize: 12,
+      color: colors.onSurfaceVariant,
+      textTransform: 'uppercase',
+    },
+    recetaSelector: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      minHeight: 48,
+    },
+    recetaSelectorLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.base, flex: 1 },
+    recetaSelectorText: { ...typography.bodyMd, fontFamily: fonts.interSemiBold, color: colors.onSurface, flex: 1 },
+    dropdownList: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      maxHeight: 180,
+      marginTop: 2,
+    },
+    dropdownItem: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      minHeight: 44,
+      paddingVertical: 10,
+      paddingHorizontal: spacing.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+    },
+    dropdownItemActive: { backgroundColor: colors.metricBg1 },
+    dropdownItemText: { ...typography.bodySm, color: colors.onSurface },
+    dropdownItemTextActive: { fontFamily: fonts.interBold, color: colors.primary },
+    stepperContainer: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.md,
+    },
+    stepperInfo: { flex: 1 },
+    stepperLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
+    stepperSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
+    stepperControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
+    stepperBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerHighest,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    stepperBtnPlus: { backgroundColor: colors.primaryContainer },
+    stepperValue: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      color: colors.onSurface,
+      minWidth: 34,
+      textAlign: 'center',
+      fontSize: 18,
+    },
+    marginContainer: {
+      gap: spacing.base,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.md,
+    },
+    marginHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    marginLabel: {
+      ...typography.labelBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+      textTransform: 'uppercase',
+    },
+    marginControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
+    marginStepBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.md,
+      backgroundColor: colors.surfaceContainerHighest,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    marginActiveBadge: {
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: borderRadius.full,
+    },
+    marginActiveText: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.metricText1,
+      fontSize: 13,
+    },
+    marginScroll: { flexDirection: 'row', gap: spacing.base, paddingVertical: 2 },
+    marginPill: {
+      paddingHorizontal: 14,
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    marginPillActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    marginPillText: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontFamily: fonts.interSemiBold,
+    },
+    marginPillTextActive: {
+      color: colors.onPrimaryContainer,
+      fontFamily: fonts.interBold,
+    },
+    emptyBox: {
+      padding: spacing.lg,
+      alignItems: 'center',
+      gap: spacing.base,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    emptyBoxText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
+    cardResult: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: spacing.xs,
+    },
+    resultRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      gap: spacing.base,
+    },
+    resultRowHighlight: {
+      backgroundColor: colors.metricBg1,
+      paddingHorizontal: 10,
+      borderRadius: borderRadius.lg,
+      borderBottomWidth: 0,
+    },
+    resultLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
+    resultLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
+    resultValue: { ...typography.labelBold, ...tabularNums, color: colors.onSurface, fontSize: 13 },
+    resultValueHighlight: { color: colors.metricText1, fontFamily: fonts.interBold },
+    footerCaption: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+      marginTop: 6,
+      textAlign: 'center',
+    },
+    closeBtn: { marginTop: spacing.xs },
+  });

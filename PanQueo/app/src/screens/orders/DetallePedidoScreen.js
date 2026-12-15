@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Button, Input, Loading, ErrorMessage } from '../../components/ui';
 import { CenterModal, SheetModal } from '../../components/ui/Modal';
-import { colors, fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import {
   usePedidoById,
   usePedidoPagos,
@@ -22,8 +23,6 @@ import {
 } from '../../lib/hooks/usePedidos';
 import { useCurrency } from '../../lib/currency';
 import { useAuth } from '../../auth';
-import apiClient from '../../lib/api/client';
-import { ENDPOINTS } from '../../lib/api/endpoints';
 
 const SEGUIMIENTO_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'];
 const STEP_ICONS = {
@@ -38,7 +37,7 @@ const METODOS_PAGO = [
   'Zelle',
   'Efectivo USD',
   'Efectivo Bs',
-  'Punto',
+  'Punto de Venta',
   'Transferencia',
 ];
 
@@ -59,6 +58,9 @@ const formatMontoMoneda = (monto, moneda) => {
 };
 
 export const DetallePedidoScreen = ({ route, navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const pedidoId = route?.params?.pedidoId;
   const { data: pedido, loading, error, refetch } = usePedidoById(pedidoId);
   const { data: pagosData, loading: loadingPagos, refetch: refetchPagos } = usePedidoPagos(pedidoId);
@@ -71,7 +73,6 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const [saving, setSaving] = useState(false);
   const [stockError, setStockError] = useState(null);
 
-  // Modal de abono multi-moneda
   const [showAbonoModal, setShowAbonoModal] = useState(false);
   const [abonoMonto, setAbonoMonto] = useState('');
   const [abonoMoneda, setAbonoMoneda] = useState('USD');
@@ -79,7 +80,6 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const [abonoReferencia, setAbonoReferencia] = useState('');
   const [abonoObs, setAbonoObs] = useState('');
 
-  // Modal de cancelacion
   const [showCancelarModal, setShowCancelarModal] = useState(false);
   const [cancelMotivo, setCancelMotivo] = useState('');
   const [reintegrarInv, setReintegrarInv] = useState(true);
@@ -135,26 +135,47 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const detalles = Array.isArray(pedido.DetallePedidos) ? pedido.DetallePedidos : [];
   const pagos = Array.isArray(pagosData?.pagos) ? pagosData.pagos : [];
   const total = parseFloat(pedido.costo_total || 0);
-  const abonado = pagos.length > 0 && pagosData?.total_abonado_usd !== undefined
-    ? parseFloat(pagosData.total_abonado_usd || 0)
-    : parseFloat(pedido.monto_abonado || 0);
-  const balance = pagos.length > 0 && pagosData?.saldo_pendiente_usd !== undefined
-    ? Math.max(0, parseFloat(pagosData.saldo_pendiente_usd || 0))
-    : Math.max(0, total - abonado);
+  const abonado =
+    pagos.length > 0 && pagosData?.total_abonado_usd !== undefined
+      ? parseFloat(pagosData.total_abonado_usd || 0)
+      : parseFloat(pedido.monto_abonado || 0);
+  const balance =
+    pagos.length > 0 && pagosData?.saldo_pendiente_usd !== undefined
+      ? Math.max(0, parseFloat(pagosData.saldo_pendiente_usd || 0))
+      : Math.max(0, total - abonado);
   const esPagado = pedido.estado_pago === 'Pagado';
   const esCancelado = pedido.estado_entrega === 'Cancelado';
-  const pagoPct = total > 0
-    ? Math.min(100, Math.max(0, Math.round((abonado / total) * 100)))
-    : (esPagado ? 100 : 0);
+  const pagoPct =
+    total > 0
+      ? Math.min(100, Math.max(0, Math.round((abonado / total) * 100)))
+      : esPagado
+        ? 100
+        : 0;
+
   const rolUsuario = String(user?.rol || '').toLowerCase();
+  const esAdminODev = rolUsuario === 'admin' || rolUsuario === 'desarrollador';
+  const puedeCobrarPedido =
+    esAdminODev || rolUsuario === 'vendedor' || !rolUsuario;
   const puedeCancelar =
-    (rolUsuario === 'admin' || rolUsuario === 'desarrollador') &&
-    pedido.estado_entrega !== 'Entregado' &&
-    !esCancelado;
+    esAdminODev && pedido.estado_entrega !== 'Entregado' && !esCancelado;
   const puedeReintegrar =
     pedido.estado_entrega === 'En Cocina' || pedido.estado_entrega === 'Listo';
 
-  // Lógica de avance secuencial de estado (paridad estricta con app.js web)
+  const canAdvanceState = (actual, next) => {
+    if (!next) return false;
+    if (esAdminODev || !rolUsuario) return true;
+    if (rolUsuario === 'cocinero') {
+      return (
+        (actual === 'Por Preparar' && next === 'En Cocina') ||
+        (actual === 'En Cocina' && next === 'Listo')
+      );
+    }
+    if (rolUsuario === 'vendedor') {
+      return actual === 'Listo' && next === 'Entregado';
+    }
+    return false;
+  };
+
   const idx = SEGUIMIENTO_ENTREGA.indexOf(pedido.estado_entrega);
   const nextEstado =
     !esCancelado && idx >= 0 && idx < SEGUIMIENTO_ENTREGA.length - 1
@@ -162,7 +183,10 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
       : null;
 
   const parseStockError = (message) => {
-    const match = /Stock insuficiente para ([^.]+)\.\s*Requerido: ([\d.]+), Disponible: ([\d.]+)/.exec(message || '');
+    const match =
+      /Stock insuficiente para ([^.]+)\.\s*Requerido: ([\d.]+), Disponible: ([\d.]+)/.exec(
+        message || '',
+      );
     if (!match) return { nombre: null, requerido: null, disponible: null, raw: message };
     return { nombre: match[1].trim(), requerido: match[2], disponible: match[3], raw: message };
   };
@@ -179,7 +203,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         'Pedido Actualizado',
         targetEstado === 'En Cocina'
           ? 'Pedido en cocina. El inventario se descontó automáticamente con FIFO/FEFO.'
-          : `El pedido avanzó a estado "${targetEstado}".`
+          : `El pedido avanzó a estado "${targetEstado}".`,
       );
     } catch (err) {
       const message = err?.message || 'Error al actualizar el estado';
@@ -243,7 +267,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
       await Promise.all([refetch(), refetchPagos()]);
       Alert.alert(
         'Abono Registrado',
-        `Se registró ${formatMontoMoneda(montoNum, abonoMoneda)} (${abonoMetodo}).`
+        `Se registró ${formatMontoMoneda(montoNum, abonoMoneda)} (${abonoMetodo}).`,
       );
     } catch (err) {
       Alert.alert('No se pudo registrar el abono', err?.message || 'Error al guardar el pago');
@@ -325,7 +349,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         'Pedido Cancelado',
         payload.reintegrado
           ? `Pedido cancelado y stock reintegrado (${payload.lotes_afectados ?? 0} lotes).`
-          : 'El pedido ha sido cancelado correctamente.'
+          : 'El pedido ha sido cancelado correctamente.',
       );
     } catch (err) {
       Alert.alert('No se pudo cancelar', err?.message || 'Error al cancelar el pedido');
@@ -337,7 +361,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   return (
     <ScreenWrapper>
       <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-        {/* Encabezado con ID y navegación */}
+        {/* Encabezado */}
         <View style={styles.header}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
@@ -371,14 +395,15 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
           />
         </View>
 
-        {/* Indicador visual de progreso de 4 pasos o banner de Cancelado */}
+        {/* Stepper 4 pasos o banner Cancelado */}
         {esCancelado ? (
           <View style={styles.cancelledBanner}>
-            <MaterialIcons name="cancel" size={22} color={colors.error} />
+            <MaterialIcons name="cancel" size={22} color={colors.onErrorContainer} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cancelledTitle}>Pedido Cancelado</Text>
               <Text style={styles.cancelledSub}>
-                {pedido.motivo_cancelacion || 'Este pedido fue cancelado y no continúa en producción.'}
+                {pedido.motivo_cancelacion ||
+                  'Este pedido fue cancelado y no continúa en producción.'}
               </Text>
             </View>
           </View>
@@ -391,7 +416,9 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
             >
               {SEGUIMIENTO_ENTREGA.map((step, stepIdx) => {
                 const isReached = idx >= stepIdx;
-                const isDone = idx > stepIdx || (idx === SEGUIMIENTO_ENTREGA.length - 1 && stepIdx === idx);
+                const isDone =
+                  idx > stepIdx ||
+                  (idx === SEGUIMIENTO_ENTREGA.length - 1 && stepIdx === idx);
                 const isCurrent = idx === stepIdx && !isDone;
                 const lineDone = idx > stepIdx;
                 return (
@@ -420,10 +447,10 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
                           size={15}
                           color={
                             isDone
-                              ? colors.white
+                              ? colors.onTertiary
                               : isCurrent
                                 ? colors.onPrimaryContainer
-                                : colors.outline
+                                : colors.onSurfaceVariant
                           }
                         />
                       </View>
@@ -457,7 +484,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
 
         {/* Botones de acción rápida operativos */}
         <View style={styles.actionButtonsRow}>
-          {nextEstado ? (
+          {nextEstado && canAdvanceState(pedido.estado_entrega, nextEstado) ? (
             <TouchableOpacity
               style={[styles.quickActionBtn, styles.quickActionNext, saving && { opacity: 0.6 }]}
               onPress={() => handlePasarEstado(nextEstado)}
@@ -469,19 +496,19 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
             </TouchableOpacity>
           ) : null}
 
-          {!esCancelado && !esPagado ? (
+          {!esCancelado && !esPagado && puedeCobrarPedido ? (
             <TouchableOpacity
               style={[styles.quickActionBtn, styles.quickActionPay, saving && { opacity: 0.6 }]}
               onPress={handleMarcarPagado}
               disabled={saving}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="done-all" size={18} color={colors.white} />
+              <MaterialIcons name="done-all" size={18} color={colors.onTertiary} />
               <Text style={styles.quickActionPayText}>Marcar Pagado</Text>
             </TouchableOpacity>
-          ) : !esCancelado ? (
+          ) : !esCancelado && esPagado ? (
             <View style={styles.paidBadgeBox}>
-              <MaterialIcons name="check-circle" size={16} color={colors.tertiary} />
+              <MaterialIcons name="check-circle" size={17} color={colors.tertiary} />
               <Text style={styles.paidBadgeText}>Totalmente Pagado</Text>
             </View>
           ) : null}
@@ -506,7 +533,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               accessibilityRole="button"
               accessibilityLabel="Cancelar Pedido"
             >
-              <MaterialIcons name="cancel" size={18} color={colors.error} />
+              <MaterialIcons name="cancel" size={18} color={colors.onErrorContainer} />
               <Text style={styles.quickActionCancelText}>Cancelar Pedido</Text>
             </TouchableOpacity>
           ) : null}
@@ -515,7 +542,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         {/* Tarjeta de Cliente */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="person" size={20} color={colors.primary} />
+            <MaterialIcons name="person" size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Información del Cliente</Text>
           </View>
           <View style={styles.clientDetailRow}>
@@ -542,10 +569,10 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
           </View>
         </Card>
 
-        {/* Tarjeta de Pagos */}
+        {/* Balance de Pago */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="payments" size={20} color={colors.primary} />
+            <MaterialIcons name="payments" size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Balance de Pago</Text>
           </View>
           <View style={styles.paymentGrid}>
@@ -553,7 +580,9 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
               <Text style={styles.paymentLabel}>Estado de pago:</Text>
               <Badge
                 label={pedido.estado_pago || 'Pendiente'}
-                variant={esPagado ? 'success' : pedido.estado_pago === 'Abonado' ? 'enCocina' : 'warning'}
+                variant={
+                  esPagado ? 'success' : pedido.estado_pago === 'Abonado' ? 'enCocina' : 'warning'
+                }
               />
             </View>
             <View style={styles.payProgressBox}>
@@ -597,21 +626,26 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
             </View>
             <View style={[styles.paymentRow, styles.balanceRow]}>
               <Text style={styles.balanceLabel}>Saldo por cobrar:</Text>
-              <Text style={[styles.balanceValue, balance > 0 ? { color: colors.error } : { color: colors.tertiary }]}>
+              <Text
+                style={[
+                  styles.balanceValue,
+                  balance > 0.005 ? { color: colors.error } : { color: colors.tertiary },
+                ]}
+              >
                 {formatDual(balance)}
               </Text>
             </View>
           </View>
         </Card>
 
-        {/* Historial de Abonos Multi-moneda */}
+        {/* Historial de Abonos Multimoneda */}
         <Card style={styles.card}>
           <View style={styles.abonosHeader}>
             <View style={styles.abonosTitleRow}>
-              <MaterialIcons name="receipt-long" size={20} color={colors.primary} />
+              <MaterialIcons name="receipt-long" size={18} color={colors.primary} />
               <Text style={styles.cardTitle}>Historial de Abonos ({pagos.length})</Text>
             </View>
-            {!esPagado && !esCancelado ? (
+            {!esPagado && !esCancelado && puedeCobrarPedido ? (
               <TouchableOpacity
                 style={styles.addAbonoBtn}
                 onPress={abrirModalAbono}
@@ -667,7 +701,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
         {/* Recetas del Pedido */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="bakery-dining" size={20} color={colors.primary} />
+            <MaterialIcons name="bakery-dining" size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Recetas Solicitadas ({detalles.length})</Text>
           </View>
 
@@ -698,7 +732,7 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
 
         {pedido.observaciones ? (
           <View style={styles.notesBox}>
-            <Text style={styles.notesTitle}>Observaciones:</Text>
+            <Text style={styles.notesTitle}>Observaciones</Text>
             <Text style={styles.notesText}>{pedido.observaciones}</Text>
           </View>
         ) : null}
@@ -877,447 +911,509 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.sm },
-  emptyText: { ...typography.bodySm, textAlign: 'center', padding: spacing.xl, color: colors.onSurfaceVariant },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-    paddingTop: 4,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-  orderId: { ...typography.headlineMd, ...tabularNums, fontSize: 20, color: colors.onSurface },
-  orderDates: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant, fontSize: 11 },
-  cancelledBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    backgroundColor: colors.errorContainer,
-    borderWidth: 1,
-    borderColor: `${colors.error}45`,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-  },
-  cancelledTitle: {
-    ...typography.labelBold,
-    color: colors.onErrorContainer,
-    fontSize: 14,
-  },
-  cancelledSub: {
-    ...typography.metadata,
-    color: colors.onErrorContainer,
-    fontSize: 12,
-    marginTop: 2,
-  },
-  stepperCard: {
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.lg,
-  },
-  stepperRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  stepItem: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 6,
-  },
-  stepTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-  },
-  stepConnector: {
-    flex: 1,
-    height: 2,
-  },
-  stepConnectorSpacer: {
-    flex: 1,
-  },
-  stepConnectorActive: {
-    backgroundColor: colors.tertiary,
-  },
-  stepConnectorIdle: {
-    backgroundColor: colors.outlineVariant,
-  },
-  stepCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-  },
-  stepCircleDone: {
-    backgroundColor: colors.tertiary,
-    borderColor: colors.tertiary,
-  },
-  stepCircleCurrent: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primary,
-  },
-  stepCircleIdle: {
-    backgroundColor: colors.surfaceContainerHigh,
-    borderColor: colors.outlineVariant,
-  },
-  stepLabel: {
-    ...typography.metadata,
-    fontFamily: fonts.interMedium,
-    color: colors.onSurfaceVariant,
-    fontSize: 10,
-    lineHeight: 13,
-    textAlign: 'center',
-    paddingHorizontal: 2,
-  },
-  stepLabelDone: {
-    fontFamily: fonts.interSemiBold,
-    color: colors.tertiary,
-  },
-  stepLabelCurrent: {
-    fontFamily: fonts.interBold,
-    color: colors.primary,
-  },
-  actionButtonsRow: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginVertical: 4,
-    flexWrap: 'wrap',
-  },
-  quickActionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 42,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    flex: 1,
-    minWidth: 140,
-    ...shadows.sm,
-  },
-  quickActionNext: {
-    backgroundColor: colors.primaryContainer,
-  },
-  quickActionNextText: {
-    ...typography.buttonText,
-    color: colors.onPrimaryContainer,
-    fontSize: 13,
-  },
-  quickActionPay: {
-    backgroundColor: colors.tertiary,
-  },
-  quickActionPayText: {
-    ...typography.buttonText,
-    color: colors.white,
-    fontSize: 13,
-  },
-  paidBadgeBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: `${colors.tertiaryContainer}30`,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: borderRadius.md,
-  },
-  paidBadgeText: {
-    ...typography.labelBold,
-    color: colors.tertiary,
-    fontSize: 12,
-  },
-  card: { padding: spacing.md, gap: spacing.xs, borderRadius: borderRadius.lg },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-    paddingBottom: 6,
-  },
-  cardTitle: {
-    ...typography.labelBold,
-    color: colors.primary,
-    fontSize: 12,
-    textTransform: 'uppercase',
-  },
-  clientDetailRow: { paddingTop: 4, gap: 2 },
-  clientName: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface, fontSize: 15 },
-  clientMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
-  deliveryBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: colors.surfaceContainerLow,
-    padding: 6,
-    borderRadius: borderRadius.md,
-    marginTop: 4,
-  },
-  deliveryText: { ...typography.metadata, color: colors.onSurface, fontSize: 12 },
-  paymentGrid: { gap: 6, paddingTop: 4 },
-  paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  payProgressBox: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    padding: 10,
-    gap: 6,
-    marginVertical: 2,
-  },
-  payProgressHead: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  payProgressLabel: {
-    ...typography.metadata,
-    fontFamily: fonts.interSemiBold,
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-  },
-  payProgressPct: {
-    ...typography.labelBold,
-    ...tabularNums,
-    fontSize: 12,
-  },
-  payBarBg: {
-    height: 8,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerHigh,
-    overflow: 'hidden',
-  },
-  payBarFill: {
-    height: '100%',
-    borderRadius: borderRadius.full,
-  },
-  payProgressCaption: {
-    ...typography.metadata,
-    ...tabularNums,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-  paymentLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
-  paymentValue: { ...typography.bodySm, ...tabularNums, color: colors.onSurface, fontSize: 12 },
-  paymentValueBold: { ...typography.labelBold, ...tabularNums, color: colors.onSurface, fontSize: 13 },
-  balanceRow: {
-    borderTopWidth: 1,
-    borderTopColor: colors.surfaceVariant,
-    paddingTop: 6,
-    marginTop: 2,
-  },
-  balanceLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  balanceValue: { ...typography.headlineMd, ...tabularNums, fontSize: 15 },
-  recipeRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  recipeName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  recipePriceSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  recipeSubtotal: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  totalOrderBox: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: spacing.sm,
-    marginTop: 4,
-  },
-  totalOrderLabel: { ...typography.titleSm, color: colors.onSurface, fontSize: 15 },
-  totalOrderVal: { ...typography.headlineMd, color: colors.primary, fontSize: 18 },
-  notesBox: {
-    backgroundColor: colors.surfaceContainerLow,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    gap: 2,
-  },
-  notesTitle: { ...typography.labelBold, color: colors.onSurfaceVariant, fontSize: 11 },
-  notesText: { ...typography.bodySm, color: colors.onSurface, fontSize: 12 },
-  earlyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.gutter,
-    paddingTop: spacing.xs,
-  },
-  phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 2 },
-  stockErrorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  stockErrorDesc: { ...typography.bodySm, color: colors.onSurface, lineHeight: 20, flex: 1 },
-  quickActionWa: {
-    backgroundColor: `${colors.tertiaryContainer}35`,
-    borderWidth: 1,
-    borderColor: colors.tertiary,
-  },
-  quickActionWaText: {
-    ...typography.buttonText,
-    color: colors.tertiary,
-    fontSize: 13,
-  },
-  quickActionCancel: {
-    backgroundColor: colors.errorContainer,
-    borderWidth: 1,
-    borderColor: `${colors.error}40`,
-  },
-  quickActionCancelText: {
-    ...typography.buttonText,
-    color: colors.error,
-    fontSize: 13,
-  },
-  abonosHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-    paddingBottom: 6,
-  },
-  abonosTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flex: 1,
-  },
-  addAbonoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: 10,
-    minHeight: 36,
-    borderRadius: borderRadius.full,
-  },
-  addAbonoBtnText: {
-    ...typography.labelBold,
-    color: colors.onPrimaryContainer,
-    fontSize: 12,
-  },
-  abonoEmptyText: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-    paddingVertical: spacing.xs,
-  },
-  abonoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.sm,
-    paddingVertical: 8,
-  },
-  abonoRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  abonoMethod: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-  },
-  abonoMeta: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  abonoObs: {
-    ...typography.metadata,
-    color: colors.outline,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  abonoAmounts: {
-    alignItems: 'flex-end',
-  },
-  abonoOrig: {
-    ...typography.labelBold,
-    color: colors.tertiary,
-    fontSize: 13,
-  },
-  abonoUsd: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-  sheetLabel: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    marginBottom: spacing.xs,
-  },
-  chipsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: spacing.md,
-  },
-  chip: {
-    paddingHorizontal: 12,
-    minHeight: 40,
-    justifyContent: 'center',
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  chipActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primaryContainer,
-  },
-  chipText: {
-    ...typography.labelCaption,
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-  },
-  chipTextActive: {
-    ...typography.labelBold,
-    color: colors.onPrimaryContainer,
-    fontSize: 12,
-  },
-  sheetActions: {
-    flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  checkRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    marginBottom: spacing.md,
-  },
-  checkTitle: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-  },
-  checkSub: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  confirmCancelBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.error,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: spacing.md,
-  },
-  confirmCancelText: {
-    ...typography.buttonText,
-    color: colors.onError,
-    fontSize: 14,
-  },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    content: { padding: spacing.gutter, paddingBottom: 48, gap: spacing.sm },
+    emptyText: {
+      ...typography.bodySm,
+      textAlign: 'center',
+      padding: spacing.xl,
+      color: colors.onSurfaceVariant,
+    },
+    header: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      marginBottom: 2,
+      paddingTop: 4,
+    },
+    backBtn: {
+      width: 44,
+      height: 44,
+      justifyContent: 'center',
+      alignItems: 'flex-start',
+    },
+    orderId: { ...typography.headlineMd, ...tabularNums, fontSize: 20, color: colors.onSurface },
+    orderDates: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    cancelledBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.errorContainer,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+    },
+    cancelledTitle: {
+      ...typography.labelBold,
+      color: colors.onErrorContainer,
+      fontSize: 14,
+    },
+    cancelledSub: {
+      ...typography.metadata,
+      color: colors.onErrorContainer,
+      fontSize: 12,
+      marginTop: 2,
+    },
+    stepperCard: {
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.sm,
+      borderRadius: borderRadius.xl,
+    },
+    stepperRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+    },
+    stepItem: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 6,
+    },
+    stepTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      width: '100%',
+    },
+    stepConnector: {
+      flex: 1,
+      height: 2,
+    },
+    stepConnectorSpacer: { flex: 1 },
+    stepConnectorActive: { backgroundColor: colors.tertiary },
+    stepConnectorIdle: { backgroundColor: colors.outlineVariant },
+    stepCircle: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1.5,
+    },
+    stepCircleDone: {
+      backgroundColor: colors.tertiary,
+      borderColor: colors.tertiary,
+    },
+    stepCircleCurrent: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primary,
+    },
+    stepCircleIdle: {
+      backgroundColor: colors.surfaceContainerHigh,
+      borderColor: colors.outlineVariant,
+    },
+    stepLabel: {
+      ...typography.metadata,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurfaceVariant,
+      fontSize: 10.5,
+      lineHeight: 13,
+      textAlign: 'center',
+      paddingHorizontal: 2,
+    },
+    stepLabelDone: {
+      fontFamily: fonts.interSemiBold,
+      color: colors.tertiary,
+    },
+    stepLabelCurrent: {
+      fontFamily: fonts.interBold,
+      color: colors.primary,
+    },
+    actionButtonsRow: {
+      flexDirection: 'row',
+      gap: 8,
+      marginVertical: 2,
+      flexWrap: 'wrap',
+    },
+    quickActionBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      flex: 1,
+      minWidth: 148,
+      ...(isDark ? {} : shadows.sm),
+    },
+    quickActionNext: {
+      backgroundColor: colors.primaryContainer,
+    },
+    quickActionNextText: {
+      ...typography.buttonText,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
+    },
+    quickActionPay: {
+      backgroundColor: colors.tertiary,
+    },
+    quickActionPayText: {
+      ...typography.buttonText,
+      color: colors.onTertiary,
+      fontSize: 13,
+    },
+    paidBadgeBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 44,
+      backgroundColor: colors.metricBg4,
+      borderWidth: 1,
+      borderColor: colors.metricBorder4,
+      paddingHorizontal: 14,
+      borderRadius: borderRadius.lg,
+    },
+    paidBadgeText: {
+      ...typography.labelBold,
+      color: colors.metricText4,
+      fontSize: 12.5,
+    },
+    quickActionWa: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    quickActionWaText: {
+      ...typography.buttonText,
+      color: colors.tertiary,
+      fontSize: 13,
+    },
+    quickActionCancel: {
+      backgroundColor: colors.errorContainer,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+    },
+    quickActionCancelText: {
+      ...typography.buttonText,
+      color: colors.onErrorContainer,
+      fontSize: 13,
+    },
+    card: {
+      padding: spacing.md,
+      gap: 8,
+      borderRadius: borderRadius.xl,
+    },
+    cardHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      paddingBottom: 8,
+    },
+    cardTitle: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 12,
+      textTransform: 'uppercase',
+    },
+    clientDetailRow: { paddingTop: 2, gap: 3 },
+    clientName: {
+      ...typography.bodySm,
+      fontFamily: fonts.interBold,
+      color: colors.onSurface,
+      fontSize: 15,
+    },
+    clientMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12.5,
+    },
+    phoneRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+    deliveryBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: 8,
+      borderRadius: borderRadius.lg,
+      marginTop: 4,
+    },
+    deliveryText: { ...typography.metadata, color: colors.onSurface, fontSize: 12, flex: 1 },
+    paymentGrid: { gap: 8, paddingTop: 2 },
+    paymentRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+    payProgressBox: {
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: 12,
+      gap: 6,
+    },
+    payProgressHead: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+    },
+    payProgressLabel: {
+      ...typography.metadata,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    payProgressPct: {
+      ...typography.labelBold,
+      ...tabularNums,
+      fontSize: 12.5,
+    },
+    payBarBg: {
+      height: 9,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerHigh,
+      overflow: 'hidden',
+    },
+    payBarFill: {
+      height: '100%',
+      borderRadius: borderRadius.full,
+    },
+    payProgressCaption: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    paymentLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12.5 },
+    paymentValue: {
+      ...typography.bodySm,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 12.5,
+    },
+    paymentValueBold: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13.5,
+    },
+    balanceRow: {
+      borderTopWidth: 1,
+      borderTopColor: colors.borderWarm,
+      paddingTop: 8,
+      marginTop: 2,
+    },
+    balanceLabel: { ...typography.labelBold, color: colors.onSurface, fontSize: 13.5 },
+    balanceValue: { ...typography.headlineMd, ...tabularNums, fontSize: 15.5 },
+    abonosHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      paddingBottom: 8,
+    },
+    abonosTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      flex: 1,
+    },
+    addAbonoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: 12,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+    },
+    addAbonoBtnText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 12.5,
+    },
+    abonoEmptyText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      paddingVertical: 4,
+    },
+    abonoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      paddingVertical: 10,
+    },
+    abonoRowBorder: {
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+    },
+    abonoMethod: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    abonoMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+      marginTop: 2,
+    },
+    abonoObs: {
+      ...typography.metadata,
+      color: colors.outline,
+      fontSize: 11.5,
+      marginTop: 2,
+    },
+    abonoAmounts: { alignItems: 'flex-end' },
+    abonoOrig: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.tertiary,
+      fontSize: 13.5,
+    },
+    abonoUsd: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+    },
+    recipeRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 9,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+    },
+    recipeName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
+    recipePriceSub: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    recipeSubtotal: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    totalOrderBox: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: 8,
+      marginTop: 2,
+    },
+    totalOrderLabel: { ...typography.titleSm, color: colors.onSurface, fontSize: 15 },
+    totalOrderVal: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 18,
+    },
+    notesBox: {
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+      gap: 4,
+    },
+    notesTitle: {
+      ...typography.labelBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+      textTransform: 'uppercase',
+    },
+    notesText: { ...typography.bodySm, color: colors.onSurface, fontSize: 13 },
+    earlyHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+      paddingHorizontal: spacing.gutter,
+      paddingTop: spacing.xs,
+    },
+    stockErrorRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+    stockErrorDesc: { ...typography.bodySm, color: colors.onSurface, lineHeight: 20, flex: 1 },
+    sheetLabel: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      marginBottom: 8,
+    },
+    chipsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      marginBottom: spacing.md,
+    },
+    chip: {
+      paddingHorizontal: 14,
+      minHeight: 44,
+      justifyContent: 'center',
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    chipActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    chipText: {
+      ...typography.labelCaption,
+      color: colors.onSurfaceVariant,
+      fontSize: 12.5,
+    },
+    chipTextActive: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 12.5,
+    },
+    sheetActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: spacing.sm,
+    },
+    checkRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      minHeight: 48,
+      padding: 12,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      marginBottom: spacing.md,
+    },
+    checkTitle: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      fontSize: 13.5,
+    },
+    checkSub: {
+      ...typography.metadata,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+      marginTop: 2,
+    },
+    confirmCancelBtn: {
+      flex: 1,
+      minHeight: 48,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.error,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingHorizontal: spacing.md,
+    },
+    confirmCancelText: {
+      ...typography.buttonText,
+      color: colors.onError,
+      fontSize: 14,
+    },
+  });

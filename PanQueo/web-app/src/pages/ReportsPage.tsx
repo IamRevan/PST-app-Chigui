@@ -294,8 +294,10 @@ export function ReportsPage() {
                             backgroundColor: isDark ? '#1e1c17' : '#ffffff',
                             borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(130,118,96,0.25)',
                             borderRadius: '12px',
+                            color: isDark ? '#ece7de' : '#1b1c1c',
                             fontSize: '12px',
                           }}
+                          itemStyle={{ color: isDark ? '#ece7de' : '#1b1c1c' }}
                         />
                         <Bar dataKey="cantidad" fill="#ffc107" radius={[8, 8, 0, 0]} maxBarSize={56} />
                       </BarChart>
@@ -516,34 +518,36 @@ export function ReportsPage() {
                 />
               ) : (
                 <div className="pq-card rounded-2xl overflow-hidden">
-                  <table className="pq-num w-full text-xs">
-                    <thead className="bg-[var(--pq-surface-1)] text-[var(--pq-on-surface-muted)]">
-                      <tr>
-                        <th className="px-4 py-2.5 text-left">Método</th>
-                        <th className="px-4 py-2.5 text-left">Moneda</th>
-                        <th className="px-4 py-2.5 text-center">Cant.</th>
-                        <th className="px-4 py-2.5 text-right">Original</th>
-                        <th className="px-4 py-2.5 text-right">Equiv. USD</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--pq-border)]">
-                      {(cierreQuery.data?.por_metodo ?? []).map((m, idx) => (
-                        <tr key={idx}>
-                          <td className="px-4 py-2.5 font-semibold">{m.metodo_pago}</td>
-                          <td className="px-4 py-2.5">
-                            <StatusBadge tone="warn">{m.moneda || 'USD'}</StatusBadge>
-                          </td>
-                          <td className="px-4 py-2.5 text-center">{m.cantidad}</td>
-                          <td className="px-4 py-2.5 text-right">
-                            {formatOriginalCurrency(m.total_original, m.moneda || 'USD')}
-                          </td>
-                          <td className="px-4 py-2.5 text-right font-bold">
-                            $ {parseFloat(String(m.total_usd || 0)).toFixed(2)}
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="pq-num w-full text-xs">
+                      <thead className="bg-[var(--pq-surface-1)] text-[var(--pq-on-surface-muted)]">
+                        <tr>
+                          <th className="px-4 py-2.5 text-left">Método</th>
+                          <th className="px-4 py-2.5 text-left">Moneda</th>
+                          <th className="px-4 py-2.5 text-center">Cant.</th>
+                          <th className="px-4 py-2.5 text-right">Original</th>
+                          <th className="px-4 py-2.5 text-right">Equiv. USD</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--pq-border)]">
+                        {(cierreQuery.data?.por_metodo ?? []).map((m, idx) => (
+                          <tr key={idx}>
+                            <td className="px-4 py-2.5 font-semibold">{m.metodo_pago}</td>
+                            <td className="px-4 py-2.5">
+                              <StatusBadge tone="warn">{m.moneda || 'USD'}</StatusBadge>
+                            </td>
+                            <td className="px-4 py-2.5 text-center">{m.cantidad}</td>
+                            <td className="px-4 py-2.5 text-right">
+                              {formatOriginalCurrency(m.total_original, m.moneda || 'USD')}
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-bold">
+                              $ {parseFloat(String(m.total_usd || 0)).toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
             </div>
@@ -816,8 +820,10 @@ export function ReportsPage() {
                           backgroundColor: isDark ? '#1e1c17' : '#ffffff',
                           borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(130,118,96,0.25)',
                           borderRadius: '12px',
+                          color: isDark ? '#ece7de' : '#1b1c1c',
                           fontSize: '12px',
                         }}
+                        itemStyle={{ color: isDark ? '#ece7de' : '#1b1c1c' }}
                         formatter={(val: number) => [`$ ${val.toFixed(2)}`, 'Monto']}
                       />
                       <Bar dataKey="monto" fill="#785900" radius={[8, 8, 0, 0]} maxBarSize={64} />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
@@ -11,7 +11,14 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input } from "../../components/ui";
 import { SheetModal, CenterModal } from "../../components/ui/Modal";
-import { colors, fonts, typography, spacing, borderRadius } from "../../lib/theme";
+import {
+  fonts,
+  typography,
+  spacing,
+  borderRadius,
+  tabularNums,
+} from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 import { hoyLocalISO } from "../../lib/utils/constants";
@@ -22,7 +29,7 @@ import { useCrearPedidoMutation } from "../../lib/hooks/usePedidos";
 const ESTADOS_PAGO_OPTS = [
   { key: "Pendiente", label: "Pendiente", icon: "pending" },
   { key: "Abonado", label: "Abonado", icon: "payments" },
-  { key: "Pagado", label: "Pagado Completo", icon: "check-circle" },
+  { key: "Pagado", label: "Pagado", icon: "check-circle" },
 ];
 
 export const ResumenPedidoModal = ({
@@ -33,6 +40,9 @@ export const ResumenPedidoModal = ({
   total = 0,
   initialClienteId = "",
 }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [clienteId, setClienteId] = useState(initialClienteId);
   const [delivery, setDelivery] = useState(false);
   const [direccion, setDireccion] = useState("");
@@ -43,6 +53,9 @@ export const ResumenPedidoModal = ({
   const [validatingStock, setValidatingStock] = useState(false);
   const [stockFaltantes, setStockFaltantes] = useState(null);
   const crearPedidoMutation = useCrearPedidoMutation();
+
+  const [showClienteSelector, setShowClienteSelector] = useState(false);
+  const [clienteSearch, setClienteSearch] = useState("");
 
   useEffect(() => {
     if (visible) {
@@ -55,10 +68,7 @@ export const ResumenPedidoModal = ({
 
   const { format, formatDual } = useCurrency();
   const { data: rawClientes } = useClientes();
-  const clientes = Array.isArray(rawClientes) ? rawClientes : (rawClientes?.clientes || []);
-
-  const [showClienteSelector, setShowClienteSelector] = useState(false);
-  const [clienteSearch, setClienteSearch] = useState("");
+  const clientes = Array.isArray(rawClientes) ? rawClientes : rawClientes?.clientes || [];
 
   const clienteSeleccionado = clientes.find(
     (c) => String(c.id_cliente) === String(clienteId),
@@ -81,12 +91,6 @@ export const ResumenPedidoModal = ({
     setClienteSearch("");
   };
 
-  /**
-   * Validación preventiva acumulativa FIFO multi-receta:
-   * 1. Intenta POST /pedidos/validar-stock en el servidor.
-   * 2. Fallback para backends sin el endpoint: acumula requerimientos por id_ingrediente
-   *    sumando todas las recetas seleccionadas antes de comparar contra el stock disponible.
-   */
   const verificarStockPreventivo = async () => {
     setValidatingStock(true);
     try {
@@ -129,7 +133,6 @@ export const ResumenPedidoModal = ({
         }),
       );
 
-      // Acumular consumo por ingrediente a través de todas las recetas seleccionadas
       const acumulado = new Map();
       checks.forEach(({ receta, cantidad, detalles }) => {
         detalles.forEach((x) => {
@@ -178,8 +181,18 @@ export const ResumenPedidoModal = ({
       Alert.alert("Fecha requerida", "Indica la fecha programada de entrega.");
       return;
     }
+    if (estadoPago === "Abonado") {
+      const ab = parseFloat(String(montoAbonado).replace(",", "."));
+      if (!Number.isFinite(ab) || ab <= 0) {
+        Alert.alert("Abono inválido", "Ingresa un monto abonado mayor a 0.");
+        return;
+      }
+      if (total > 0 && ab > total) {
+        Alert.alert("Abono excedido", "El abono no puede superar el total del pedido.");
+        return;
+      }
+    }
 
-    // 1. Verificación preventiva FIFO acumulativa
     try {
       const faltantes = await verificarStockPreventivo();
       if (faltantes.length > 0) {
@@ -194,7 +207,6 @@ export const ResumenPedidoModal = ({
       return;
     }
 
-    // 2. Registro de pedido en backend
     setSaving(true);
     try {
       const detalles = selected.map((p) => ({
@@ -203,15 +215,16 @@ export const ResumenPedidoModal = ({
         precio_unitario: p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido || 0,
       }));
 
-      const abonoNum = estadoPago === "Pagado"
-        ? total
-        : estadoPago === "Abonado"
-          ? parseFloat(montoAbonado) || 0
-          : 0;
+      const abonoNum =
+        estadoPago === "Pagado"
+          ? total
+          : estadoPago === "Abonado"
+            ? parseFloat(String(montoAbonado).replace(",", ".")) || 0
+            : 0;
 
       const payload = {
         id_cliente: Number(clienteId),
-        fecha_entrega: fechaEntrega,
+        fecha_entrega: fechaEntrega.trim(),
         estado_pago: estadoPago,
         monto_abonado: abonoNum,
         costo_total: total,
@@ -237,11 +250,15 @@ export const ResumenPedidoModal = ({
         onClose={onClose}
         title="Confirmar Pedido"
       >
-        <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          {/* Líneas de pedido */}
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
           <Text style={styles.sectionHeader}>Resumen de Productos</Text>
           {selected.map((p) => {
-            const precioU = parseFloat(p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido) || 0;
+            const precioU =
+              parseFloat(p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido) || 0;
             return (
               <View key={p.id_receta} style={styles.resumenRow}>
                 <View style={{ flex: 1 }}>
@@ -260,12 +277,13 @@ export const ResumenPedidoModal = ({
             <Text style={styles.totalValue}>{formatDual(total)}</Text>
           </View>
 
-          {/* Selector de Cliente */}
           <Text style={styles.sectionHeader}>Cliente</Text>
           <TouchableOpacity
             style={styles.clienteBtn}
             onPress={() => setShowClienteSelector(true)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Seleccionar cliente"
           >
             <View style={styles.clienteBtnLeft}>
               <MaterialIcons name="person" size={20} color={colors.primary} />
@@ -274,6 +292,7 @@ export const ResumenPedidoModal = ({
                   styles.clienteBtnText,
                   !clienteSeleccionado && styles.clienteBtnPlaceholder,
                 ]}
+                numberOfLines={1}
               >
                 {clienteSeleccionado
                   ? `${clienteSeleccionado.nombre} ${clienteSeleccionado.apellido || ""}`.trim()
@@ -283,7 +302,6 @@ export const ResumenPedidoModal = ({
             <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
           </TouchableOpacity>
 
-          {/* Fecha de Entrega */}
           <Input
             label="Fecha programada de entrega"
             value={fechaEntrega}
@@ -291,11 +309,12 @@ export const ResumenPedidoModal = ({
             placeholder="YYYY-MM-DD"
           />
 
-          {/* Delivery */}
           <TouchableOpacity
             style={styles.checkRow}
             onPress={() => setDelivery(!delivery)}
             activeOpacity={0.7}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: delivery }}
           >
             <MaterialIcons
               name={delivery ? "check-box" : "check-box-outline-blank"}
@@ -314,7 +333,6 @@ export const ResumenPedidoModal = ({
             />
           )}
 
-          {/* Estado de Pago y Abonos */}
           <Text style={styles.sectionHeader}>Estado del Pago</Text>
           <View style={styles.pagoOptionsRow}>
             {ESTADOS_PAGO_OPTS.map((opt) => {
@@ -324,11 +342,13 @@ export const ResumenPedidoModal = ({
                   key={opt.key}
                   style={[styles.pagoBtn, active && styles.pagoBtnActive]}
                   onPress={() => setEstadoPago(opt.key)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
                 >
                   <MaterialIcons
                     name={opt.icon}
                     size={16}
-                    color={active ? colors.white : colors.onSurface}
+                    color={active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
                   />
                   <Text style={[styles.pagoBtnText, active && styles.pagoBtnTextActive]}>
                     {opt.label}
@@ -344,7 +364,7 @@ export const ResumenPedidoModal = ({
                 label="Monto abonado ($)"
                 value={montoAbonado}
                 onChangeText={setMontoAbonado}
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
                 placeholder="0.00"
               />
             </View>
@@ -366,7 +386,7 @@ export const ResumenPedidoModal = ({
         </ScrollView>
       </SheetModal>
 
-      {/* Modal de Selector de Clientes */}
+      {/* Selector de Clientes */}
       <SheetModal
         visible={visible && showClienteSelector}
         onClose={() => setShowClienteSelector(false)}
@@ -374,7 +394,7 @@ export const ResumenPedidoModal = ({
       >
         <View style={styles.selectorContainer}>
           <View style={styles.selectorSearch}>
-            <MaterialIcons name="search" size={20} color={colors.outline} />
+            <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
             <TextInput
               style={styles.selectorInput}
               placeholder="Buscar por nombre, CI o teléfono..."
@@ -384,38 +404,36 @@ export const ResumenPedidoModal = ({
             />
           </View>
           <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
-            {clientesFiltrados.map((c) => (
-              <TouchableOpacity
-                key={c.id_cliente}
-                style={[
-                  styles.clientOption,
-                  String(c.id_cliente) === String(clienteId) && styles.clientOptionActive,
-                ]}
-                onPress={() => seleccionarCliente(c)}
-              >
-                <View style={styles.clientAvatar}>
-                  <Text style={styles.clientAvatarText}>
-                    {(c.nombre || "?").charAt(0).toUpperCase()}
-                  </Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.clientName}>
-                    {c.nombre} {c.apellido || ""}
-                  </Text>
-                  <Text style={styles.clientMeta}>
-                    CI: {c.cedula || "—"} · Tel: {c.telefono || "—"}
-                  </Text>
-                </View>
-                {String(c.id_cliente) === String(clienteId) && (
-                  <MaterialIcons name="check" size={20} color={colors.primary} />
-                )}
-              </TouchableOpacity>
-            ))}
+            {clientesFiltrados.map((c) => {
+              const active = String(c.id_cliente) === String(clienteId);
+              return (
+                <TouchableOpacity
+                  key={c.id_cliente}
+                  style={[styles.clientOption, active && styles.clientOptionActive]}
+                  onPress={() => seleccionarCliente(c)}
+                >
+                  <View style={styles.clientAvatar}>
+                    <Text style={styles.clientAvatarText}>
+                      {(c.nombre || "?").charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.clientName}>
+                      {c.nombre} {c.apellido || ""}
+                    </Text>
+                    <Text style={styles.clientMeta}>
+                      CI: {c.cedula || "—"} · Tel: {c.telefono || "—"}
+                    </Text>
+                  </View>
+                  {active && <MaterialIcons name="check" size={20} color={colors.primary} />}
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
       </SheetModal>
 
-      {/* Modal de Error de Stock FIFO (Paridad view-stock-error web) */}
+      {/* Error de Stock FIFO */}
       <CenterModal
         visible={Boolean(stockFaltantes)}
         onClose={() => setStockFaltantes(null)}
@@ -424,7 +442,8 @@ export const ResumenPedidoModal = ({
         <View style={styles.stockErrorHeader}>
           <MaterialIcons name="warning-amber" size={24} color={colors.error} />
           <Text style={styles.stockErrorDesc}>
-            No hay suficientes materias primas en el inventario para procesar las cantidades solicitadas:
+            No hay suficientes materias primas en el inventario para procesar las cantidades
+            solicitadas:
           </Text>
         </View>
         <ScrollView style={{ maxHeight: 220, marginVertical: spacing.sm }}>
@@ -436,7 +455,7 @@ export const ResumenPedidoModal = ({
               </View>
               <Text style={styles.stockErrorReceta}>Para: {f.receta}</Text>
               <Text style={styles.stockErrorNumbers}>
-                Disponible: <Text style={{ color: colors.error, fontFamily: fonts.interBold }}>{f.disponible}</Text> · Requerido: <Text style={{ color: colors.primary, fontFamily: fonts.interBold }}>{f.requerido}</Text>
+                Disponible: {f.disponible} · Requerido: {f.requerido}
               </Text>
             </View>
           ))}
@@ -452,124 +471,203 @@ export const ResumenPedidoModal = ({
   );
 };
 
-const styles = StyleSheet.create({
-  container: { maxHeight: 540 },
-  content: { paddingBottom: spacing.xl, gap: spacing.sm },
-  sectionHeader: {
-    ...typography.labelBold,
-    fontSize: 12,
-    color: colors.primary,
-    textTransform: "uppercase",
-    marginTop: spacing.xs,
-  },
-  resumenRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  resumenName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  resumenQty: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  resumenPrice: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  totalRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 10,
-    backgroundColor: `${colors.primaryContainer}20`,
-    paddingHorizontal: 12,
-    borderRadius: borderRadius.md,
-    marginVertical: 4,
-  },
-  totalText: { ...typography.labelBold, color: colors.onSurface, fontSize: 14 },
-  totalValue: { ...typography.headlineMd, color: colors.primary, fontSize: 16 },
-  clienteBtn: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 46,
-  },
-  clienteBtnLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
-  clienteBtnText: { ...typography.bodySm, color: colors.onSurface, fontFamily: fonts.interMedium },
-  clienteBtnPlaceholder: { color: colors.outline },
-  checkRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
-  },
-  checkLabel: { ...typography.bodySm, color: colors.onSurface, fontSize: 13 },
-  pagoOptionsRow: { flexDirection: "row", gap: 6 },
-  pagoBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    height: 38,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  pagoBtnActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  pagoBtnText: { ...typography.labelCaption, fontSize: 11, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  pagoBtnTextActive: { color: colors.white },
-  submitBtn: { marginTop: spacing.md },
-  selectorContainer: { gap: spacing.sm, paddingBottom: spacing.lg },
-  selectorSearch: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 44,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  selectorInput: { flex: 1, fontSize: 14, color: colors.onSurface },
-  clientOption: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  clientOptionActive: { backgroundColor: `${colors.primaryContainer}25` },
-  clientAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.surfaceContainerHighest,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  clientAvatarText: { ...typography.labelBold, color: colors.primary, fontSize: 14 },
-  clientName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  clientMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  stockErrorHeader: { flexDirection: "row", alignItems: "flex-start", gap: 8, marginBottom: spacing.xs },
-  stockErrorDesc: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13, flex: 1 },
-  stockErrorCard: {
-    backgroundColor: "rgba(255,82,82,0.08)",
-    padding: 10,
-    borderRadius: borderRadius.md,
-    marginBottom: 6,
-    gap: 2,
-  },
-  stockErrorIng: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  stockErrorReceta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  stockErrorNumbers: { ...typography.labelCaption, fontSize: 12, marginTop: 2 },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { maxHeight: 540 },
+    content: { paddingBottom: spacing.xl, gap: spacing.sm },
+    sectionHeader: {
+      ...typography.labelBold,
+      fontSize: 11.5,
+      color: colors.primary,
+      textTransform: "uppercase",
+      marginTop: spacing.xs,
+    },
+    resumenRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 10,
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+    },
+    resumenName: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurface,
+    },
+    resumenQty: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    resumenPrice: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    totalRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      paddingVertical: 12,
+      backgroundColor: colors.pillBg,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      paddingHorizontal: 14,
+      borderRadius: borderRadius.lg,
+      marginVertical: 4,
+    },
+    totalText: { ...typography.labelBold, color: colors.onSurface, fontSize: 14 },
+    totalValue: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 16,
+    },
+    clienteBtn: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      minHeight: 48,
+    },
+    clienteBtnLeft: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+    clienteBtnText: {
+      ...typography.bodySm,
+      color: colors.onSurface,
+      fontFamily: fonts.interMedium,
+      flex: 1,
+    },
+    clienteBtnPlaceholder: { color: colors.outline },
+    checkRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minHeight: 44,
+      paddingVertical: 6,
+    },
+    checkLabel: { ...typography.bodySm, color: colors.onSurface, fontSize: 13.5, flex: 1 },
+    pagoOptionsRow: { flexDirection: "row", gap: 8 },
+    pagoBtn: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      paddingHorizontal: 6,
+    },
+    pagoBtnActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    pagoBtnText: {
+      ...typography.labelCaption,
+      fontSize: 11.5,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurfaceVariant,
+    },
+    pagoBtnTextActive: {
+      color: colors.onPrimaryContainer,
+      fontFamily: fonts.interBold,
+    },
+    submitBtn: { marginTop: spacing.md },
+    selectorContainer: { gap: spacing.sm, paddingBottom: spacing.lg },
+    selectorSearch: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      minHeight: 46,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    selectorInput: { flex: 1, fontSize: 14, color: colors.onSurface },
+    clientOption: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      minHeight: 56,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+    },
+    clientOptionActive: { backgroundColor: colors.pillBg },
+    clientAvatar: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.primaryContainer,
+      justifyContent: "center",
+      alignItems: "center",
+    },
+    clientAvatarText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 14,
+    },
+    clientName: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurface,
+    },
+    clientMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    stockErrorHeader: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+      marginBottom: spacing.xs,
+    },
+    stockErrorDesc: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      fontSize: 13,
+      flex: 1,
+    },
+    stockErrorCard: {
+      backgroundColor: colors.errorContainer,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+      padding: 12,
+      borderRadius: borderRadius.lg,
+      marginBottom: 8,
+      gap: 3,
+    },
+    stockErrorIng: {
+      ...typography.labelBold,
+      color: colors.onErrorContainer,
+      fontSize: 13.5,
+    },
+    stockErrorReceta: {
+      ...typography.metadata,
+      color: colors.onErrorContainer,
+      fontSize: 11.5,
+    },
+    stockErrorNumbers: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      color: colors.onErrorContainer,
+      fontFamily: fonts.interSemiBold,
+      fontSize: 12,
+      marginTop: 2,
+    },
+  });

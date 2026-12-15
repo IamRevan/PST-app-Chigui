@@ -48,7 +48,14 @@ export function InventoryPage() {
   const [lotEntry, setLotEntry] = useState(fechaLocalYMD());
   const [lotExpiry, setLotExpiry] = useState('');
   const [lotPrice, setLotPrice] = useState('');
-  const [lotCoin, setLotCoin] = useState<'USD' | 'Bs' | 'EUR'>('USD');
+  const [lotCoin, setLotCoin] = useState<'USD' | 'Bs'>('USD');
+
+  // Edit Ingredient inside Drawer
+  const [editIngOpen, setEditIngOpen] = useState(false);
+  const [editIngName, setEditIngName] = useState('');
+  const [editIngUnit, setEditIngUnit] = useState('');
+  const [editIngMin, setEditIngMin] = useState('');
+  const [editIngCategory, setEditIngCategory] = useState('');
 
   // New Ingredient Form
   const [ingName, setIngName] = useState('');
@@ -130,7 +137,9 @@ export function InventoryPage() {
           fecha_ingreso: lotEntry,
           fecha_venc: lotExpiry,
           precio_compra_unitario:
-            lotPrice && parseFloat(lotPrice) > 0 ? parseFloat(lotPrice) : null,
+            lotPrice.trim() !== '' && Number.isFinite(parseFloat(lotPrice)) && parseFloat(lotPrice) >= 0
+              ? parseFloat(lotPrice)
+              : null,
           moneda: lotCoin,
         }),
       });
@@ -149,6 +158,30 @@ export function InventoryPage() {
     },
     onError: (err) => {
       showToast(err instanceof ApiError ? err.message : 'Error al registrar el lote', 'error');
+    },
+  });
+
+  const updateIngMutation = useMutation({
+    mutationFn: async (id: number) => {
+      return apiFetch(`/inventario/ingredientes/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          nombre_ing: editIngName.trim(),
+          unidad_medida: editIngUnit.trim(),
+          stock_minimo: parseFloat(editIngMin) || 0,
+          categoria: editIngCategory.trim() || null,
+        }),
+      });
+    },
+    onSuccess: () => {
+      showToast('Ingrediente actualizado', 'success');
+      setEditIngOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
+      void queryClient.invalidateQueries({ queryKey: ['ingrediente-detalle', selectedIngId] });
+      void queryClient.invalidateQueries({ queryKey: ['alertas'] });
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'Error al actualizar ingrediente', 'error');
     },
   });
 
@@ -224,6 +257,7 @@ export function InventoryPage() {
     const firstId = ingredientesQuery.data?.[0]?.id_ingrediente;
     if (!lotIngId && firstId) setLotIngId(String(firstId));
     setLotEntry(fechaLocalYMD());
+    setLotCoin('USD');
     setLotModalOpen(true);
   };
 
@@ -393,7 +427,10 @@ export function InventoryPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setSelectedIngId(item.id_ingrediente)}
+                    onClick={() => {
+                      setEditIngOpen(false);
+                      setSelectedIngId(item.id_ingrediente);
+                    }}
                     className="inline-flex items-center gap-1 text-xs font-bold text-[var(--pq-accent-text)] hover:underline"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -420,7 +457,10 @@ export function InventoryPage() {
       {/* Drawer Detalle Ingrediente / Lotes / Movimientos */}
       <Drawer
         open={selectedIngId !== null}
-        onClose={() => setSelectedIngId(null)}
+        onClose={() => {
+          setSelectedIngId(null);
+          setEditIngOpen(false);
+        }}
         title={detailIng?.nombre_ing || 'Detalle de Ingrediente'}
         subtitle={
           detailIng
@@ -437,6 +477,93 @@ export function InventoryPage() {
           />
         ) : detailIng ? (
           <div className="space-y-5">
+            {puedeGestionarCatalogo && (
+              <section className="rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] p-3.5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs text-[var(--pq-on-surface-muted)]">
+                    Unidad: <strong className="text-[var(--pq-on-surface)]">{detailIng.unidad_medida}</strong>
+                    {detailIng.categoria ? ` · ${detailIng.categoria}` : ''}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!editIngOpen) {
+                        setEditIngName(detailIng.nombre_ing || '');
+                        setEditIngUnit(detailIng.unidad_medida || '');
+                        setEditIngMin(String(parseFloat(String(detailIng.stock_minimo ?? 0))));
+                        setEditIngCategory(detailIng.categoria || '');
+                      }
+                      setEditIngOpen((v) => !v);
+                    }}
+                    className="text-xs font-bold text-[var(--pq-accent-text)] hover:underline"
+                  >
+                    {editIngOpen ? 'Cancelar edición' : 'Editar ingrediente'}
+                  </button>
+                </div>
+
+                {editIngOpen && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!editIngName.trim() || !editIngUnit.trim()) {
+                        return showToast('Nombre y unidad son obligatorios', 'error');
+                      }
+                      updateIngMutation.mutate(detailIng.id_ingrediente);
+                    }}
+                    className="space-y-2.5 pt-2 border-t border-[var(--pq-border)]"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={editIngName}
+                        onChange={(e) => setEditIngName(e.target.value)}
+                        placeholder="Nombre"
+                        aria-label="Nombre del ingrediente"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={editIngUnit}
+                        onChange={(e) => setEditIngUnit(e.target.value)}
+                        placeholder="Unidad"
+                        aria-label="Unidad de medida"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={editIngMin}
+                        onChange={(e) => setEditIngMin(e.target.value)}
+                        placeholder="Stock mínimo"
+                        aria-label="Stock mínimo"
+                        className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={editIngCategory}
+                        onChange={(e) => setEditIngCategory(e.target.value)}
+                        placeholder="Categoría (opcional)"
+                        aria-label="Categoría"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={updateIngMutation.isPending}
+                      className="h-9 px-4 rounded-lg bg-[#ffc107] text-[#261a00] font-bold text-xs hover:brightness-95 disabled:opacity-60"
+                    >
+                      {updateIngMutation.isPending ? 'Guardando...' : 'Guardar cambios'}
+                    </button>
+                  </form>
+                )}
+              </section>
+            )}
+
             {/* Lotes FEFO */}
             <section className="space-y-2.5">
               <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)]">
@@ -628,12 +755,11 @@ export function InventoryPage() {
               <select
                 id="lot-coin"
                 value={lotCoin}
-                onChange={(e) => setLotCoin(e.target.value as 'USD' | 'Bs' | 'EUR')}
+                onChange={(e) => setLotCoin(e.target.value as 'USD' | 'Bs')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               >
                 <option value="USD">USD ($)</option>
                 <option value="Bs">Bs. (VES)</option>
-                <option value="EUR">EUR (€)</option>
               </select>
             </div>
           </div>

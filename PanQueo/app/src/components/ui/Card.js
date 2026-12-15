@@ -1,9 +1,9 @@
 import { View, StyleSheet } from 'react-native';
-import { borderRadius, spacing, shadows } from '../../lib/theme';
+import { borderRadius, spacing } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 
 export const Card = ({ children, style, variant = 'elevated' }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
 
   return (
     <View
@@ -11,9 +11,15 @@ export const Card = ({ children, style, variant = 'elevated' }) => {
         styles.card,
         {
           backgroundColor: colors.surfaceContainerLowest,
-          borderColor: colors.borderWarm,
+          borderColor: colors.border,
         },
-        variant === 'elevated' && shadows.sm,
+        variant === 'elevated' && {
+          shadowColor: isDark ? '#000000' : '#261a00',
+          shadowOffset: { width: 0, height: 2 },
+          shadowOpacity: isDark ? 0.28 : 0.06,
+          shadowRadius: 6,
+          elevation: 2,
+        },
         variant === 'border' && styles.borderOnly,
         style,
       ]}
@@ -25,7 +31,7 @@ export const Card = ({ children, style, variant = 'elevated' }) => {
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: borderRadius.lg,
+    borderRadius: borderRadius.xl,
     padding: spacing.md,
     borderWidth: 1,
   },

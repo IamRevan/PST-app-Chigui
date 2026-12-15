@@ -20,7 +20,7 @@ const EASE_IN = Easing.in(Easing.cubic);
 
 export const SheetModal = ({ visible, onClose, title, children }) => {
   const insets = useSafeAreaInsets();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const reduceMotion = useReduceMotion();
   const bottomPad = Math.max(spacing.lg, insets.bottom + spacing.md);
   const [mounted, setMounted] = useState(visible);
@@ -83,14 +83,22 @@ export const SheetModal = ({ visible, onClose, title, children }) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.avoid}
       >
-        <Animated.View style={[styles.overlay, { opacity: backdrop }]}>
+        <Animated.View
+          style={[
+            styles.overlay,
+            {
+              backgroundColor: isDark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(27, 20, 10, 0.46)',
+              opacity: backdrop,
+            },
+          ]}
+        >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
           <Animated.View
             style={[
               styles.sheet,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.borderWarm,
+                backgroundColor: colors.surfaceContainerLowest,
+                borderColor: colors.border,
                 paddingBottom: bottomPad,
                 transform: [{ translateY: slideY }],
               },
@@ -107,7 +115,7 @@ export const SheetModal = ({ visible, onClose, title, children }) => {
 };
 
 export const CenterModal = ({ visible, onClose, title, children }) => {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const reduceMotion = useReduceMotion();
   const [mounted, setMounted] = useState(visible);
   const backdrop = useRef(new Animated.Value(0)).current;
@@ -169,14 +177,22 @@ export const CenterModal = ({ visible, onClose, title, children }) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.avoid}
       >
-        <Animated.View style={[styles.centerOverlay, { opacity: backdrop }]}>
+        <Animated.View
+          style={[
+            styles.centerOverlay,
+            {
+              backgroundColor: isDark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(27, 20, 10, 0.46)',
+              opacity: backdrop,
+            },
+          ]}
+        >
           <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
           <Animated.View
             style={[
               styles.centerCard,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.borderWarm,
+                backgroundColor: colors.surfaceContainerLowest,
+                borderColor: colors.border,
                 opacity: backdrop,
                 transform: [{ scale }],
               },
@@ -195,12 +211,10 @@ const styles = StyleSheet.create({
   avoid: { flex: 1 },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(27,20,10,0.46)',
     justifyContent: 'flex-end',
   },
   centerOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(27,20,10,0.46)',
     justifyContent: 'center',
   },
   sheet: {

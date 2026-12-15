@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck, KeyRound, RefreshCw, Laptop, LogOut } from 'lucide-react';
+import { ShieldCheck, KeyRound, RefreshCw, Laptop, LogOut, Copy } from 'lucide-react';
 import { apiFetch, ApiError } from '../lib/api';
 import type { SessionInfo } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
@@ -36,6 +36,7 @@ export function ProfilePage() {
   const [mfaPwd, setMfaPwd] = useState('');
   const [mfaSecret, setMfaSecret] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState('');
+  const [mfaRecoveryCodes, setMfaRecoveryCodes] = useState<string[]>([]);
   const [mfaDisablePwd, setMfaDisablePwd] = useState('');
   const [mfaDisableCode, setMfaDisableCode] = useState('');
 
@@ -70,15 +71,20 @@ export function ProfilePage() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!nombre.trim()) return showToast('El nombre es obligatorio', 'error');
+    if (user?.apellido && !apellido.trim()) {
+      return showToast('El apellido no puede quedar vacío', 'error');
+    }
+    if (user?.telefono && !telefono.trim()) {
+      return showToast('El teléfono no puede quedar vacío', 'error');
+    }
     setSavingProfile(true);
     try {
+      const payload: Record<string, string> = { nombre: nombre.trim() };
+      if (apellido.trim()) payload.apellido = apellido.trim();
+      if (telefono.trim()) payload.telefono = telefono.trim();
       await apiFetch('/auth/perfil', {
         method: 'PUT',
-        body: JSON.stringify({
-          nombre: nombre.trim(),
-          apellido: apellido.trim(),
-          telefono: telefono.trim(),
-        }),
+        body: JSON.stringify(payload),
       });
       await refreshProfile();
       showToast('Perfil actualizado', 'success');
@@ -119,7 +125,9 @@ export function ProfilePage() {
         body: JSON.stringify({ password: mfaPwd }),
       });
       setMfaSecret(res.data?.secreto || null);
+      setMfaRecoveryCodes([]);
       setMfaPwd('');
+      void queryClient.invalidateQueries({ queryKey: ['auth-mfa-estado'] });
       showToast('Secreto TOTP generado', 'success');
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'No se pudo iniciar MFA', 'error');
@@ -129,12 +137,13 @@ export function ProfilePage() {
   const handleActivateMfa = async () => {
     if (!mfaCode.trim()) return showToast('Ingresa el código de 6 dígitos', 'error');
     try {
-      await apiFetch('/auth/mfa/activar', {
+      const res = await apiFetch<{ codigos_recuperacion?: string[] }>('/auth/mfa/activar', {
         method: 'POST',
         body: JSON.stringify({ code: mfaCode.trim() }),
       });
       setMfaCode('');
       setMfaSecret(null);
+      setMfaRecoveryCodes(res.data?.codigos_recuperacion ?? []);
       void queryClient.invalidateQueries({ queryKey: ['auth-mfa-estado'] });
       showToast('MFA activada correctamente', 'success');
     } catch (err) {
@@ -153,6 +162,7 @@ export function ProfilePage() {
       });
       setMfaDisablePwd('');
       setMfaDisableCode('');
+      setMfaRecoveryCodes([]);
       void queryClient.invalidateQueries({ queryKey: ['auth-mfa-estado'] });
       showToast('MFA desactivada', 'success');
     } catch (err) {
@@ -349,6 +359,7 @@ export function ProfilePage() {
           <input
             type="password"
             required
+            aria-label="Contraseña actual"
             value={pwdActual}
             onChange={(e) => setPwdActual(e.target.value)}
             placeholder="Contraseña actual"
@@ -358,6 +369,7 @@ export function ProfilePage() {
             type="password"
             required
             minLength={12}
+            aria-label="Nueva contraseña"
             value={pwdNueva}
             onChange={(e) => setPwdNueva(e.target.value)}
             placeholder="Nueva contraseña (mín. 12 caracteres)"
@@ -367,6 +379,7 @@ export function ProfilePage() {
             type="password"
             required
             minLength={12}
+            aria-label="Confirmar nueva contraseña"
             value={pwdConfirm}
             onChange={(e) => setPwdConfirm(e.target.value)}
             placeholder="Confirmar nueva contraseña"
@@ -399,6 +412,7 @@ export function ProfilePage() {
             <div className="flex gap-2">
               <input
                 type="password"
+                aria-label="Contraseña para iniciar MFA"
                 value={mfaPwd}
                 onChange={(e) => setMfaPwd(e.target.value)}
                 placeholder="Tu contraseña"
@@ -412,14 +426,22 @@ export function ProfilePage() {
                 Generar secreto
               </button>
             </div>
-            {mfaSecret && (
+            {(mfaSecret || mfaQuery.data?.pendiente) && (
               <div className="rounded-xl bg-[var(--pq-surface-1)] p-3 space-y-2">
-                <div>
-                  Secreto TOTP: <code className="font-mono font-bold">{mfaSecret}</code>
-                </div>
+                {mfaSecret ? (
+                  <div>
+                    Secreto TOTP: <code className="font-mono font-bold select-all">{mfaSecret}</code>
+                  </div>
+                ) : (
+                  <div className="text-[var(--pq-on-surface-muted)]">
+                    Tienes una configuración MFA pendiente. Ingresa el código de tu app autenticadora o genera un nuevo secreto.
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <input
                     type="text"
+                    inputMode="numeric"
+                    aria-label="Código TOTP de 6 dígitos"
                     value={mfaCode}
                     onChange={(e) => setMfaCode(e.target.value)}
                     placeholder="Código de 6 dígitos"
@@ -437,28 +459,71 @@ export function ProfilePage() {
             )}
           </div>
         ) : (
-          <div className="flex flex-wrap gap-2 text-xs">
-            <input
-              type="password"
-              value={mfaDisablePwd}
-              onChange={(e) => setMfaDisablePwd(e.target.value)}
-              placeholder="Contraseña"
-              className="flex-1 min-w-[120px] h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3"
-            />
-            <input
-              type="text"
-              value={mfaDisableCode}
-              onChange={(e) => setMfaDisableCode(e.target.value)}
-              placeholder="Código TOTP"
-              className="pq-num w-28 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3"
-            />
-            <button
-              type="button"
-              onClick={() => void handleDisableMfa()}
-              className="h-9 px-3 rounded-lg bg-[#ba1a1a] text-white font-bold"
-            >
-              Desactivar MFA
-            </button>
+          <div className="space-y-2.5 text-xs">
+            {mfaRecoveryCodes.length > 0 && (
+              <div className="rounded-xl border border-[#ffc107]/40 bg-[var(--pq-warn-bg)] p-3 space-y-2">
+                <div className="font-bold text-[var(--pq-on-surface)]">
+                  Guarda tus códigos de recuperación (se muestran una sola vez):
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 font-mono text-[11px]">
+                  {mfaRecoveryCodes.map((c) => (
+                    <code key={c} className="rounded bg-[var(--pq-surface)] px-2 py-1 text-center font-bold">
+                      {c}
+                    </code>
+                  ))}
+                </div>
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(mfaRecoveryCodes.join('\n'));
+                        showToast('Códigos copiados al portapapeles', 'success');
+                      }
+                    }}
+                    className="h-8 px-3 rounded-lg bg-[#ffc107] text-[#261a00] font-bold inline-flex items-center gap-1"
+                  >
+                    <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                    Copiar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMfaRecoveryCodes([])}
+                    className="h-8 px-3 rounded-lg border border-[var(--pq-border)] font-semibold"
+                  >
+                    Entendido
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="pq-num text-[11px] text-[var(--pq-on-surface-muted)]">
+              Códigos de recuperación restantes: <strong>{mfaQuery.data.codigos_restantes}</strong>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                type="password"
+                aria-label="Contraseña para desactivar MFA"
+                value={mfaDisablePwd}
+                onChange={(e) => setMfaDisablePwd(e.target.value)}
+                placeholder="Contraseña"
+                className="flex-1 min-w-[120px] h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3"
+              />
+              <input
+                type="text"
+                aria-label="Código TOTP para desactivar MFA"
+                value={mfaDisableCode}
+                onChange={(e) => setMfaDisableCode(e.target.value)}
+                placeholder="Código TOTP"
+                className="pq-num w-28 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDisableMfa()}
+                className="h-9 px-3 rounded-lg bg-[#ba1a1a] text-white font-bold"
+              >
+                Desactivar MFA
+              </button>
+            </div>
           </div>
         )}
 

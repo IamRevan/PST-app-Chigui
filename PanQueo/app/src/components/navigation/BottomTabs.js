@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { useNavigation } from '@react-navigation/native';
 import {
   View,
   Text,
@@ -17,13 +16,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../ui/Modal';
 import { PressableScale } from '../ui/Motion';
-import { fonts, typography, borderRadius, spacing, shadows, tabularNums } from '../../lib/theme';
+import { fonts, typography, borderRadius, spacing, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import { useCurrency } from '../../lib/currency';
+import { useAlertasInventario } from '../../lib/hooks/useInventario';
 
 const Tab = createBottomTabNavigator();
 
-// Iconografía oficial MVP: Material Icons (homologada con Material Symbols de web)
+// Iconografía oficial MVP: Material Icons (homologada con Material Symbols / Lucide de web)
 const TAB_ICONS = {
   Dashboard: 'dashboard',
   Inventario: 'inventory-2',
@@ -36,8 +36,8 @@ const TabIcon = ({ label, focused, colors, styles }) => (
   <View style={[styles.tabIconWrap, focused && styles.tabIconWrapActive]}>
     <MaterialIcons
       name={TAB_ICONS[label] || 'apps'}
-      size={22}
-      color={focused ? colors.primary : colors.onSurfaceVariant}
+      size={21}
+      color={focused ? colors.accentText : colors.onSurfaceVariant}
     />
   </View>
 );
@@ -48,15 +48,16 @@ const fmtTasa = (valor) => {
   return num.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 };
 
-const HeaderRight = () => {
-  const navigation = useNavigation();
-  const { colors, isDark } = useTheme();
+const GlobalHeader = ({ navigation }) => {
+  const insets = useSafeAreaInsets();
+  const { colors, isDark, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [showCurrency, setShowCurrency] = useState(false);
   const [nuevaTasa, setNuevaTasa] = useState('');
   const [nuevaTasaEur, setNuevaTasaEur] = useState('');
   const [actualizando, setActualizando] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
+
   const {
     currency,
     setCurrency,
@@ -71,7 +72,12 @@ const HeaderRight = () => {
     sincronizarTasa,
   } = useCurrency();
 
-  // Al abrir el sheet se precargan las tasas vigentes para el ajuste manual.
+  const { data: alertasData } = useAlertasInventario();
+  const alertCount =
+    alertasData?.totalAlertas ??
+    (alertasData?.proximosAVencer?.length ?? 0) + (alertasData?.stockBajo?.length ?? 0);
+  const alertLabel = alertCount > 99 ? '99+' : String(alertCount);
+
   useEffect(() => {
     if (showCurrency) {
       setNuevaTasa(tasa ? String(tasa) : '');
@@ -144,37 +150,93 @@ const HeaderRight = () => {
     return 'Sin tasa registrada. Sincroniza con el BCV para empezar.';
   };
 
+  const openNotificaciones = () => {
+    const parent = navigation.getParent?.();
+    if (parent) {
+      parent.navigate('Notificaciones');
+    } else {
+      navigation.navigate('Notificaciones');
+    }
+  };
+
   return (
     <>
-      <View style={styles.headerRight}>
-        <PressableScale
-          style={styles.currencyToggle}
-          onPress={() => setShowCurrency(true)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityRole="button"
-          accessibilityLabel={`Cambiar tasa o moneda, actual ${getPillLabel()}`}
-        >
-          <MaterialIcons name="currency-exchange" size={14} color={colors.primary} />
-          <Text style={styles.currencyPill}>{getPillLabel()}</Text>
-        </PressableScale>
-        <PressableScale
-          onPress={() => navigation.getParent()?.navigate('Notificaciones')}
-          style={styles.iconButton}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityRole="button"
-          accessibilityLabel="Notificaciones"
-        >
-          <MaterialIcons name="notifications-none" size={22} color={colors.onSurfaceVariant} />
-        </PressableScale>
-        <PressableScale
-          style={styles.avatar}
-          onPress={() => navigation.navigate('Perfil')}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-          accessibilityRole="button"
-          accessibilityLabel="Ir a mi perfil"
-        >
-          <Image source={require('../../../assets/sparkle.png')} style={styles.avatarImage} />
-        </PressableScale>
+      <View style={[styles.headerShell, { paddingTop: insets.top }]}>
+        <View style={styles.headerInner}>
+          {/* Izquierda: Logo en caja tintada + título PanQueo */}
+          <PressableScale
+            style={styles.brandLockup}
+            onPress={() => navigation.navigate('Dashboard')}
+            accessibilityRole="button"
+            accessibilityLabel="PanQueo, ir al inicio"
+          >
+            <View style={styles.brandLogoBox}>
+              <Image source={require('../../../assets/icon.png')} style={styles.brandLogo} />
+            </View>
+            <Text style={styles.brandTitle} numberOfLines={1}>
+              PanQueo
+            </Text>
+          </PressableScale>
+
+          {/* Derecha: Pill BCV + Toggle Claro/Oscuro + Campana Alertas + Avatar Sparkle */}
+          <View style={styles.headerRight}>
+            <PressableScale
+              style={styles.currencyToggle}
+              onPress={() => setShowCurrency(true)}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel={`Tasas BCV, actual ${getPillLabel()}`}
+            >
+              <MaterialIcons name="currency-exchange" size={12} color={colors.accentText} />
+              <Text style={styles.currencyPill} numberOfLines={1}>
+                {getPillLabel()}
+              </Text>
+            </PressableScale>
+
+            <PressableScale
+              onPress={toggleTheme}
+              style={styles.headerActionBtn}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
+            >
+              <MaterialIcons
+                name={isDark ? 'light-mode' : 'dark-mode'}
+                size={19}
+                color={colors.accentText}
+              />
+            </PressableScale>
+
+            <PressableScale
+              onPress={openNotificaciones}
+              style={styles.headerActionBtn}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel={
+                alertCount > 0
+                  ? `Centro de alertas: ${alertCount} activas`
+                  : 'Centro de alertas: sin alertas'
+              }
+            >
+              <MaterialIcons name="notifications-none" size={20} color={colors.onSurface} />
+              {alertCount > 0 && (
+                <View style={styles.alertBadge}>
+                  <Text style={styles.alertBadgeText}>{alertLabel}</Text>
+                </View>
+              )}
+            </PressableScale>
+
+            <PressableScale
+              style={styles.avatar}
+              onPress={() => navigation.navigate('Perfil')}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel="Ir a mi perfil"
+            >
+              <Image source={require('../../../assets/sparkle.png')} style={styles.avatarImage} />
+            </PressableScale>
+          </View>
+        </View>
       </View>
 
       <SheetModal visible={showCurrency} onClose={() => setShowCurrency(false)} title="Tasas oficiales BCV">
@@ -231,7 +293,7 @@ const HeaderRight = () => {
             <MaterialIcons
               name={tasaMeta?.sincronizadoEn ? 'verified' : 'info-outline'}
               size={15}
-              color={tasaMeta?.sincronizadoEn ? colors.primary : colors.onSurfaceVariant}
+              color={tasaMeta?.sincronizadoEn ? colors.accentText : colors.onSurfaceVariant}
             />
             <Text style={styles.tasaStatusText}>{getEstadoTasa()}</Text>
           </View>
@@ -277,7 +339,7 @@ const HeaderRight = () => {
                 <MaterialIcons
                   name={isSelected ? 'radio-button-checked' : 'radio-button-unchecked'}
                   size={20}
-                  color={isSelected ? colors.primary : colors.outline}
+                  color={isSelected ? colors.accentText : colors.onSurfaceVariant}
                 />
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.currencyOptionText, isSelected && styles.currencyOptionTextActive]}>
@@ -298,7 +360,7 @@ const HeaderRight = () => {
             <TextInput
               style={styles.tasaInput}
               placeholder={tasa ? String(tasa) : 'Ej: 888.12'}
-              placeholderTextColor={colors.outline}
+              placeholderTextColor={colors.onSurfaceVariant}
               keyboardType="numeric"
               value={nuevaTasa}
               onChangeText={setNuevaTasa}
@@ -307,7 +369,7 @@ const HeaderRight = () => {
             <TextInput
               style={styles.tasaInput}
               placeholder={tasaEur ? String(tasaEur) : 'Ej: 989.72'}
-              placeholderTextColor={colors.outline}
+              placeholderTextColor={colors.onSurfaceVariant}
               keyboardType="numeric"
               value={nuevaTasaEur}
               onChangeText={setNuevaTasaEur}
@@ -344,7 +406,7 @@ export const createBottomTabs = (screens) => {
           tabBarIcon: ({ focused }) => (
             <TabIcon label={route.name} focused={focused} colors={colors} styles={styles} />
           ),
-          tabBarActiveTintColor: colors.primary,
+          tabBarActiveTintColor: colors.accentText,
           tabBarInactiveTintColor: colors.onSurfaceVariant,
           tabBarStyle: [
             styles.tabBar,
@@ -355,10 +417,8 @@ export const createBottomTabs = (screens) => {
           ],
           tabBarLabelStyle: styles.tabLabel,
           tabBarItemStyle: styles.tabItem,
-          headerStyle: styles.header,
-          headerTitleStyle: styles.headerTitle,
-          headerTitleAlign: 'left',
           headerShown: true,
+          header: ({ navigation }) => <GlobalHeader navigation={navigation} />,
         })}
       >
         {screens.map(({ name, component, options }) => (
@@ -368,8 +428,6 @@ export const createBottomTabs = (screens) => {
             component={component}
             options={{
               title: name,
-              headerTitle: name,
-              headerRight: () => <HeaderRight />,
               ...options,
             }}
           />
@@ -385,73 +443,145 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.borderWarm,
     paddingTop: 6,
-    ...shadows.sm,
+    shadowColor: isDark ? '#000000' : '#261a00',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: isDark ? 0.25 : 0.05,
+    shadowRadius: 6,
+    elevation: 4,
   },
   tabIconWrap: {
     width: 52,
     height: 30,
-    borderRadius: 15,
+    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabIconWrapActive: {
-    backgroundColor: isDark ? colors.metricBg1 : '#FFF3C4',
+    backgroundColor: isDark ? colors.warnBg : '#ffc10726',
   },
-  tabItem: { paddingHorizontal: 4, borderRadius: borderRadius.lg },
-  tabLabel: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, fontSize: 11, marginTop: 2 },
-  header: {
+  tabItem: {
+    paddingHorizontal: 4,
+    borderRadius: borderRadius.lg,
+  },
+  tabLabel: {
+    ...typography.labelCaption,
+    fontFamily: fonts.interSemiBold,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  headerShell: {
     backgroundColor: colors.surfaceContainerLowest,
-    elevation: 0,
-    shadowOpacity: 0,
     borderBottomWidth: 1,
     borderBottomColor: colors.borderWarm,
   },
-  headerTitle: {
-    ...typography.headlineMd,
-    fontSize: 20,
-    color: colors.onSurface,
-    marginLeft: spacing.xs,
+  headerInner: {
+    height: 58,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+    minWidth: 0,
+    minHeight: 40,
+  },
+  brandLogoBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: '#ffc10726',
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandLogo: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'contain',
+  },
+  brandTitle: {
+    fontFamily: fonts.poppinsBold,
+    fontSize: 16,
+    lineHeight: 20,
+    letterSpacing: -0.3,
+    color: colors.accentText,
   },
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginRight: spacing.md,
-  },
-  iconButton: {
-    width: 36,
-    height: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: borderRadius.full,
+    flexShrink: 0,
   },
   currencyToggle: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.metricBg1,
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: 40,
+    minWidth: 40,
+    backgroundColor: colors.warnBg,
     borderRadius: borderRadius.full,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 9,
     borderWidth: 1,
-    borderColor: colors.metricBorder1,
+    borderColor: colors.borderStrong,
   },
   currencyPill: {
-    ...typography.labelBold,
     ...tabularNums,
-    fontSize: 12,
-    color: colors.primary,
+    fontFamily: fonts.interBold,
+    fontSize: 11.5,
+    lineHeight: 15,
+    color: colors.accentText,
+  },
+  headerActionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceContainerLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#ba1a1a',
+    borderWidth: 1.5,
+    borderColor: colors.surfaceContainerLowest,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  alertBadgeText: {
+    ...tabularNums,
+    fontFamily: fonts.interBold,
+    fontSize: 10,
+    lineHeight: 12,
+    color: '#ffffff',
   },
   avatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    borderWidth: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
     borderColor: colors.primaryContainer,
     overflow: 'hidden',
     backgroundColor: colors.surfaceContainerLow,
   },
-  avatarImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
   sheetContent: { paddingBottom: spacing.xs },
   sheetSub: {
     ...typography.metadata,
@@ -468,15 +598,15 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     flex: 1,
     backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
+    borderColor: colors.border,
     borderRadius: borderRadius.lg,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
     gap: 2,
   },
   rateSelectCardActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.metricBg1,
+    borderColor: colors.accentText,
+    backgroundColor: colors.warnBg,
   },
   rateInUse: {
     position: 'absolute',
@@ -500,7 +630,7 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   rateCur: {
     ...typography.labelCaption,
     fontFamily: fonts.interBold,
-    color: colors.primary,
+    color: colors.accentText,
     letterSpacing: 0.4,
   },
   rateValueBig: {
@@ -521,13 +651,15 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     lineHeight: 16,
     marginTop: spacing.sm,
   },
-  tasaHintStrong: { color: colors.primary, fontFamily: fonts.interBold },
+  tasaHintStrong: { color: colors.accentText, fontFamily: fonts.interBold },
   tasaStatusBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     gap: spacing.xs,
     backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.lg,
     padding: spacing.sm,
     marginTop: spacing.sm,
   },
@@ -543,8 +675,8 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.xs,
-    height: 44,
-    borderRadius: borderRadius.md,
+    minHeight: 44,
+    borderRadius: borderRadius.lg,
     backgroundColor: colors.primary,
     marginTop: spacing.md,
   },
@@ -558,6 +690,7 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    minHeight: 40,
     paddingVertical: spacing.xs,
     marginTop: 2,
   },
@@ -580,23 +713,24 @@ const createStyles = (colors, isDark) => StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
     marginBottom: spacing.xs,
     backgroundColor: colors.surfaceContainerLow,
   },
   currencyOptionActive: {
-    backgroundColor: `${colors.primaryContainer}30`,
-    borderWidth: 1,
-    borderColor: colors.primaryContainer,
+    backgroundColor: colors.warnBg,
+    borderColor: colors.borderStrong,
   },
   currencyOptionText: { ...typography.bodyMd, fontFamily: fonts.interMedium, color: colors.onSurface },
-  currencyOptionTextActive: { color: colors.primary, fontFamily: fonts.interBold },
+  currencyOptionTextActive: { color: colors.accentText, fontFamily: fonts.interBold },
   currencyOptionDesc: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
   tasaUpdateBox: {
     marginTop: spacing.md,
     paddingTop: spacing.md,
     borderTopWidth: 1,
-    borderTopColor: colors.surfaceVariant,
+    borderTopColor: colors.border,
   },
   tasaUpdateTitle: {
     ...typography.labelBold,
@@ -618,19 +752,21 @@ const createStyles = (colors, isDark) => StyleSheet.create({
   },
   tasaInput: {
     width: '100%',
-    height: 44,
+    minHeight: 44,
     backgroundColor: colors.surfaceContainerLow,
     borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.md,
+    borderColor: colors.border,
+    borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
+    fontFamily: fonts.interRegular,
+    ...tabularNums,
     fontSize: 15,
     color: colors.onSurface,
   },
   tasaSaveBtn: {
-    height: 44,
+    minHeight: 44,
     backgroundColor: colors.primary,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.md,
     justifyContent: 'center',
     alignItems: 'center',

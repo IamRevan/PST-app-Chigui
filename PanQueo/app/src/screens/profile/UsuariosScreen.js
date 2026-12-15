@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +17,8 @@ import { Card } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
-import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
 const ROLES = ['admin', 'desarrollador', 'cocinero', 'vendedor'];
 
@@ -49,6 +50,9 @@ const confirmar = ({ titulo, mensaje, textoConfirmar = 'Confirmar' }) => new Pro
 });
 
 export const UsuariosScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { user } = useAuth();
   const [cargando, setCargando] = useState(true);
   const [refrescando, setRefrescando] = useState(false);
@@ -139,7 +143,7 @@ export const UsuariosScreen = ({ navigation }) => {
         <View style={styles.centered}>
           <MaterialIcons name="lock" size={40} color={colors.outline} />
           <Text style={styles.sinAcceso}>
-            No tienes permisos para gestionar usuarios.
+            Solo administradores y desarrolladores pueden gestionar usuarios.
           </Text>
         </View>
       </ScreenWrapper>
@@ -152,31 +156,45 @@ export const UsuariosScreen = ({ navigation }) => {
         style={styles.container}
         contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={refrescando} onRefresh={refrescar} tintColor={colors.primary} />
+          <RefreshControl
+            refreshing={refrescando}
+            onRefresh={refrescar}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
         }
       >
         <View style={styles.headerRow}>
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
-          <Text style={styles.title}>Usuarios y roles</Text>
+          <View style={styles.headerTextWrap}>
+            <Text style={styles.title}>Usuarios y roles</Text>
+            <Text style={styles.subtitle}>
+              Asigna roles y activa o desactiva cuentas de inmediato
+            </Text>
+          </View>
         </View>
-        <Text style={styles.subtitle}>
-          Asigna roles y activa o desactiva cuentas. Los cambios aplican de inmediato.
-        </Text>
 
         {aviso && (
           <View style={[styles.aviso, aviso.tipo === 'error' ? styles.avisoError : styles.avisoOk]}>
             <MaterialIcons
               name={aviso.tipo === 'error' ? 'error' : 'check-circle'}
               size={18}
-              color={aviso.tipo === 'error' ? colors.error : colors.primary}
+              color={aviso.tipo === 'error' ? colors.metricText2 : colors.metricText4}
             />
-            <Text style={[styles.avisoText, aviso.tipo === 'error' && { color: colors.error }]}>
+            <Text
+              style={[
+                styles.avisoText,
+                { color: aviso.tipo === 'error' ? colors.onErrorContainer : colors.metricText4 },
+              ]}
+            >
               {aviso.texto}
             </Text>
           </View>
@@ -200,14 +218,30 @@ export const UsuariosScreen = ({ navigation }) => {
                     </Text>
                     <Text style={styles.userEmail}>{usuario.email}</Text>
                     <View style={styles.badges}>
-                      <Text style={[styles.badge, usuario.email_verificado ? styles.badgeOk : styles.badgeWarn]}>
-                        {usuario.email_verificado ? 'Verificado' : 'Sin verificar'}
-                      </Text>
+                      <View
+                        style={[
+                          styles.badge,
+                          usuario.email_verificado ? styles.badgeOk : styles.badgeWarn,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.badgeText,
+                            { color: usuario.email_verificado ? colors.metricText4 : colors.metricText1 },
+                          ]}
+                        >
+                          {usuario.email_verificado ? 'Verificado' : 'Sin verificar'}
+                        </Text>
+                      </View>
                       {usuario.mfa_habilitado && (
-                        <Text style={styles.badge}>MFA</Text>
+                        <View style={[styles.badge, styles.badgeInfo]}>
+                          <Text style={[styles.badgeText, { color: colors.metricText3 }]}>MFA</Text>
+                        </View>
                       )}
                       {!usuario.activo && (
-                        <Text style={[styles.badge, styles.badgeWarn]}>desactivado</Text>
+                        <View style={[styles.badge, styles.badgeErr]}>
+                          <Text style={[styles.badgeText, { color: colors.metricText2 }]}>Desactivado</Text>
+                        </View>
                       )}
                     </View>
                   </View>
@@ -245,18 +279,26 @@ export const UsuariosScreen = ({ navigation }) => {
                     usuario.activo ? styles.estadoBtnDesactivar : styles.estadoBtnActivar,
                     esYo && styles.pillDeshabilitada,
                   ]}
-                  activeOpacity={0.7}
+                  activeOpacity={0.75}
                 >
                   {ocupandoEstado ? (
-                    <ActivityIndicator size="small" color={usuario.activo ? colors.error : colors.primary} />
+                    <ActivityIndicator
+                      size="small"
+                      color={usuario.activo ? colors.error : colors.onPrimaryContainer}
+                    />
                   ) : (
                     <MaterialIcons
                       name={usuario.activo ? 'block' : 'check-circle'}
                       size={18}
-                      color={usuario.activo ? colors.error : colors.primary}
+                      color={usuario.activo ? colors.error : colors.onPrimaryContainer}
                     />
                   )}
-                  <Text style={[styles.estadoBtnText, { color: usuario.activo ? colors.error : colors.primary }]}>
+                  <Text
+                    style={[
+                      styles.estadoBtnText,
+                      { color: usuario.activo ? colors.error : colors.onPrimaryContainer },
+                    ]}
+                  >
                     {usuario.activo ? 'Desactivar cuenta' : 'Activar cuenta'}
                   </Text>
                 </TouchableOpacity>
@@ -269,76 +311,99 @@ export const UsuariosScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
-  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  title: { ...typography.headlineMd, color: colors.onSurface },
-  subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13 },
-  centered: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 12 },
-  sinAcceso: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
-  aviso: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-  },
-  avisoOk: { backgroundColor: `${colors.primaryContainer}30` },
-  avisoError: { backgroundColor: `${colors.error}18` },
-  avisoText: { ...typography.bodySm, flex: 1, fontSize: 13 },
-  userCard: { padding: spacing.md, gap: spacing.sm, borderRadius: borderRadius.lg },
-  userCardInactivo: { opacity: 0.75 },
-  userHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  userInfo: { flex: 1, gap: 2 },
-  userName: { ...typography.labelBold, color: colors.onSurface, fontSize: 15 },
-  userEmail: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
-  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 },
-  badge: {
-    ...typography.labelCaption,
-    fontSize: 10,
-    color: colors.primary,
-    backgroundColor: `${colors.primaryContainer}40`,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: borderRadius.full,
-    overflow: 'hidden',
-  },
-  badgeOk: { color: colors.tertiary, backgroundColor: `${colors.tertiaryContainer}40` },
-  badgeWarn: { color: colors.error, backgroundColor: `${colors.error}20` },
-  rolLabel: { ...typography.labelBold, fontSize: 11, color: colors.outline, textTransform: 'uppercase' },
-  pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  pill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  pillActiva: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer },
-  pillDeshabilitada: { opacity: 0.5 },
-  pillText: { ...typography.labelCaption, color: colors.onSurfaceVariant },
-  pillTextActiva: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
-  pillSpinner: { marginRight: 4 },
-  estadoBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 10,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-  },
-  estadoBtnDesactivar: { borderColor: `${colors.error}40`, backgroundColor: 'rgba(255,82,82,0.06)' },
-  estadoBtnActivar: { borderColor: `${colors.primary}40`, backgroundColor: `${colors.primaryContainer}20` },
-  estadoBtnText: { ...typography.buttonText, fontSize: 13 },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    headerTextWrap: { flex: 1 },
+    backBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
+    subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
+    centered: { alignItems: 'center', justifyContent: 'center', paddingVertical: 40, gap: 12 },
+    sinAcceso: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center', paddingHorizontal: spacing.lg },
+    aviso: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.base,
+      padding: spacing.sm,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+    },
+    avisoOk: { backgroundColor: colors.metricBg4, borderColor: colors.metricBorder4 },
+    avisoError: { backgroundColor: colors.errorContainer, borderColor: colors.metricBorder2 },
+    avisoText: { ...typography.bodySm, flex: 1, fontSize: 13 },
+    userCard: { padding: spacing.md, gap: spacing.sm, borderRadius: borderRadius.xl },
+    userCardInactivo: { opacity: 0.75 },
+    userHeader: { flexDirection: 'row', justifyContent: 'space-between' },
+    userInfo: { flex: 1, gap: 2 },
+    userName: { ...typography.labelBold, color: colors.onSurface, fontSize: 15 },
+    userEmail: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
+    badges: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.base, marginTop: 6 },
+    badge: {
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: borderRadius.full,
+    },
+    badgeOk: { backgroundColor: colors.metricBg4 },
+    badgeWarn: { backgroundColor: colors.metricBg1 },
+    badgeInfo: { backgroundColor: colors.metricBg3 },
+    badgeErr: { backgroundColor: colors.metricBg2 },
+    badgeText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interBold,
+      fontSize: 10,
+      textTransform: 'uppercase',
+    },
+    rolLabel: {
+      ...typography.labelBold,
+      fontSize: 11,
+      color: colors.onSurfaceVariant,
+      textTransform: 'uppercase',
+    },
+    pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.base },
+    pill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      paddingHorizontal: 12,
+      minHeight: 44,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    pillActiva: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    pillDeshabilitada: { opacity: 0.5 },
+    pillText: { ...typography.labelCaption, color: colors.onSurfaceVariant, fontSize: 12 },
+    pillTextActiva: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
+    pillSpinner: { marginRight: 4 },
+    estadoBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.base,
+      minHeight: 44,
+      paddingVertical: 10,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+    },
+    estadoBtnDesactivar: {
+      borderColor: colors.metricBorder2,
+      backgroundColor: colors.metricBg2,
+    },
+    estadoBtnActivar: {
+      borderColor: colors.primaryContainer,
+      backgroundColor: colors.primaryContainer,
+    },
+    estadoBtnText: { ...typography.buttonText, fontSize: 13 },
+  });

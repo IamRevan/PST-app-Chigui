@@ -1,7 +1,6 @@
-import path from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
-// Evitar que http_proxy/https_proxy del entorno intercepten la comprobación de localhost en webServer
+// Evitar que http_proxy/https_proxy del entorno intercepten localhost
 delete process.env.http_proxy;
 delete process.env.https_proxy;
 delete process.env.HTTP_PROXY;
@@ -20,6 +19,7 @@ export default defineConfig({
   },
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
+    baseURL: process.env.E2E_WEB_URL || 'http://localhost:5500',
     headless: true,
     viewport: { width: 1280, height: 800 },
     trace: 'on-first-retry',
@@ -33,13 +33,4 @@ export default defineConfig({
       },
     },
   ],
-  webServer: {
-    command: 'npm.cmd run preview -- --host 0.0.0.0',
-    cwd: path.resolve(__dirname, '../web-app'),
-    url: 'http://localhost:5174',
-    reuseExistingServer: true,
-    timeout: 60_000,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
 });

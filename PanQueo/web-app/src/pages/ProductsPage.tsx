@@ -46,6 +46,7 @@ export function ProductsPage() {
   const [draftIngs, setDraftIngs] = useState<RecipeIngDraft[]>([]);
   const [pickIngId, setPickIngId] = useState('');
   const [pickQty, setPickQty] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const recetasQuery = useQuery({
     queryKey: ['recetas'],
@@ -117,6 +118,7 @@ export function ProductsPage() {
     mutationFn: async (id: number) => apiFetch(`/recetas/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       showToast('Producto eliminado', 'success');
+      setConfirmDeleteId(null);
       void queryClient.invalidateQueries({ queryKey: ['recetas'] });
     },
     onError: (err) => {
@@ -297,19 +299,35 @@ export function ProductsPage() {
                     </button>
                   )}
                   {esAdminODev && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.confirm(`¿Eliminar "${r.nombre_receta}"?`)) {
-                          deleteMutation.mutate(r.id_receta);
-                        }
-                      }}
-                      title="Eliminar"
-                      aria-label={`Eliminar ${r.nombre_receta}`}
-                      className="p-2 rounded-lg text-[var(--pq-danger-text)] hover:bg-[var(--pq-error-container)]/40"
-                    >
-                      <Trash2 className="w-4 h-4" aria-hidden="true" />
-                    </button>
+                    confirmDeleteId === r.id_receta ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={deleteMutation.isPending}
+                          onClick={() => deleteMutation.mutate(r.id_receta)}
+                          className="h-7 px-2 rounded-lg bg-[#ba1a1a] text-white text-[11px] font-bold"
+                        >
+                          Sí
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="h-7 px-2 rounded-lg border border-[var(--pq-border)] text-[11px] font-semibold"
+                        >
+                          No
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(r.id_receta)}
+                        title="Eliminar"
+                        aria-label={`Eliminar ${r.nombre_receta}`}
+                        className="p-2 rounded-lg text-[var(--pq-danger-text)] hover:bg-[var(--pq-error-container)]/40"
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )
                   )}
                 </div>
               </div>

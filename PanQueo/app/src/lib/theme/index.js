@@ -66,6 +66,14 @@ export const lightColors = {
   surfaceTint: '#785900',
   white: '#ffffff',
   black: '#000000',
+  // Semantic tokens aligned with PanQueo Web
+  border: '#82766038',
+  borderStrong: '#78590057',
+  successBg: '#e8f5e9',
+  warnBg: '#fff8e1',
+  infoBg: '#e3f2fd',
+  dangerBg: '#ffebee',
+  accentText: '#785900',
   // Semantic tokens from prototypes
   metricBg1: '#FFF8E1',
   metricBorder1: '#FFF1C1',
@@ -84,7 +92,7 @@ export const lightColors = {
   pillBg: '#FFF8E1',
   pillText: '#785900',
   // Status colors from orders (WCAG AA >= 4.5:1 on light tints)
-  pendiente: '#B26A00',
+  pendiente: '#8c5300',
   pendienteBg: '#FFF8E1',
   enCocina: '#0D47A1',
   enCocinaBg: '#E3F2FD',
@@ -145,6 +153,14 @@ export const darkColors = {
   surfaceTint: '#fabd00',
   white: '#ffffff',
   black: '#000000',
+  // Semantic tokens aligned with PanQueo Web
+  border: '#ffffff1a',
+  borderStrong: '#fabd0061',
+  successBg: '#182c1b',
+  warnBg: '#2d2512',
+  infoBg: '#182533',
+  dangerBg: '#311a1a',
+  accentText: '#fabd00',
   // Semantic tokens (dark mode parity with PanQueo Web)
   metricBg1: '#2d2512',
   metricBorder1: '#4a3b18',

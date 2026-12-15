@@ -1,11 +1,14 @@
 import { View, ActivityIndicator, Text, StyleSheet } from 'react-native';
-import { colors, typography } from '../../lib/theme';
+import { typography } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
 export const Loading = ({ message = 'Cargando...' }) => {
+  const { colors } = useTheme();
+
   return (
     <View style={styles.container}>
       <ActivityIndicator size="large" color={colors.primary} />
-      <Text style={styles.text}>{message}</Text>
+      <Text style={[styles.text, { color: colors.onSurfaceVariant }]}>{message}</Text>
     </View>
   );
 };
@@ -18,7 +21,6 @@ const styles = StyleSheet.create({
   },
   text: {
     ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
     marginTop: 12,
   },
 });

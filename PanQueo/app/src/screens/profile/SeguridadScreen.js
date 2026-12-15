@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +17,8 @@ import { Button, Card, Input } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
-import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
 const ETIQUETAS_EVENTO = {
   login_exitoso: 'Inicio de sesión',
@@ -55,7 +56,7 @@ const formatearFecha = (valor) => {
       hour: '2-digit',
       minute: '2-digit',
     });
-  } catch (error) {
+  } catch {
     return fecha.toISOString();
   }
 };
@@ -111,6 +112,9 @@ const confirmar = ({ titulo, mensaje, textoConfirmar = 'Confirmar' }) => new Pro
 });
 
 export const SeguridadScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { logout } = useAuth();
 
   const [cargando, setCargando] = useState(true);
@@ -347,7 +351,6 @@ export const SeguridadScreen = ({ navigation }) => {
     try {
       await apiClient.post(ENDPOINTS.LOGOUT_TODOS);
     } catch (error) {
-      // Aunque falle la red, cerramos localmente para no dejar la sesión abierta.
       console.warn('[seguridad] logout-todos:', error.message);
     } finally {
       await logout();
@@ -367,16 +370,24 @@ export const SeguridadScreen = ({ navigation }) => {
         <MaterialIcons
           name={esError ? 'error-outline' : 'check-circle-outline'}
           size={18}
-          color={esError ? colors.error : colors.tertiary}
+          color={esError ? colors.metricText2 : colors.metricText4}
         />
         <Text
-          style={[styles.avisoTexto, { color: esError ? colors.onErrorContainer : colors.onTertiaryContainer }]}
+          style={[styles.avisoTexto, { color: esError ? colors.onErrorContainer : colors.metricText4 }]}
           accessibilityLiveRegion="polite"
         >
           {aviso.texto}
         </Text>
-        <TouchableOpacity onPress={() => setAviso(null)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-          <MaterialIcons name="close" size={18} color={esError ? colors.error : colors.tertiary} />
+        <TouchableOpacity
+          onPress={() => setAviso(null)}
+          style={styles.avisoCloseBtn}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+        >
+          <MaterialIcons
+            name="close"
+            size={18}
+            color={esError ? colors.metricText2 : colors.metricText4}
+          />
         </TouchableOpacity>
       </View>
     );
@@ -623,7 +634,7 @@ export const SeguridadScreen = ({ navigation }) => {
                   <MaterialIcons
                     name={esAppMovil(sesion.user_agent) ? 'smartphone' : 'computer'}
                     size={22}
-                    color={colors.primary}
+                    color={colors.metricText1}
                   />
                 </View>
                 <View style={styles.sessionInfo}>
@@ -716,13 +727,13 @@ export const SeguridadScreen = ({ navigation }) => {
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Seguridad y Acceso</Text>
-          <View style={{ width: 44 }} />
+          <View style={styles.headerSpacer} />
         </View>
 
         {renderAviso()}
@@ -746,176 +757,197 @@ export const SeguridadScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 4,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-  headerTitle: { ...typography.titleSm, color: colors.onSurface },
-  aviso: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    padding: spacing.sm,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-  },
-  avisoOk: {
-    backgroundColor: colors.metricBg4,
-    borderColor: colors.metricBorder4,
-  },
-  avisoError: {
-    backgroundColor: colors.errorContainer,
-    borderColor: '#ffb4ab',
-  },
-  avisoTexto: { ...typography.bodySm, flex: 1, fontSize: 13 },
-  loadingBox: { alignItems: 'center', justifyContent: 'center', paddingVertical: spacing.xxl, gap: spacing.md },
-  loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  section: { gap: spacing.md, padding: spacing.lg },
-  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 1 },
-  sectionTitle: { ...typography.titleSm, color: colors.onSurface, flexShrink: 1 },
-  countText: { ...typography.labelCaption, color: colors.onSurfaceVariant },
-  statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
-  estadoPill: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-    borderRadius: borderRadius.full,
-  },
-  estadoOn: { backgroundColor: colors.metricBg4 },
-  estadoOff: { backgroundColor: colors.surfaceContainerHigh },
-  estadoTexto: { ...typography.labelCaption, fontFamily: fonts.interBold, textTransform: 'uppercase' },
-  estadoTextoOn: { color: colors.metricText4 },
-  estadoTextoOff: { color: colors.onSurfaceVariant },
-  statusMeta: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12 },
-  helpText: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  stepText: { ...typography.bodySm, color: colors.onSurface },
-  formGroup: { gap: spacing.sm },
-  inputSinMargen: { marginBottom: 0 },
-  secretBox: {
-    backgroundColor: colors.metricBg1,
-    borderWidth: 1,
-    borderColor: colors.metricBorder1,
-    borderRadius: borderRadius.md,
-    padding: spacing.sm,
-    gap: 2,
-  },
-  secretLabel: { ...typography.labelCaption, color: colors.primary, textTransform: 'uppercase' },
-  secretValue: {
-    fontFamily: 'monospace',
-    fontSize: 15,
-    letterSpacing: 1.2,
-    color: colors.onSurface,
-  },
-  uriText: {
-    fontFamily: 'monospace',
-    fontSize: 11,
-    color: colors.onSurfaceVariant,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    padding: spacing.sm,
-  },
-  footnote: { ...typography.metadata, color: colors.outline },
-  recoveryCard: {
-    backgroundColor: colors.metricBg1,
-    borderWidth: 1,
-    borderColor: colors.metricBorder1,
-  },
-  recoveryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: spacing.sm,
-  },
-  recoveryCode: {
-    fontFamily: 'monospace',
-    fontSize: 14,
-    letterSpacing: 0.6,
-    color: colors.onSurface,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.md,
-    paddingVertical: spacing.xs,
-    paddingHorizontal: spacing.sm,
-    minWidth: '46%',
-    textAlign: 'center',
-  },
-  list: { gap: spacing.sm },
-  sessionItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    padding: spacing.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  sessionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.metricBg1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sessionInfo: { flex: 1, gap: 1 },
-  sessionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' },
-  sessionName: { ...typography.labelBold, color: colors.onSurface, flexShrink: 1 },
-  badge: {
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: spacing.base,
-    paddingVertical: 1,
-    borderRadius: borderRadius.full,
-  },
-  badgeText: {
-    fontSize: 9,
-    fontFamily: fonts.interBold,
-    color: colors.onPrimaryContainer,
-    textTransform: 'uppercase',
-  },
-  sessionMeta: { ...typography.metadata, color: colors.onSurfaceVariant },
-  linkBtn: { paddingVertical: 2, paddingHorizontal: 2 },
-  linkDanger: { ...typography.labelBold, color: colors.error, fontSize: 13 },
-  dangerBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.base,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: `${colors.error}55`,
-    backgroundColor: 'rgba(186,26,26,0.06)',
-  },
-  dangerBtnText: { ...typography.labelBold, color: colors.error },
-  disabled: { opacity: 0.5 },
-  eventItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  eventDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.tertiary,
-    marginTop: 6,
-  },
-  eventDotError: { backgroundColor: colors.error },
-  eventInfo: { flex: 1, gap: 1 },
-  eventTitle: { ...typography.bodySm, color: colors.onSurface, fontFamily: fonts.interSemiBold },
-  eventMeta: { ...typography.metadata, color: colors.onSurfaceVariant },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
+    headerRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingTop: 4,
+    },
+    backBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    headerSpacer: { width: 44 },
+    headerTitle: { ...typography.titleSm, color: colors.onSurface },
+    aviso: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.base,
+      padding: spacing.sm,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+    },
+    avisoOk: {
+      backgroundColor: colors.metricBg4,
+      borderColor: colors.metricBorder4,
+    },
+    avisoError: {
+      backgroundColor: colors.errorContainer,
+      borderColor: colors.metricBorder2,
+    },
+    avisoTexto: { ...typography.bodySm, flex: 1, fontSize: 13 },
+    avisoCloseBtn: {
+      minWidth: 36,
+      minHeight: 36,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    loadingBox: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: spacing.xxl,
+      gap: spacing.md,
+    },
+    loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+    section: { gap: spacing.md, padding: spacing.lg, borderRadius: borderRadius.xl },
+    sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.base, flexShrink: 1 },
+    sectionTitle: { ...typography.titleSm, color: colors.onSurface, flexShrink: 1 },
+    countText: { ...typography.labelCaption, ...tabularNums, color: colors.onSurfaceVariant },
+    statusRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.base, flexWrap: 'wrap' },
+    estadoPill: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 3,
+      borderRadius: borderRadius.full,
+    },
+    estadoOn: { backgroundColor: colors.metricBg4 },
+    estadoOff: { backgroundColor: colors.surfaceContainerHigh },
+    estadoTexto: { ...typography.labelCaption, fontFamily: fonts.interBold, textTransform: 'uppercase' },
+    estadoTextoOn: { color: colors.metricText4 },
+    estadoTextoOff: { color: colors.onSurfaceVariant },
+    statusMeta: { ...typography.bodySm, ...tabularNums, color: colors.onSurfaceVariant, fontSize: 12 },
+    helpText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+    stepText: { ...typography.bodySm, color: colors.onSurface },
+    formGroup: { gap: spacing.sm },
+    inputSinMargen: { marginBottom: 0 },
+    secretBox: {
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      borderRadius: borderRadius.md,
+      padding: spacing.sm,
+      gap: 2,
+    },
+    secretLabel: { ...typography.labelCaption, color: colors.metricText1, textTransform: 'uppercase' },
+    secretValue: {
+      ...tabularNums,
+      fontFamily: 'monospace',
+      fontSize: 15,
+      letterSpacing: 1.2,
+      color: colors.onSurface,
+    },
+    uriText: {
+      fontFamily: 'monospace',
+      fontSize: 11,
+      color: colors.onSurfaceVariant,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.md,
+      padding: spacing.sm,
+    },
+    footnote: { ...typography.metadata, color: colors.outline },
+    recoveryCard: {
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+    },
+    recoveryGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.base,
+    },
+    recoveryCode: {
+      ...tabularNums,
+      fontFamily: 'monospace',
+      fontSize: 14,
+      letterSpacing: 0.6,
+      color: colors.onSurface,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      borderRadius: borderRadius.md,
+      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.sm,
+      minWidth: '46%',
+      textAlign: 'center',
+    },
+    list: { gap: spacing.base },
+    sessionItem: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+      padding: spacing.md,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    sessionIcon: {
+      width: 38,
+      height: 38,
+      borderRadius: borderRadius.md,
+      backgroundColor: colors.metricBg1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    sessionInfo: { flex: 1, gap: 2 },
+    sessionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.base, flexWrap: 'wrap' },
+    sessionName: { ...typography.labelBold, color: colors.onSurface, flexShrink: 1 },
+    badge: {
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: spacing.base,
+      paddingVertical: 2,
+      borderRadius: borderRadius.full,
+    },
+    badgeText: {
+      fontSize: 10,
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+      textTransform: 'uppercase',
+    },
+    sessionMeta: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant },
+    linkBtn: {
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    linkDanger: { ...typography.labelBold, color: colors.error, fontSize: 13 },
+    dangerBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.base,
+      minHeight: 48,
+      paddingHorizontal: spacing.md,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+      backgroundColor: colors.metricBg2,
+    },
+    dangerBtnText: { ...typography.labelBold, color: colors.error },
+    disabled: { opacity: 0.5 },
+    eventItem: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    eventDot: {
+      width: 8,
+      height: 8,
+      borderRadius: 4,
+      backgroundColor: colors.tertiary,
+      marginTop: 6,
+    },
+    eventDotError: { backgroundColor: colors.error },
+    eventInfo: { flex: 1, gap: 2 },
+    eventTitle: { ...typography.bodySm, color: colors.onSurface, fontFamily: fonts.interSemiBold },
+    eventMeta: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant },
+  });

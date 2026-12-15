@@ -1,12 +1,25 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+} from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
-import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
 
 export const ResetPasswordScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [step, setStep] = useState('request');
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
@@ -30,7 +43,7 @@ export const ResetPasswordScreen = ({ navigation }) => {
       });
       setMessage(
         response.data?.message ||
-        'Si el correo está registrado, recibirás las instrucciones para restablecer tu contraseña.'
+          'Si el correo está registrado, recibirás las instrucciones para restablecer tu contraseña.',
       );
       setStep('sent');
     } catch (err) {
@@ -84,7 +97,9 @@ export const ResetPasswordScreen = ({ navigation }) => {
           <View style={styles.card}>
             {step === 'done' ? (
               <View style={styles.successContainer}>
-                <MaterialIcons name="check-circle" size={48} color={colors.tertiary} />
+                <View style={styles.successCircle}>
+                  <MaterialIcons name="check-circle" size={40} color={colors.metricText4} />
+                </View>
                 <Text style={styles.title}>Contraseña actualizada</Text>
                 <Text style={styles.message}>{message}</Text>
                 <Button
@@ -103,6 +118,7 @@ export const ResetPasswordScreen = ({ navigation }) => {
                 </View>
                 <ErrorMessage message={error} />
                 <Input
+                  label="Token de recuperación"
                   value={token}
                   onChangeText={setToken}
                   placeholder="Token de recuperación"
@@ -110,14 +126,16 @@ export const ResetPasswordScreen = ({ navigation }) => {
                   autoCorrect={false}
                 />
                 <Input
+                  label="Nueva contraseña"
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="Nueva contraseña"
+                  placeholder="Nueva contraseña (mín. 12)"
                   secureTextEntry
                   autoComplete="new-password"
                   textContentType="newPassword"
                 />
                 <Input
+                  label="Confirmar contraseña"
                   value={confirmPassword}
                   onChangeText={setConfirmPassword}
                   placeholder="Repite la contraseña"
@@ -127,13 +145,19 @@ export const ResetPasswordScreen = ({ navigation }) => {
                   onSubmitEditing={restablecer}
                 />
                 <Button title="Guardar contraseña" onPress={restablecer} loading={loading} />
-                <Text style={styles.backLink} onPress={() => navigation?.navigate('Login')}>
-                  Volver al inicio de sesión
-                </Text>
+                <TouchableOpacity
+                  onPress={() => navigation?.navigate('Login')}
+                  style={styles.linkTouch}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.backLink}>Volver al inicio de sesión</Text>
+                </TouchableOpacity>
               </>
             ) : step === 'sent' ? (
               <View style={styles.successContainer}>
-                <MaterialIcons name="mark-email-read" size={48} color={colors.tertiary} />
+                <View style={styles.successCircle}>
+                  <MaterialIcons name="mark-email-read" size={40} color={colors.metricText4} />
+                </View>
                 <Text style={styles.title}>Revisa tu correo</Text>
                 <Text style={styles.message}>{message}</Text>
 
@@ -145,13 +169,23 @@ export const ResetPasswordScreen = ({ navigation }) => {
                   }}
                   style={styles.button}
                 />
-                <Text style={styles.backLink} onPress={() => navigation?.navigate('Login')}>
-                  Volver al inicio de sesión
-                </Text>
+                <TouchableOpacity
+                  onPress={() => navigation?.navigate('Login')}
+                  style={styles.linkTouch}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.backLink}>Volver al inicio de sesión</Text>
+                </TouchableOpacity>
               </View>
             ) : (
               <>
                 <View style={styles.cardHeader}>
+                  <View style={styles.logosRow}>
+                    <View style={styles.logoIconBox}>
+                      <Image source={require('../../../assets/icon.png')} style={styles.logoIcon} />
+                    </View>
+                    <Image source={require('../../../assets/sparkle.png')} style={styles.sparkleAvatar} />
+                  </View>
                   <Text style={styles.title}>Restablecer Contraseña</Text>
                   <Text style={styles.message}>
                     Ingresa tu correo y te enviaremos las instrucciones.
@@ -159,6 +193,7 @@ export const ResetPasswordScreen = ({ navigation }) => {
                 </View>
                 <ErrorMessage message={error} />
                 <Input
+                  label="Correo electrónico"
                   value={email}
                   onChangeText={setEmail}
                   placeholder="tucorreo@ejemplo.com"
@@ -173,9 +208,13 @@ export const ResetPasswordScreen = ({ navigation }) => {
                   loading={loading}
                   style={styles.button}
                 />
-                <Text style={styles.backLink} onPress={() => navigation?.navigate('Login')}>
-                  Volver al inicio de sesión
-                </Text>
+                <TouchableOpacity
+                  onPress={() => navigation?.navigate('Login')}
+                  style={styles.linkTouch}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.backLink}>Volver al inicio de sesión</Text>
+                </TouchableOpacity>
               </>
             )}
           </View>
@@ -185,35 +224,77 @@ export const ResetPasswordScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingVertical: spacing.xl,
-  },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    ...shadows.md,
-    gap: spacing.lg,
-  },
-  cardHeader: { alignItems: 'center', gap: spacing.xs },
-  successContainer: { alignItems: 'center', gap: spacing.md },
-  successIcon: {
-    fontSize: 48,
-    color: colors.tertiary,
-    fontFamily: fonts.interBold,
-  },
-  title: { ...typography.headlineMd, color: colors.onSurface, textAlign: 'center' },
-  message: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
-  button: { marginTop: spacing.base },
-  backLink: {
-    ...typography.bodySm,
-    color: colors.primary,
-    textAlign: 'center',
-    fontFamily: fonts.interSemiBold,
-  },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    scroll: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.gutter,
+      paddingVertical: spacing.xl,
+    },
+    card: {
+      width: '100%',
+      maxWidth: spacing.containerMax,
+      alignSelf: 'center',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.lg,
+      ...shadows.md,
+      gap: spacing.md,
+    },
+    cardHeader: { alignItems: 'center', gap: spacing.base },
+    logosRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    logoIconBox: {
+      width: 48,
+      height: 48,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      padding: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    logoIcon: { width: '100%', height: '100%', resizeMode: 'contain' },
+    sparkleAvatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 2,
+      borderColor: colors.primaryContainer,
+      resizeMode: 'cover',
+    },
+    successContainer: { alignItems: 'center', gap: spacing.md },
+    successCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: colors.metricBg4,
+      borderWidth: 1,
+      borderColor: colors.metricBorder4,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    title: { ...typography.headlineMd, color: colors.primary, textAlign: 'center' },
+    message: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
+    button: { marginTop: spacing.xs, width: '100%' },
+    linkTouch: {
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    backLink: {
+      ...typography.bodySm,
+      color: colors.primary,
+      textAlign: 'center',
+      fontFamily: fonts.interSemiBold,
+    },
+  });

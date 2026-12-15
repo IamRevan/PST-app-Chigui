@@ -56,7 +56,7 @@ export const Input = ({
         style={[
           styles.inputRow,
           {
-            borderColor: colors.borderWarm,
+            borderColor: colors.border,
             backgroundColor: colors.surfaceContainerLowest,
           },
           isFocused && {
@@ -66,7 +66,11 @@ export const Input = ({
           error && { borderColor: colors.error },
         ]}
       >
-        {icon && <Text style={[styles.icon, { color: colors.secondary }]}>{icon}</Text>}
+        {icon
+          ? typeof icon === 'string' || typeof icon === 'number'
+            ? <Text style={[styles.icon, { color: colors.onSurfaceVariant }]}>{icon}</Text>
+            : icon
+          : null}
         <TextInput
           style={[styles.input, { color: colors.onSurface }, multiline && styles.multiline]}
           value={value}
@@ -90,14 +94,15 @@ export const Input = ({
         {secureTextEntry && (
           <TouchableOpacity
             onPress={() => setShowPassword((prev) => !prev)}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            style={styles.eyeButton}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
             accessibilityLabel={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
           >
             <MaterialIcons
               name={showPassword ? 'visibility-off' : 'visibility'}
               size={20}
-              color={isFocused ? colors.primary : colors.secondary}
+              color={isFocused ? colors.primary : colors.onSurfaceVariant}
             />
           </TouchableOpacity>
         )}
@@ -119,14 +124,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.lg,
     paddingHorizontal: spacing.sm,
     paddingVertical: 10,
     minHeight: 46,
     gap: spacing.sm,
   },
   icon: {
-    fontSize: 20,
+    fontSize: 18,
+  },
+  eyeButton: {
+    minWidth: 36,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   input: {
     ...typography.bodyMd,

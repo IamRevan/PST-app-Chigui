@@ -1,13 +1,27 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+} from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
 import { useForm } from '../../lib/hooks/useForm';
-import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { required, minLength } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
 export const RegisterScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { values, errors, touched, handleChange, handleBlur, validateAll } = useForm(
     { nombre: '', apellido: '', email: '', telefono: '', password: '', confirmPassword: '' },
     {
@@ -17,7 +31,7 @@ export const RegisterScreen = ({ navigation }) => {
       telefono: [required],
       password: [required, minLength(12)],
       confirmPassword: [required],
-    }
+    },
   );
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -56,6 +70,9 @@ export const RegisterScreen = ({ navigation }) => {
         <ScrollView contentContainerStyle={styles.scroll}>
           <View style={styles.card}>
             <View style={styles.cardHeader}>
+              <View style={styles.successIconCircle}>
+                <MaterialIcons name="mark-email-read" size={32} color={colors.metricText4} />
+              </View>
               <Text style={styles.title}>Revisa tu correo</Text>
               <Text style={styles.subtitle}>{result.message}</Text>
             </View>
@@ -80,12 +97,19 @@ export const RegisterScreen = ({ navigation }) => {
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.card}>
             <View style={styles.cardHeader}>
+              <View style={styles.logosRow}>
+                <View style={styles.logoIconBox}>
+                  <Image source={require('../../../assets/icon.png')} style={styles.logoIcon} />
+                </View>
+                <Image source={require('../../../assets/sparkle.png')} style={styles.sparkleAvatar} />
+              </View>
               <Text style={styles.title}>Crear Cuenta</Text>
-              <Text style={styles.subtitle}>Regístrate para gestionar tu negocio</Text>
+              <Text style={styles.subtitle}>Regístrate para gestionar tu negocio en PanQueo</Text>
             </View>
             <ErrorMessage message={error} />
             <View style={styles.form}>
               <Input
+                label="Nombre"
                 value={values.nombre}
                 onChangeText={(v) => handleChange('nombre', v)}
                 onBlur={() => handleBlur('nombre')}
@@ -96,6 +120,7 @@ export const RegisterScreen = ({ navigation }) => {
                 autoCapitalize="words"
               />
               <Input
+                label="Apellido"
                 value={values.apellido}
                 onChangeText={(v) => handleChange('apellido', v)}
                 onBlur={() => handleBlur('apellido')}
@@ -106,6 +131,7 @@ export const RegisterScreen = ({ navigation }) => {
                 autoCapitalize="words"
               />
               <Input
+                label="Correo electrónico"
                 value={values.email}
                 onChangeText={(v) => handleChange('email', v)}
                 onBlur={() => handleBlur('email')}
@@ -116,6 +142,7 @@ export const RegisterScreen = ({ navigation }) => {
                 textContentType="emailAddress"
               />
               <Input
+                label="Teléfono"
                 value={values.telefono}
                 onChangeText={(v) => handleChange('telefono', v)}
                 onBlur={() => handleBlur('telefono')}
@@ -126,6 +153,7 @@ export const RegisterScreen = ({ navigation }) => {
                 textContentType="telephoneNumber"
               />
               <Input
+                label="Contraseña"
                 value={values.password}
                 onChangeText={(v) => handleChange('password', v)}
                 onBlur={() => handleBlur('password')}
@@ -136,6 +164,7 @@ export const RegisterScreen = ({ navigation }) => {
                 textContentType="newPassword"
               />
               <Input
+                label="Confirmar contraseña"
                 value={values.confirmPassword}
                 onChangeText={(v) => handleChange('confirmPassword', v)}
                 onBlur={() => handleBlur('confirmPassword')}
@@ -156,15 +185,15 @@ export const RegisterScreen = ({ navigation }) => {
                 style={styles.button}
               />
             </View>
-            <Text style={styles.footerText}>
-              ¿Ya tienes cuenta?{' '}
-              <Text
-                style={styles.footerLink}
-                onPress={() => navigation?.navigate('Login')}
-              >
-                Inicia sesión
+            <TouchableOpacity
+              onPress={() => navigation?.navigate('Login')}
+              style={styles.linkTouch}
+              accessibilityRole="button"
+            >
+              <Text style={styles.footerText}>
+                ¿Ya tienes cuenta? <Text style={styles.footerLink}>Inicia sesión</Text>
               </Text>
-            </Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -172,30 +201,77 @@ export const RegisterScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingVertical: spacing.xl,
-  },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    ...shadows.md,
-    gap: spacing.lg,
-  },
-  cardHeader: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  title: { ...typography.headlineMd, color: colors.onSurface },
-  subtitle: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center' },
-  form: { gap: spacing.md },
-  hint: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  button: { marginTop: spacing.base },
-  footerText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
-  footerLink: { color: colors.primary, fontFamily: fonts.interSemiBold },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    scroll: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.gutter,
+      paddingVertical: spacing.xl,
+    },
+    card: {
+      width: '100%',
+      maxWidth: spacing.containerMax,
+      alignSelf: 'center',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.lg,
+      ...shadows.md,
+      gap: spacing.md,
+    },
+    cardHeader: {
+      alignItems: 'center',
+      gap: spacing.base,
+    },
+    logosRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    logoIconBox: {
+      width: 48,
+      height: 48,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      padding: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    logoIcon: { width: '100%', height: '100%', resizeMode: 'contain' },
+    sparkleAvatar: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      borderWidth: 2,
+      borderColor: colors.primaryContainer,
+      resizeMode: 'cover',
+    },
+    successIconCircle: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: colors.metricBg4,
+      borderWidth: 1,
+      borderColor: colors.metricBorder4,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    title: { ...typography.headlineMd, color: colors.primary, textAlign: 'center' },
+    subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
+    form: { gap: spacing.xs },
+    hint: { ...typography.metadata, color: colors.onSurfaceVariant, lineHeight: 17 },
+    button: { marginTop: spacing.xs },
+    linkTouch: {
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    footerText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
+    footerLink: { color: colors.primary, fontFamily: fonts.interSemiBold },
+  });

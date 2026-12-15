@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -11,9 +11,8 @@ import {
 import { MaterialIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, Button, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
-  colors,
   fonts,
   typography,
   spacing,
@@ -21,17 +20,11 @@ import {
   shadows,
   tabularNums,
 } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { usePedidos } from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
 
-const FILTERS = ["Todos", "Pendientes", "En Cocina", "Listos"];
-
-const FILTER_MAP = {
-  Todos: null,
-  Pendientes: "Por Preparar",
-  "En Cocina": "En Cocina",
-  Listos: "Listo",
-};
+const FILTERS = ["Todos", "Por Preparar", "En Cocina", "Listo"];
 
 const BADGE_VARIANT_MAP = {
   "Por Preparar": "pendiente",
@@ -49,13 +42,16 @@ const PAY_BADGE_VARIANT_MAP = {
 };
 
 export const OrdersScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [activeFilter, setActiveFilter] = useState("Todos");
   const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const { data: rawOrders, loading, refetch } = usePedidos();
   const { format } = useCurrency();
-  const orders = Array.isArray(rawOrders) ? rawOrders : (rawOrders?.pedidos || []);
-  // Solo pendientes: se excluyen los entregados y cancelados (paridad con Dashboard y Web).
+
+  const orders = Array.isArray(rawOrders) ? rawOrders : rawOrders?.pedidos || [];
   const ordersPendientes = orders.filter(
     (p) => p.estado_entrega !== "Entregado" && p.estado_entrega !== "Cancelado",
   );
@@ -69,7 +65,6 @@ export const OrdersScreen = ({ navigation }) => {
     }
   }, [refetch]);
 
-  // Refresca al volver a la pantalla (nuevo pedido, cambio de estado, etc.)
   useFocusEffect(
     useCallback(() => {
       refetch();
@@ -80,13 +75,18 @@ export const OrdersScreen = ({ navigation }) => {
   const normalizedIdQuery = query.replace(/^#/, "");
 
   const filtered = ordersPendientes.filter((p) => {
-    if (activeFilter !== "Todos" && p.estado_entrega !== FILTER_MAP[activeFilter]) {
+    if (activeFilter !== "Todos" && p.estado_entrega !== activeFilter) {
       return false;
     }
     if (!query) return true;
     const orderId = String(p.id_pedido || "");
     const clientName = `${p.Cliente?.nombre || ""} ${p.Cliente?.apellido || ""}`.toLowerCase();
-    return orderId.includes(normalizedIdQuery) || clientName.includes(query);
+    const fecha = String(p.fecha_entrega || "").toLowerCase();
+    return (
+      orderId.includes(normalizedIdQuery) ||
+      clientName.includes(query) ||
+      fecha.includes(query)
+    );
   });
 
   return (
@@ -105,37 +105,45 @@ export const OrdersScreen = ({ navigation }) => {
         }
       >
         <View style={styles.header}>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>Órdenes y Pedidos</Text>
-            <Text style={styles.subtitle}>{ordersPendientes.length} pedidos pendientes</Text>
+            <Text style={styles.subtitle}>
+              {ordersPendientes.length}{" "}
+              {ordersPendientes.length === 1 ? "pedido activo" : "pedidos activos"}
+            </Text>
           </View>
-          <Button
-            title="+ Nuevo Pedido"
-            variant="primary"
+          <PressableScale
+            style={styles.newOrderBtn}
             onPress={() => navigation.navigate("NuevoPedido")}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="Nuevo Pedido"
+          >
+            <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+            <Text style={styles.newOrderBtnText}>Nuevo Pedido</Text>
+          </PressableScale>
         </View>
 
-        {/* Buscador por #pedido o cliente */}
+        {/* Buscador por #pedido, cliente o fecha */}
         <View style={styles.searchRow}>
-          <MaterialIcons name="search" size={20} color={colors.outline} />
+          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
-            placeholder="Buscar por #pedido o cliente..."
+            placeholder="Buscar pedido #ID, cliente o fecha..."
             placeholderTextColor={colors.outline}
             value={search}
             onChangeText={setSearch}
             returnKeyType="search"
-            accessibilityLabel="Buscar pedidos por número o cliente"
+            accessibilityLabel="Buscar pedidos por número, cliente o fecha"
           />
           {search ? (
             <TouchableOpacity
               onPress={() => setSearch("")}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              style={styles.clearSearchBtn}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.outline} />
+              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -143,36 +151,31 @@ export const OrdersScreen = ({ navigation }) => {
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={styles.filtersRow}
+          contentContainerStyle={styles.filtersRow}
         >
-          {FILTERS.map((f) => (
-            <PressableScale
-              key={f}
-              style={[
-                styles.filterPill,
-                activeFilter === f && styles.filterPillActive,
-              ]}
-              onPress={() => setActiveFilter(f)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: activeFilter === f }}
-            >
-              <Text
-                style={[
-                  styles.filterText,
-                  activeFilter === f && styles.filterTextActive,
-                ]}
+          {FILTERS.map((f) => {
+            const active = activeFilter === f;
+            return (
+              <PressableScale
+                key={f}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                onPress={() => setActiveFilter(f)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
               >
-                {f}
-              </Text>
-            </PressableScale>
-          ))}
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {f}
+                </Text>
+              </PressableScale>
+            );
+          })}
         </ScrollView>
 
         {loading && !refreshing && (
           <View style={styles.skeletonList}>
-            <SkeletonBox height={138} radius={borderRadius.lg} />
-            <SkeletonBox height={138} radius={borderRadius.lg} />
-            <SkeletonBox height={138} radius={borderRadius.lg} />
+            <SkeletonBox height={148} radius={borderRadius.xl} />
+            <SkeletonBox height={148} radius={borderRadius.xl} />
+            <SkeletonBox height={148} radius={borderRadius.xl} />
           </View>
         )}
 
@@ -181,8 +184,15 @@ export const OrdersScreen = ({ navigation }) => {
             const badgeVariant = BADGE_VARIANT_MAP[order.estado_entrega] || "pendiente";
             const payState = order.estado_pago || "Pendiente";
             const payVariant = PAY_BADGE_VARIANT_MAP[payState] || "warning";
+            const clientName = order.Cliente
+              ? `${order.Cliente.nombre || ""} ${order.Cliente.apellido || ""}`.trim()
+              : `Cliente #${order.id_cliente || "General"}`;
+            const fechaEntrega = order.fecha_entrega
+              ? String(order.fecha_entrega).slice(0, 10)
+              : "Por definir";
+
             return (
-              <FadeInView key={order.id_pedido} delay={Math.min(120, idx * 30)}>
+              <FadeInView key={order.id_pedido} delay={Math.min(120, idx * 25)}>
                 <PressableScale
                   style={styles.orderCard}
                   onPress={() =>
@@ -190,18 +200,22 @@ export const OrdersScreen = ({ navigation }) => {
                       pedidoId: order.id_pedido,
                     })
                   }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ver detalle del pedido ${order.id_pedido}`}
                 >
                   <View style={styles.orderTop}>
                     <View style={styles.orderTopLeft}>
                       <Text style={styles.orderId}>#{order.id_pedido}</Text>
-                      <Badge
-                        label={order.estado_entrega}
-                        variant={badgeVariant}
-                        dot
-                      />
-                      {order.es_delivery && (
-                        <MaterialIcons name="delivery-dining" size={18} color={colors.primary} />
-                      )}
+                      <Badge label={order.estado_entrega} variant={badgeVariant} dot />
+                      {order.es_delivery ? (
+                        <View style={styles.deliveryIconWrap}>
+                          <MaterialIcons
+                            name="delivery-dining"
+                            size={16}
+                            color={colors.primary}
+                          />
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={styles.orderTotal}>
                       {format(order.costo_total || 0)}
@@ -210,25 +224,32 @@ export const OrdersScreen = ({ navigation }) => {
 
                   <View style={styles.orderDetails}>
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Cliente:</Text>
-                      <Text style={styles.detailValue}>
-                        {order.Cliente?.nombre || `ID ${order.id_cliente}`} {order.Cliente?.apellido || ""}
-                      </Text>
+                      <View style={styles.detailIconLabel}>
+                        <MaterialIcons
+                          name="person"
+                          size={15}
+                          color={colors.primary}
+                        />
+                        <Text style={styles.detailClient} numberOfLines={1}>
+                          {clientName}
+                        </Text>
+                      </View>
                     </View>
-                    <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>Entrega:</Text>
-                      <Text style={styles.detailValue}>
-                        {order.fecha_entrega ? String(order.fecha_entrega).slice(0, 10) : "—"}
-                      </Text>
-                    </View>
-                    <View style={styles.detailRowPay}>
-                      <Text style={styles.detailLabel}>Pago:</Text>
+                    <View style={styles.detailRowBetween}>
+                      <View style={styles.detailIconLabel}>
+                        <MaterialIcons
+                          name="calendar-today"
+                          size={14}
+                          color={colors.onSurfaceVariant}
+                        />
+                        <Text style={styles.detailDate}>{fechaEntrega}</Text>
+                      </View>
                       <Badge label={payState} variant={payVariant} />
                     </View>
                   </View>
 
-                  <View style={styles.viewDetail}>
-                    <Text style={styles.viewDetailText}>Ver Detalle Completo</Text>
+                  <View style={styles.viewDetailBar}>
+                    <Text style={styles.viewDetailText}>Ver Detalle y Pagos</Text>
                     <MaterialIcons name="arrow-forward" size={16} color={colors.primary} />
                   </View>
                 </PressableScale>
@@ -239,12 +260,19 @@ export const OrdersScreen = ({ navigation }) => {
         {!loading && filtered.length === 0 && (
           <FadeInView style={styles.emptyCard}>
             <MaterialIcons name="receipt-long" size={40} color={colors.outline} />
-            <Text style={styles.emptyTitle}>Sin pedidos por aquí</Text>
+            <Text style={styles.emptyTitle}>Sin pedidos pendientes</Text>
             <Text style={styles.emptyText}>
               {search.trim()
                 ? `No hay pedidos que coincidan con "${search.trim()}".`
-                : `No hay pedidos pendientes ${activeFilter !== "Todos" ? `en "${activeFilter.toLowerCase()}"` : "registrados en este momento"}.`}
+                : `No hay órdenes ${activeFilter !== "Todos" ? `en "${activeFilter}"` : "activas en este momento"}.`}
             </Text>
+            <PressableScale
+              style={styles.emptyCta}
+              onPress={() => navigation.navigate("NuevoPedido")}
+            >
+              <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+              <Text style={styles.emptyCtaText}>Nuevo Pedido</Text>
+            </PressableScale>
           </FadeInView>
         )}
       </ScrollView>
@@ -252,113 +280,219 @@ export const OrdersScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: spacing.xs,
-  },
-  title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
-  subtitle: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant, marginTop: -2 },
-  searchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 44,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  searchInput: {
-    flex: 1,
-    fontFamily: fonts.interRegular,
-    fontSize: 14,
-    color: colors.onSurface,
-    paddingVertical: 0,
-  },
-  filtersRow: { marginBottom: spacing.xs },
-  filterPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    minHeight: 36,
-    justifyContent: "center",
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    marginRight: spacing.xs,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  filterPillActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primaryContainer,
-  },
-  filterText: {
-    ...typography.labelCaption,
-    fontFamily: fonts.interSemiBold,
-    color: colors.onSurfaceVariant,
-  },
-  filterTextActive: {
-    fontFamily: fonts.interBold,
-    color: colors.onPrimaryContainer,
-  },
-  skeletonList: { gap: spacing.sm },
-  orderCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    ...shadows.sm,
-    gap: spacing.xs,
-  },
-  orderTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  orderTopLeft: { flexDirection: "row", alignItems: "center", gap: 8 },
-  orderId: { ...typography.titleSm, ...tabularNums, fontSize: 16, color: colors.onSurface },
-  orderTotal: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 14 },
-  orderDetails: {
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    padding: 10,
-    gap: 6,
-    marginVertical: 4,
-  },
-  detailRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  detailRowPay: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingTop: 2,
-  },
-  detailLabel: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
-  detailValue: { ...typography.bodySm, ...tabularNums, fontFamily: fonts.interMedium, color: colors.onSurface, fontSize: 12 },
-  viewDetail: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 4,
-    paddingTop: 4,
-  },
-  viewDetailText: { ...typography.buttonText, color: colors.primary, fontSize: 12 },
-  emptyCard: {
-    alignItems: "center",
-    justifyContent: "center",
-    padding: spacing.xl,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    marginTop: spacing.md,
-    gap: 6,
-  },
-  emptyTitle: { ...typography.titleSm, color: colors.onSurface, fontSize: 15 },
-  emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    content: { padding: spacing.gutter, paddingBottom: 104, gap: spacing.sm },
+    header: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: spacing.sm,
+      marginBottom: 2,
+    },
+    title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
+    subtitle: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      marginTop: 1,
+    },
+    newOrderBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.primaryContainer,
+    },
+    newOrderBtnText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
+    },
+    searchRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.lg,
+      paddingHorizontal: spacing.md,
+      minHeight: 46,
+      gap: 8,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    searchInput: {
+      flex: 1,
+      fontFamily: fonts.interRegular,
+      fontSize: 14,
+      color: colors.onSurface,
+      paddingVertical: 0,
+    },
+    clearSearchBtn: {
+      width: 32,
+      height: 32,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    filtersRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingVertical: 4,
+    },
+    filterPill: {
+      paddingHorizontal: 14,
+      minHeight: 44,
+      justifyContent: "center",
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    filterPillActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    filterText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12.5,
+    },
+    filterTextActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    skeletonList: { gap: spacing.sm },
+    orderCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 10,
+      ...(isDark ? {} : shadows.sm),
+    },
+    orderTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      gap: 8,
+    },
+    orderTopLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: 8,
+      flex: 1,
+    },
+    orderId: {
+      ...typography.titleSm,
+      ...tabularNums,
+      fontSize: 16,
+      color: colors.primary,
+    },
+    deliveryIconWrap: {
+      width: 26,
+      height: 26,
+      borderRadius: 8,
+      backgroundColor: colors.pillBg,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    orderTotal: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 14,
+      textAlign: "right",
+    },
+    orderDetails: {
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: 10,
+      gap: 8,
+    },
+    detailRow: {
+      flexDirection: "row",
+      alignItems: "center",
+    },
+    detailRowBetween: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    detailIconLabel: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      flex: 1,
+    },
+    detailClient: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurface,
+      fontSize: 13.5,
+      flex: 1,
+    },
+    detailDate: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    viewDetailBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    viewDetailText: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 13,
+    },
+    emptyCard: {
+      alignItems: "center",
+      justifyContent: "center",
+      padding: spacing.xl,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      marginTop: spacing.sm,
+      gap: 8,
+    },
+    emptyTitle: { ...typography.titleSm, color: colors.onSurface, fontSize: 16 },
+    emptyText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: "center",
+    },
+    emptyCta: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 16,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.primaryContainer,
+      marginTop: 4,
+    },
+    emptyCtaText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
+    },
+  });

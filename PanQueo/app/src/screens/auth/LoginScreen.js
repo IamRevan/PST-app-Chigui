@@ -1,19 +1,32 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ScrollView, TouchableOpacity } from 'react-native';
+import { useState, useMemo } from 'react';
+import {
+  View,
+  Text,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  TouchableOpacity,
+  Image,
+} from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage } from '../../components/ui';
 import { useForm } from '../../lib/hooks/useForm';
 import { useAuth } from '../../auth/AuthContext';
-import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { required } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
 export const LoginScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { login } = useAuth();
   const { values, errors, touched, handleChange, handleBlur, validateAll } = useForm(
     { email: '', password: '' },
-    { email: [required], password: [required] }
+    { email: [required], password: [required] },
   );
   const [error, setError] = useState(null);
   const [info, setInfo] = useState(null);
@@ -47,13 +60,13 @@ export const LoginScreen = ({ navigation }) => {
       });
       await completeLogin(response);
     } catch (err) {
-      const code = err.data?.code;
-      if (code === 'MFA_TOKEN_INVALIDO') {
+      const codeErr = err.data?.code;
+      if (codeErr === 'MFA_TOKEN_INVALIDO') {
         setMfaToken(null);
         setMfaCode('');
         setInfo(null);
         setError('La verificación expiró. Inicia sesión de nuevo.');
-      } else if (code === 'MFA_INVALIDO') {
+      } else if (codeErr === 'MFA_INVALIDO') {
         setError('Código inválido. Revisa la hora de tu dispositivo o usa un código de recuperación.');
       } else {
         setError(err.message || 'No se pudo verificar el código.');
@@ -116,7 +129,7 @@ export const LoginScreen = ({ navigation }) => {
       });
       setInfo(
         response.data?.message ||
-        'Si el correo está pendiente, enviamos un nuevo enlace de verificación.'
+          'Si el correo está pendiente, enviamos un nuevo enlace de verificación.',
       );
     } catch (err) {
       setError(err.message || 'No se pudo reenviar la verificación.');
@@ -139,33 +152,45 @@ export const LoginScreen = ({ navigation }) => {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.logoArea}>
-            <View style={styles.logoCircle}>
-              <MaterialIcons name="bakery-dining" size={44} color={colors.primary} />
-            </View>
-            <Text style={styles.appName}>PanQueo</Text>
-          </View>
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Text style={styles.title}>{mfaToken ? 'Verificación en dos pasos' : '¡Bienvenido de vuelta!'}</Text>
+            <View style={styles.brandHeader}>
+              <View style={styles.logosRow}>
+                <View style={styles.logoIconBox}>
+                  <Image source={require('../../../assets/icon.png')} style={styles.logoIcon} />
+                </View>
+                <Image source={require('../../../assets/sparkle.png')} style={styles.sparkleAvatar} />
+              </View>
+              <Text style={styles.appName}>PanQueo</Text>
               <Text style={styles.subtitle}>
                 {mfaToken
-                  ? 'Confirma tu identidad para continuar'
-                  : 'Inicia sesión para gestionar tu negocio'}
+                  ? 'Verificación en dos pasos'
+                  : 'Inicia sesión para gestionar pedidos, inventario FEFO y finanzas'}
               </Text>
             </View>
+
             <ErrorMessage message={error} />
-            {info ? <Text style={styles.info}>{info}</Text> : null}
+
+            {info ? (
+              <View style={styles.infoBox}>
+                <MaterialIcons name="verified-user" size={18} color={colors.metricText1} />
+                <Text style={styles.infoText}>{info}</Text>
+              </View>
+            ) : null}
+
             {needsVerification ? (
-              <Text style={styles.centerLink} onPress={resendVerification}>
-                Reenviar correo de verificación
-              </Text>
+              <TouchableOpacity
+                onPress={resendVerification}
+                style={styles.linkTouch}
+                accessibilityRole="button"
+              >
+                <Text style={styles.centerLink}>Reenviar correo de verificación</Text>
+              </TouchableOpacity>
             ) : null}
 
             {mfaToken ? (
               <View style={styles.form}>
                 <Input
-                  label="Código de verificación o recuperación"
+                  label="Código TOTP o recuperación"
                   value={mfaCode}
                   onChangeText={setMfaCode}
                   placeholder="123456 o XXXXX-XXXXX"
@@ -176,9 +201,10 @@ export const LoginScreen = ({ navigation }) => {
                   textContentType="oneTimeCode"
                   returnKeyType="done"
                   onSubmitEditing={handleLogin}
+                  style={styles.mfaInput}
                 />
                 <Button
-                  title="Verificar"
+                  title="Verificar código"
                   onPress={handleLogin}
                   loading={loading}
                   style={styles.button}
@@ -198,7 +224,7 @@ export const LoginScreen = ({ navigation }) => {
                   value={values.email}
                   onChangeText={(v) => handleChange('email', v)}
                   onBlur={() => handleBlur('email')}
-                  placeholder="tucorreo@ejemplo.com"
+                  placeholder="admin@panqueo.com"
                   error={touched.email && errors.email}
                   keyboardType="email-address"
                   autoComplete="email"
@@ -228,7 +254,7 @@ export const LoginScreen = ({ navigation }) => {
                   </TouchableOpacity>
                 </View>
                 <Button
-                  title="Iniciar Sesión"
+                  title="Iniciar sesión"
                   onPress={handleLogin}
                   loading={loading}
                   style={styles.button}
@@ -236,18 +262,23 @@ export const LoginScreen = ({ navigation }) => {
               </View>
             )}
 
-            <Text style={styles.footerText}>
-              ¿No tienes una cuenta?{' '}
-              <Text
-                style={styles.footerLink}
-                onPress={() => navigation?.navigate('Register')}
-              >
-                Regístrate aquí
+            <TouchableOpacity
+              onPress={() => navigation?.navigate('Register')}
+              style={styles.linkTouch}
+              accessibilityRole="button"
+            >
+              <Text style={styles.footerText}>
+                ¿No tienes una cuenta? <Text style={styles.footerLink}>Regístrate aquí</Text>
               </Text>
+            </TouchableOpacity>
+
+            <Text style={styles.legalCaption}>
+              Inversiones Dulsal Johanel C.A. · Sistema Operativo PanQueo
             </Text>
           </View>
+
           <View style={styles.securityBadge}>
-            <MaterialIcons name="verified-user" size={16} color={colors.primary} />
+            <MaterialIcons name="verified-user" size={16} color={colors.metricText1} />
             <Text style={styles.securityText}>Sesión protegida</Text>
           </View>
         </ScrollView>
@@ -256,112 +287,141 @@ export const LoginScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scroll: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.gutter,
-    paddingVertical: spacing.xl,
-  },
-  logoArea: {
-    alignItems: 'center',
-    marginBottom: spacing.xl,
-  },
-  logoCircle: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    backgroundColor: colors.primaryContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadows.sm,
-  },
-  appName: {
-    ...typography.displayLgMobile,
-    color: colors.primary,
-    marginTop: spacing.base,
-  },
-  card: {
-    backgroundColor: colors.white,
-    borderRadius: borderRadius.xl,
-    padding: spacing.xl,
-    ...shadows.md,
-    gap: spacing.xl,
-  },
-  cardHeader: {
-    alignItems: 'center',
-    gap: spacing.xs,
-  },
-  title: {
-    ...typography.headlineMd,
-    color: colors.onSurface,
-  },
-  subtitle: {
-    ...typography.bodyMd,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-  },
-  info: {
-    ...typography.bodySm,
-    color: colors.onSurface,
-    backgroundColor: `${colors.primaryContainer}26`,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.md,
-  },
-  form: { gap: spacing.sm },
-  linkTouch: {
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: spacing.xs,
-  },
-  utilities: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-  },
-  forgotLink: {
-    ...typography.bodySm,
-    color: colors.primary,
-    fontFamily: fonts.interSemiBold,
-  },
-  centerLink: {
-    ...typography.bodySm,
-    color: colors.primary,
-    fontFamily: fonts.interSemiBold,
-    textAlign: 'center',
-  },
-  button: { marginTop: spacing.base },
-  footerText: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-    textAlign: 'center',
-  },
-  footerLink: {
-    color: colors.primary,
-    fontFamily: fonts.interSemiBold,
-  },
-  securityBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'center',
-    marginTop: spacing.lg,
-    gap: spacing.xs,
-    backgroundColor: `${colors.primaryContainer}33`,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: `${colors.primaryContainer}4D`,
-  },
-  securityIcon: {
-    fontSize: 18,
-    color: colors.primary,
-    fontFamily: fonts.interBold,
-  },
-  securityText: {
-    ...typography.labelBold,
-    color: colors.primary,
-  },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    scroll: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: spacing.gutter,
+      paddingVertical: spacing.xl,
+    },
+    card: {
+      width: '100%',
+      maxWidth: spacing.containerMax,
+      alignSelf: 'center',
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.lg,
+      ...shadows.md,
+      gap: spacing.md,
+    },
+    brandHeader: {
+      alignItems: 'center',
+      gap: spacing.base,
+    },
+    logosRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.sm,
+    },
+    logoIconBox: {
+      width: 56,
+      height: 56,
+      borderRadius: borderRadius.xl,
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      padding: 6,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    logoIcon: { width: '100%', height: '100%', resizeMode: 'contain' },
+    sparkleAvatar: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      borderWidth: 2,
+      borderColor: colors.primaryContainer,
+      resizeMode: 'cover',
+    },
+    appName: {
+      ...typography.displayLgMobile,
+      fontSize: 26,
+      color: colors.primary,
+      marginTop: 2,
+    },
+    subtitle: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+    },
+    infoBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: spacing.base,
+      backgroundColor: colors.metricBg1,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+      borderRadius: borderRadius.lg,
+    },
+    infoText: {
+      ...typography.bodySm,
+      color: colors.onSurface,
+      flex: 1,
+      fontSize: 12,
+    },
+    form: { gap: spacing.xs },
+    mfaInput: { ...tabularNums },
+    linkTouch: {
+      minHeight: 44,
+      justifyContent: 'center',
+      alignItems: 'center',
+      paddingHorizontal: spacing.xs,
+    },
+    utilities: {
+      flexDirection: 'row',
+      justifyContent: 'flex-end',
+      alignItems: 'center',
+    },
+    forgotLink: {
+      ...typography.bodySm,
+      color: colors.primary,
+      fontFamily: fonts.interSemiBold,
+    },
+    centerLink: {
+      ...typography.bodySm,
+      color: colors.primary,
+      fontFamily: fonts.interSemiBold,
+      textAlign: 'center',
+    },
+    button: { marginTop: spacing.xs },
+    footerText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+    },
+    footerLink: {
+      color: colors.primary,
+      fontFamily: fonts.interSemiBold,
+    },
+    legalCaption: {
+      ...typography.metadata,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      fontSize: 11,
+    },
+    securityBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'center',
+      marginTop: spacing.lg,
+      gap: spacing.base,
+      backgroundColor: colors.metricBg1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      borderRadius: borderRadius.full,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+    },
+    securityText: {
+      ...typography.labelBold,
+      color: colors.metricText1,
+      fontSize: 12,
+    },
+  });

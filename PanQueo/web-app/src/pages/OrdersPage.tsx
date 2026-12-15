@@ -83,6 +83,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
 
   useEffect(() => {
     if (initialOrderId) {
+      setCancelPanelOpen(false);
       setSelectedOrderId(initialOrderId);
       onClearInitialOrder?.();
     }
@@ -660,7 +661,8 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
               <div className="px-4 py-2.5 bg-[var(--pq-surface-1)] font-display font-bold text-xs uppercase tracking-wider text-[var(--pq-on-surface-muted)]">
                 Recetas del Pedido
               </div>
-              <table className="pq-num w-full text-xs">
+              <div className="overflow-x-auto">
+                <table className="pq-num w-full text-xs">
                 <thead className="border-b border-[var(--pq-border)] text-[var(--pq-on-surface-muted)]">
                   <tr>
                     <th className="px-4 py-2 text-left">Receta</th>
@@ -685,7 +687,8 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                     );
                   })}
                 </tbody>
-              </table>
+                </table>
+              </div>
             </div>
 
             {/* Barra de pago + Lista de abonos + Formulario multimoneda */}

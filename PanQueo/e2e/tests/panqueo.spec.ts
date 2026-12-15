@@ -1,8 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 
 const API_BASE = process.env.E2E_API_BASE || 'http://localhost:3000';
-const LEGACY_WEB_URL = process.env.E2E_LEGACY_WEB_URL || 'http://localhost:5500';
-const REACT_WEB_URL = process.env.E2E_REACT_WEB_URL || 'http://localhost:5174';
+const WEB_URL = process.env.E2E_WEB_URL || 'http://localhost:5500';
 
 const ADMIN_EMAIL = process.env.E2E_EMAIL || 'admin@panqueo.com';
 const ADMIN_PASSWORD = process.env.E2E_PASSWORD || 'admin123';
@@ -32,6 +31,16 @@ function attachErrorCollectors(page: Page) {
   };
 }
 
+async function closeActiveDialog(page: Page) {
+  const dialog = page.locator('[role="dialog"]').first();
+  await expect(dialog).toBeVisible();
+  await dialog
+    .locator('button[aria-label="Cerrar panel"], button[aria-label="Cerrar modal"]')
+    .first()
+    .click();
+  await expect(dialog).toBeHidden();
+}
+
 test.describe('PanQueo E2E Suite (Chromium Real)', () => {
   test('Swagger UI (/api/docs) y especificación OpenAPI (/api/docs.json)', async ({ page, request }) => {
     const collector = attachErrorCollectors(page);
@@ -57,75 +66,15 @@ test.describe('PanQueo E2E Suite (Chromium Real)', () => {
     collector.assertClean();
   });
 
-  test('Web Legacy (:5500) — Login, Dashboard KPIs, módulos, campana de alertas y modo oscuro', async ({ page }) => {
+  test('Web Oficial React+Vite (:5500) — Login, Dashboard KPIs+Recharts, Drawers/Modals, 10 módulos y Modo Oscuro', async ({
+    page,
+  }) => {
     const collector = attachErrorCollectors(page);
 
-    await page.goto(LEGACY_WEB_URL, { waitUntil: 'domcontentloaded' });
-
-    // Si aparece el splash screen, clic para avanzar o esperar transición
-    const splash = page.locator('#splash-screen');
-    if (await splash.isVisible().catch(() => false)) {
-      await splash.click().catch(() => {});
-    }
-
-    // Esperar formulario de login o app principal si hubiera sesión
-    const loginForm = page.locator('#login-form');
-    await expect(loginForm).toBeVisible({ timeout: 15_000 });
-
-    await page.locator('#login-email').fill(ADMIN_EMAIL);
-    await page.locator('#login-password').fill(ADMIN_PASSWORD);
-    await page.locator('#login-form button.btn-primary').click();
-
-    // Dashboard visible con KPIs cargados
-    await expect(page.locator('#main-app')).not.toHaveClass(/hidden/, { timeout: 15_000 });
-    await expect(page.locator('#tab-dashboard')).toHaveClass(/active/);
-    await expect(page.locator('#kpi-pedidos')).not.toHaveText('…', { timeout: 15_000 });
-    await expect(page.locator('#kpi-stock')).toBeVisible();
-    await expect(page.locator('#kpi-porcobrar')).toBeVisible();
-    await expect(page.locator('#kpi-entrega')).toBeVisible();
-
-    // Navegar a Inventario
-    await page.locator('#pq-sidebar button[data-tab="inventory"]').click();
-    await expect(page.locator('#tab-inventory')).toHaveClass(/active/);
-    await expect(page.locator('#inventory-list')).toBeVisible();
-
-    // Navegar a Pedidos
-    await page.locator('#pq-sidebar button[data-tab="orders"]').click();
-    await expect(page.locator('#tab-orders')).toHaveClass(/active/);
-    await expect(page.locator('#orders-list')).toBeVisible();
-
-    // Navegar a Clientes
-    await page.locator('#pq-sidebar button[data-tab="clients"]').click();
-    await expect(page.locator('#tab-clients')).toHaveClass(/active/);
-    await expect(page.locator('#clients-list')).toBeVisible();
-
-    // Campana de Alertas -> #tab-notificaciones
-    await page.locator('#pq-topbar-notifs-btn').click();
-    await expect(page.locator('#tab-notificaciones')).toHaveClass(/active/);
-    await expect(page.locator('#notificaciones-page-body')).toBeVisible();
-
-    // Toggle modo oscuro (html.dark)
-    const html = page.locator('html');
-    const hadDarkInitially = await html.evaluate((el) => el.classList.contains('dark'));
-    await page.locator('#theme-toggle').click();
-    if (hadDarkInitially) {
-      await expect(html).not.toHaveClass(/\bdark\b/);
-    } else {
-      await expect(html).toHaveClass(/\bdark\b/);
-    }
-    // Restaurar tema claro si se activó oscuro
-    if (!hadDarkInitially) {
-      await page.locator('#theme-toggle').click();
-      await expect(html).not.toHaveClass(/\bdark\b/);
-    }
-
-    collector.assertClean();
-  });
-
-  test('Web React + Vite (:5174) — Login, Dashboard KPIs + Recharts SVG, módulos, drawer/modal y modo oscuro', async ({ page }) => {
-    const collector = attachErrorCollectors(page);
-
-    await page.goto(REACT_WEB_URL, { waitUntil: 'networkidle' });
+    // Verificar que :5500 sirve React+Vite oficial (no legacy) y soporta SPA fallback en /notificaciones
+    const rootRes = await page.goto(WEB_URL, { waitUntil: 'networkidle' });
+    expect(rootRes?.status()).toBe(200);
+    await expect(page.locator('#root')).toBeAttached();
 
     // Login real
     await expect(page.locator('#login-email')).toBeVisible({ timeout: 15_000 });
@@ -146,35 +95,57 @@ test.describe('PanQueo E2E Suite (Chromium Real)', () => {
 
     const sidebar = page.locator('aside nav[aria-label="Navegación principal"]');
 
-    // Navegar por Inventario
-    await sidebar.getByRole('button', { name: /Inventario y Lotes/i }).click();
-    await expect(page.locator('header h1')).toHaveText('Inventario y Lotes');
-
-    // Navegar por Pedidos y abrir un modal (Nuevo Pedido)
+    // 1. Pedidos: abrir Drawer detalle (si hay pedido activo) + modal Nuevo Pedido
     await sidebar.getByRole('button', { name: /^Pedidos$/i }).click();
     await expect(page.locator('header h1')).toHaveText('Pedidos');
+
+    const detailOrderBtn = page.getByRole('button', { name: /Ver Detalle y Pagos/i }).first();
+    await expect(detailOrderBtn).toBeVisible({ timeout: 15_000 });
+    await detailOrderBtn.click();
+    await closeActiveDialog(page);
 
     const newOrderBtn = page.getByRole('button', { name: /Nuevo Pedido/i }).first();
     await expect(newOrderBtn).toBeVisible();
     await newOrderBtn.click();
-    const dialog = page.locator('[role="dialog"]').first();
-    await expect(dialog).toBeVisible();
-    await dialog.locator('button[aria-label="Cerrar modal"], button[aria-label="Cerrar panel"]').first().click();
-    await expect(dialog).toBeHidden();
+    await closeActiveDialog(page);
 
-    // Navegar por Clientes
+    // 2. Inventario y Lotes: abrir Drawer de ingrediente ("Ver lotes")
+    await sidebar.getByRole('button', { name: /Inventario y Lotes/i }).click();
+    await expect(page.locator('header h1')).toHaveText('Inventario y Lotes');
+
+    const viewLotsBtn = page.getByRole('button', { name: /Ver lotes/i }).first();
+    await expect(viewLotsBtn).toBeVisible({ timeout: 15_000 });
+    await viewLotsBtn.click();
+    await closeActiveDialog(page);
+
+    // 3. Clientes
     await sidebar.getByRole('button', { name: /^Clientes$/i }).click();
     await expect(page.locator('header h1')).toHaveText('Clientes');
 
-    // Navegar por Reportes
+    // 4. Productos
+    await sidebar.getByRole('button', { name: /^Productos$/i }).click();
+    await expect(page.locator('header h1')).toHaveText('Productos');
+
+    // 5. Compras (Listas de Compra)
+    await sidebar.getByRole('button', { name: /Listas de Compra/i }).click();
+    await expect(page.locator('header h1')).toHaveText('Listas de Compra');
+
+    // 6. Reportes
     await sidebar.getByRole('button', { name: /^Reportes$/i }).click();
     await expect(page.locator('header h1')).toHaveText('Reportes');
 
-    // Navegar por Alertas desde la campana del TopBar
+    // 7. Calculadora
+    await sidebar.getByRole('button', { name: /^Calculadora$/i }).click();
+    await expect(page.locator('header h1')).toHaveText('Calculadora de Precios');
+
+    // 8. Alertas (/notificaciones) desde la campana del TopBar + comprobar ruta SPA /notificaciones
     await page.locator('[data-testid="alerts-bell"]').click();
     await expect(page.locator('header h1')).toHaveText('Centro de Alertas');
 
-    // Probar toggle modo oscuro (html.dark)
+    // 9. Perfil y Tasa BCV + toggle Modo Oscuro (html.dark)
+    await sidebar.getByRole('button', { name: /Perfil y Tasa BCV/i }).click();
+    await expect(page.locator('header h1')).toHaveText('Perfil y Tasa BCV');
+
     const html = page.locator('html');
     const hadDarkInitially = await html.evaluate((el) => el.classList.contains('dark'));
     const themeToggle = page.locator('[data-testid="theme-toggle"]');
@@ -189,6 +160,11 @@ test.describe('PanQueo E2E Suite (Chromium Real)', () => {
       await themeToggle.click();
       await expect(html).not.toHaveClass(/\bdark\b/);
     }
+
+    // 10. Verificar SPA fallback HTTP 200 en /notificaciones
+    const spaRes = await page.goto(`${WEB_URL}/notificaciones`, { waitUntil: 'networkidle' });
+    expect(spaRes?.status()).toBe(200);
+    await expect(page.locator('#root')).toBeAttached();
 
     collector.assertClean();
   });

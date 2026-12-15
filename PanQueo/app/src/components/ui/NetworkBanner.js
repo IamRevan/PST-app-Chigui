@@ -3,7 +3,8 @@ import { Text, StyleSheet, TouchableOpacity } from "react-native";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
 import { MaterialIcons } from "@expo/vector-icons";
 import NetInfo from "@react-native-community/netinfo";
-import { colors, typography, spacing } from "../../lib/theme";
+import { typography, spacing } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 
@@ -73,6 +74,7 @@ export const NetworkBanner = () => {
   const isFocused = useIsFocused();
   const [netState, setNetState] = useState(currentState);
   const navigation = useNavigation();
+  const { colors } = useTheme();
 
   useEffect(() => {
     if (!isFocused) return undefined;
@@ -93,12 +95,12 @@ export const NetworkBanner = () => {
     ? "Sin conexión de red. Datos locales en caché."
     : "Servidor API desconectado. Toca para revisar URL.";
 
+  const bgColor = netState.isOffline ? colors.error : "#8c5300";
+  const fgColor = netState.isOffline ? colors.onError : "#ffffff";
+
   return (
     <TouchableOpacity
-      style={[
-        styles.banner,
-        netState.isOffline ? styles.offlineBg : styles.apiDownBg,
-      ]}
+      style={[styles.banner, { backgroundColor: bgColor }]}
       onPress={() => {
         try {
           navigation.navigate("Configuracion");
@@ -111,9 +113,9 @@ export const NetworkBanner = () => {
       <MaterialIcons
         name={netState.isOffline ? "wifi-off" : "cloud-off"}
         size={15}
-        color={colors.white}
+        color={fgColor}
       />
-      <Text style={styles.text}>{bannerText}</Text>
+      <Text style={[styles.text, { color: fgColor }]}>{bannerText}</Text>
     </TouchableOpacity>
   );
 };
@@ -128,15 +130,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  offlineBg: {
-    backgroundColor: colors.error,
-  },
-  apiDownBg: {
-    backgroundColor: "#B26A00",
-  },
   text: {
     ...typography.labelCaption,
-    color: colors.white,
     fontSize: 12,
   },
 });

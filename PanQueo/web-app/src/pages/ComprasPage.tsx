@@ -30,6 +30,7 @@ export function ComprasPage() {
   const [pickIngId, setPickIngId] = useState('');
   const [pickQty, setPickQty] = useState('');
   const [pickPrice, setPickPrice] = useState('');
+  const [confirmCompleteId, setConfirmCompleteId] = useState<number | null>(null);
 
   const listasQuery = useQuery({
     queryKey: ['compras-listas'],
@@ -106,6 +107,7 @@ export function ComprasPage() {
       }),
     onSuccess: (_, id) => {
       showToast(`Lista #${id} completada · lotes ingresados`, 'success');
+      setConfirmCompleteId(null);
       void queryClient.invalidateQueries({ queryKey: ['compras-listas'] });
       void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       void queryClient.invalidateQueries({ queryKey: ['alertas'] });
@@ -248,25 +250,43 @@ export function ComprasPage() {
 
                 {!completada && esAdminODev && (
                   <div className="flex gap-2 pt-2 border-t border-[var(--pq-border)] mt-auto">
-                    <button
-                      type="button"
-                      onClick={() => openEditor(l)}
-                      className="flex-1 h-9 rounded-xl border border-[var(--pq-border)] text-xs font-bold hover:bg-[var(--pq-surface-1)]"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      type="button"
-                      disabled={completeDirectMutation.isPending}
-                      onClick={() => {
-                        if (window.confirm('¿Completar la lista y generar lotes en inventario?')) {
-                          completeDirectMutation.mutate(l.id_lista);
-                        }
-                      }}
-                      className="flex-1 h-9 rounded-xl bg-[#785900] text-white text-xs font-bold hover:brightness-110"
-                    >
-                      Completar
-                    </button>
+                    {confirmCompleteId === l.id_lista ? (
+                      <>
+                        <button
+                          type="button"
+                          disabled={completeDirectMutation.isPending}
+                          onClick={() => completeDirectMutation.mutate(l.id_lista)}
+                          className="flex-1 h-9 rounded-xl bg-[#785900] text-white text-xs font-bold hover:brightness-110"
+                        >
+                          {completeDirectMutation.isPending ? 'Procesando...' : 'Confirmar lotes'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmCompleteId(null)}
+                          className="h-9 px-3 rounded-xl border border-[var(--pq-border)] text-xs font-bold"
+                        >
+                          No
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => openEditor(l)}
+                          className="flex-1 h-9 rounded-xl border border-[var(--pq-border)] text-xs font-bold hover:bg-[var(--pq-surface-1)]"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          disabled={completeDirectMutation.isPending}
+                          onClick={() => setConfirmCompleteId(l.id_lista)}
+                          className="flex-1 h-9 rounded-xl bg-[#785900] text-white text-xs font-bold hover:brightness-110"
+                        >
+                          Completar
+                        </button>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

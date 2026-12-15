@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import {
   View,
   Text,
@@ -9,15 +9,16 @@ import {
 } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
-  colors,
   fonts,
   typography,
   spacing,
   borderRadius,
+  shadows,
   tabularNums,
 } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import {
   useReportesProduccion,
   useReportesMermas,
@@ -36,9 +37,15 @@ const BASE_TABS = [
   { key: "agenda", label: "Agenda", icon: "event-note" },
   { key: "cierre", label: "Cierre Caja", icon: "point-of-sale", adminOnly: true },
   { key: "mermas", label: "Mermas", icon: "warning-amber" },
-  { key: "trazabilidad", label: "Trazabilidad FEFO", icon: "history" },
+  { key: "trazabilidad", label: "FEFO", icon: "history" },
   { key: "balance", label: "Balance", icon: "account-balance-wallet" },
   { key: "historial", label: "Historial", icon: "receipt-long" },
+];
+
+const AGENDA_RANGOS = [
+  { dias: 1, label: "Hoy" },
+  { dias: 7, label: "7 días" },
+  { dias: 14, label: "14 días" },
 ];
 
 const formatMontoMoneda = (monto, moneda) => {
@@ -48,8 +55,13 @@ const formatMontoMoneda = (monto, moneda) => {
   return `$${n.toFixed(2)}`;
 };
 
-export const ReportesScreen = ({ navigation }) => {
-  const [activeTab, setActiveTab] = useState("produccion");
+export const ReportesScreen = ({ navigation, route }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
+  const initialTab = route?.params?.initialTab;
+  const [activeTab, setActiveTab] = useState(initialTab || "produccion");
+  const [agendaDias, setAgendaDias] = useState(7);
   const [refreshing, setRefreshing] = useState(false);
 
   const { user } = useAuth();
@@ -57,16 +69,34 @@ export const ReportesScreen = ({ navigation }) => {
   const isAdmin = rolUsuario === "admin" || rolUsuario === "desarrollador";
   const tabs = BASE_TABS.filter((t) => !t.adminOnly || isAdmin);
 
+  useEffect(() => {
+    if (initialTab && tabs.some((t) => t.key === initialTab)) {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab]);
+
   const hoyISO = hoyLocalISO();
-  const finAgendaISO = hoyLocalISO(6);
+  const finAgendaISO = hoyLocalISO(agendaDias - 1);
 
   const { data: rawProd, loading: loadingProd, refetch: refetchProd } = useReportesProduccion();
   const { data: rawMermas, loading: loadingMermas, refetch: refetchMermas } = useReportesMermas();
   const { data: rawTraz, loading: loadingTraz, refetch: refetchTraz } = useReportesTrazabilidad();
   const { data: rawBalance, loading: loadingBalance, refetch: refetchBalance } = useReportesBalance();
-  const { data: rawHistorial, loading: loadingHistorial, refetch: refetchHistorial } = usePedidosEntregados();
-  const { data: rawCierre, loading: loadingCierre, refetch: refetchCierre } = useReportesCierreCaja(hoyISO, isAdmin);
-  const { data: rawAgenda, loading: loadingAgenda, refetch: refetchAgenda } = useReportesAgendaProduccion(hoyISO, finAgendaISO);
+  const {
+    data: rawHistorial,
+    loading: loadingHistorial,
+    refetch: refetchHistorial,
+  } = usePedidosEntregados();
+  const {
+    data: rawCierre,
+    loading: loadingCierre,
+    refetch: refetchCierre,
+  } = useReportesCierreCaja(hoyISO, isAdmin);
+  const {
+    data: rawAgenda,
+    loading: loadingAgenda,
+    refetch: refetchAgenda,
+  } = useReportesAgendaProduccion(hoyISO, finAgendaISO);
 
   const { formatDual } = useCurrency();
 
@@ -86,7 +116,16 @@ export const ReportesScreen = ({ navigation }) => {
     } finally {
       setRefreshing(false);
     }
-  }, [refetchProd, refetchMermas, refetchTraz, refetchBalance, refetchHistorial, refetchAgenda, refetchCierre, isAdmin]);
+  }, [
+    refetchProd,
+    refetchMermas,
+    refetchTraz,
+    refetchBalance,
+    refetchHistorial,
+    refetchAgenda,
+    refetchCierre,
+    isAdmin,
+  ]);
 
   const produccion = rawProd || {};
   const mermas = rawMermas || {};
@@ -96,21 +135,59 @@ export const ReportesScreen = ({ navigation }) => {
   const agenda = rawAgenda || {};
   const historial = Array.isArray(rawHistorial)
     ? rawHistorial
-    : (rawHistorial?.pedidos || []);
+    : rawHistorial?.pedidos || [];
 
   const porMetodoCierre = Array.isArray(cierre.por_metodo) ? cierre.por_metodo : [];
   const pagosCierre = Array.isArray(cierre.pagos) ? cierre.pagos : [];
+  const maxMetodoUsd = Math.max(
+    1,
+    ...porMetodoCierre.map((m) => parseFloat(m.total_usd || 0) || 0),
+  );
+
   const diasAgenda = Array.isArray(agenda.dias) ? agenda.dias : [];
-  const insumosAgenda = Array.isArray(agenda.insumos_consolidados) ? agenda.insumos_consolidados : [];
-  const insumosFaltantesCount = insumosAgenda.filter((ins) => parseFloat(ins.faltante || 0) > 0).length;
+  const insumosAgenda = Array.isArray(agenda.insumos_consolidados)
+    ? agenda.insumos_consolidados
+    : [];
+  const insumosFaltantesCount = insumosAgenda.filter(
+    (ins) => ins.suficiente === false || parseFloat(ins.faltante || 0) > 0,
+  ).length;
 
   const recetasProd = Object.entries(produccion.producidosPorReceta || {}).sort(
     (a, b) => b[1] - a[1],
   );
-  const maxProd = Math.max(1, ...recetasProd.map((r) => r[1]));
+  const maxProd = Math.max(1, ...recetasProd.map((r) => Number(r[1]) || 0));
 
   const lotesVencidos = Array.isArray(mermas.lotes) ? mermas.lotes : [];
   const registrosTraz = Array.isArray(trazabilidad.registros) ? trazabilidad.registros : [];
+
+  const totalAbonadoNum = parseFloat(balance.totalAbonado || 0) || 0;
+  const pendienteNum = parseFloat(balance.balancePendiente || 0) || 0;
+  const totalVentasNum =
+    balance.totalVentas != null
+      ? parseFloat(balance.totalVentas || 0) || 0
+      : totalAbonadoNum + pendienteNum;
+  const maxBalanceNum = Math.max(1, totalVentasNum, totalAbonadoNum, pendienteNum);
+
+  const balanceBars = [
+    {
+      label: "Ventas Totales",
+      amount: totalVentasNum,
+      color: colors.primaryContainer,
+      textColor: colors.primary,
+    },
+    {
+      label: "Cobrado",
+      amount: totalAbonadoNum,
+      color: colors.tertiary,
+      textColor: colors.tertiary,
+    },
+    {
+      label: "Por Cobrar",
+      amount: pendienteNum,
+      color: colors.error,
+      textColor: colors.error,
+    },
+  ];
 
   return (
     <ScreenWrapper>
@@ -136,17 +213,16 @@ export const ReportesScreen = ({ navigation }) => {
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>Reportes y Auditoría</Text>
-            <Text style={styles.subtitle}>Producción, mermas e historial FEFO/FIFO</Text>
+            <Text style={styles.subtitle}>Producción, caja, mermas y trazabilidad FEFO</Text>
           </View>
         </View>
 
-        {/* Barra horizontal de pestañas */}
+        {/* Tabs Pill */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          style={styles.tabsContainer}
           contentContainerStyle={styles.tabsContent}
         >
           {tabs.map((t) => {
@@ -175,57 +251,92 @@ export const ReportesScreen = ({ navigation }) => {
         {/* TAB 1: PRODUCCIÓN */}
         {activeTab === "produccion" && (
           <FadeInView key="produccion" style={styles.tabBody}>
-            <View style={styles.kpiRow}>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiValue}>{produccion.totalProducido ?? 0}</Text>
-                <Text style={styles.kpiLabel}>Unidades Producidas</Text>
-                <Text style={styles.kpiSub}>Listo · Cocina · Entregado</Text>
+            <View style={styles.kpiRowCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.kpiLabelUpper}>Unidades producidas</Text>
+                <Text style={styles.kpiHeroVal}>{produccion.totalProducido ?? 0}</Text>
+                <Text style={styles.kpiSub}>En cocina · Listo · Entregado</Text>
+              </View>
+              <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg1 }]}>
+                <MaterialIcons name="bar-chart" size={22} color={colors.metricText1} />
               </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Producción por Receta</Text>
-            {loadingProd ? (
-              <View style={styles.skeletonList}>
-                <SkeletonBox height={58} radius={borderRadius.md} />
-                <SkeletonBox height={58} radius={borderRadius.md} />
-                <SkeletonBox height={58} radius={borderRadius.md} />
-              </View>
-            ) : recetasProd.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <MaterialIcons name="cake" size={36} color={colors.outline} />
-                <Text style={styles.emptyText}>Aún no hay producción registrada.</Text>
-              </View>
-            ) : (
-              recetasProd.map(([nombre, cantidad]) => {
-                const porcentaje = Math.round((cantidad / maxProd) * 100);
-                return (
-                  <View key={nombre} style={styles.barItemCard}>
-                    <View style={styles.barItemHeader}>
-                      <Text style={styles.barItemName}>{nombre}</Text>
-                      <Text style={styles.barItemCount}>{cantidad} uds</Text>
-                    </View>
-                    <View style={styles.barBg}>
-                      <View style={[styles.barFill, { width: `${porcentaje}%` }]} />
-                    </View>
-                  </View>
-                );
-              })
-            )}
+            <View style={styles.surfaceCard}>
+              <Text style={styles.cardSectionTitle}>Producción por receta</Text>
+              {loadingProd ? (
+                <View style={styles.skeletonList}>
+                  <SkeletonBox height={54} radius={borderRadius.lg} />
+                  <SkeletonBox height={54} radius={borderRadius.lg} />
+                  <SkeletonBox height={54} radius={borderRadius.lg} />
+                </View>
+              ) : recetasProd.length === 0 ? (
+                <View style={styles.emptyBox}>
+                  <MaterialIcons name="cake" size={32} color={colors.outline} />
+                  <Text style={styles.emptyText}>Aún no hay producción registrada.</Text>
+                </View>
+              ) : (
+                <View style={styles.barsList}>
+                  {recetasProd.map(([nombre, cantidad]) => {
+                    const cantNum = Number(cantidad) || 0;
+                    const pct = Math.max(6, Math.round((cantNum / maxProd) * 100));
+                    return (
+                      <View key={nombre} style={styles.barRow}>
+                        <View style={styles.barRowTop}>
+                          <Text style={styles.barItemName} numberOfLines={1}>
+                            {nombre}
+                          </Text>
+                          <Text style={styles.barItemCount}>{cantNum} uds</Text>
+                        </View>
+                        <View style={styles.barTrack}>
+                          <View style={[styles.barFill, { width: `${pct}%` }]} />
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
           </FadeInView>
         )}
 
-        {/* TAB: AGENDA DE PRODUCCIÓN (PRÓXIMOS 7 DÍAS) */}
+        {/* TAB 2: AGENDA */}
         {activeTab === "agenda" && (
           <FadeInView key="agenda" style={styles.tabBody}>
+            <View style={styles.agendaFilterBar}>
+              <View style={styles.agendaRangeRow}>
+                {AGENDA_RANGOS.map((r) => {
+                  const active = agendaDias === r.dias;
+                  return (
+                    <PressableScale
+                      key={r.dias}
+                      style={[styles.rangeChip, active && styles.rangeChipActive]}
+                      onPress={() => setAgendaDias(r.dias)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        style={[styles.rangeChipText, active && styles.rangeChipTextActive]}
+                      >
+                        {r.label}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+              <Text style={styles.agendaRangeDate}>
+                {agenda.fecha_inicio || hoyISO} → {agenda.fecha_fin || finAgendaISO}
+              </Text>
+            </View>
+
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Pedidos programados</Text>
                 <Text style={styles.kpiValue}>{agenda.total_pedidos ?? 0}</Text>
-                <Text style={styles.kpiLabel}>Pedidos (7 días)</Text>
-                <Text style={styles.kpiSub}>
-                  {agenda.fecha_inicio || hoyISO} al {agenda.fecha_fin || finAgendaISO}
-                </Text>
+                <Text style={styles.kpiSub}>Próximos {agendaDias}d</Text>
               </View>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Insumos faltantes</Text>
                 <Text
                   style={[
                     styles.kpiValue,
@@ -234,85 +345,93 @@ export const ReportesScreen = ({ navigation }) => {
                 >
                   {insumosFaltantesCount}
                 </Text>
-                <Text style={styles.kpiLabel}>Insumos Faltantes</Text>
                 <Text style={styles.kpiSub}>
                   {insumosFaltantesCount > 0 ? "Requiere reposición" : "Stock suficiente"}
                 </Text>
               </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Pedidos por Fecha de Entrega</Text>
+            <Text style={styles.sectionTitle}>Pedidos por fecha de entrega</Text>
             {loadingAgenda ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={76} radius={borderRadius.md} />
-                <SkeletonBox height={76} radius={borderRadius.md} />
+                <SkeletonBox height={76} radius={borderRadius.lg} />
+                <SkeletonBox height={76} radius={borderRadius.lg} />
               </View>
             ) : diasAgenda.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="event-available" size={36} color={colors.outline} />
-                <Text style={styles.emptyText}>No hay pedidos programados para los próximos 7 días.</Text>
+                <MaterialIcons name="event-available" size={34} color={colors.outline} />
+                <Text style={styles.emptyText}>
+                  No hay pedidos programados en este rango de fechas.
+                </Text>
               </View>
             ) : (
               diasAgenda.map((dia) => {
                 const pedidosDia = Array.isArray(dia.pedidos) ? dia.pedidos : [];
                 return (
-                  <View key={dia.fecha} style={styles.agendaDayBlock}>
+                  <View key={dia.fecha} style={styles.surfaceCard}>
                     <View style={styles.agendaDayHeader}>
-                      <MaterialIcons name="calendar-today" size={14} color={colors.primary} />
+                      <MaterialIcons name="calendar-today" size={15} color={colors.primary} />
                       <Text style={styles.agendaDayTitle}>{dia.fecha}</Text>
-                      <Text style={styles.agendaDayCount}>
-                        {pedidosDia.length} {pedidosDia.length === 1 ? "pedido" : "pedidos"}
-                      </Text>
+                      <Badge label={`${pedidosDia.length}`} variant="default" />
                     </View>
-                    {pedidosDia.map((p) => {
-                      const items = Array.isArray(p.items) ? p.items : [];
-                      return (
-                        <TouchableOpacity
-                          key={p.id_pedido}
-                          style={styles.agendaPedidoCard}
-                          onPress={() => navigation.navigate("DetallePedido", { pedidoId: p.id_pedido })}
-                          activeOpacity={0.7}
-                        >
-                          <View style={styles.agendaPedidoTop}>
-                            <Text style={styles.agendaPedidoTitle}>
-                              Pedido #{p.id_pedido} · {p.cliente || "Cliente general"}
+                    <View style={styles.listGap}>
+                      {pedidosDia.map((p) => {
+                        const cli =
+                          typeof p.cliente === "string"
+                            ? p.cliente
+                            : p.cliente
+                              ? `${p.cliente.nombre || ""} ${p.cliente.apellido || ""}`.trim()
+                              : "Cliente general";
+                        return (
+                          <TouchableOpacity
+                            key={p.id_pedido}
+                            style={styles.agendaPedidoCard}
+                            onPress={() =>
+                              navigation.navigate("DetallePedido", { pedidoId: p.id_pedido })
+                            }
+                            activeOpacity={0.7}
+                          >
+                            <View style={styles.agendaPedidoTop}>
+                              <Text style={styles.agendaPedidoTitle} numberOfLines={1}>
+                                #{p.id_pedido} · {cli}
+                              </Text>
+                              <Text style={styles.agendaPedidoEstado}>
+                                {p.estado_entrega || "—"}
+                              </Text>
+                            </View>
+                            <Text style={styles.agendaPedidoTotal}>
+                              {formatDual(p.costo_total || 0)}
                             </Text>
-                            <Text style={styles.agendaPedidoEstado}>{p.estado_entrega || "—"}</Text>
-                          </View>
-                          {items.length > 0 ? (
-                            <Text style={styles.agendaPedidoItems} numberOfLines={2}>
-                              {items
-                                .map((it) => `${it.cantidad ?? it.porciones ?? 1}x ${it.receta || it.nombre_receta || "Receta"}`)
-                                .join(" · ")}
-                            </Text>
-                          ) : null}
-                          <Text style={styles.agendaPedidoTotal}>
-                            {formatDual(p.costo_total || 0)}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
                   </View>
                 );
               })
             )}
 
-            <Text style={styles.sectionTitle}>Insumos Consolidados</Text>
+            <Text style={styles.sectionTitle}>Explosión consolidada de insumos</Text>
             {loadingAgenda ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={64} radius={borderRadius.md} />
-                <SkeletonBox height={64} radius={borderRadius.md} />
+                <SkeletonBox height={64} radius={borderRadius.lg} />
               </View>
             ) : insumosAgenda.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="inventory-2" size={36} color={colors.outline} />
+                <MaterialIcons name="inventory-2" size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Sin insumos consolidados para el período.</Text>
               </View>
             ) : (
               insumosAgenda.map((ins, idx) => {
                 const faltante = parseFloat(ins.faltante || 0);
+                const requerido = parseFloat(ins.requerido || 0);
+                const disponible = parseFloat(ins.disponible || 0);
                 const falta = faltante > 0 || ins.suficiente === false;
                 const unit = ins.unidad_medida || "";
+                const covPct =
+                  requerido > 0
+                    ? Math.min(100, Math.max(4, Math.round((disponible / requerido) * 100)))
+                    : 100;
                 return (
                   <View
                     key={ins.id_ingrediente || idx}
@@ -325,18 +444,32 @@ export const ReportesScreen = ({ navigation }) => {
                           size={16}
                           color={falta ? colors.error : colors.tertiary}
                         />
-                        <Text style={styles.insumoName}>{ins.nombre_ing}</Text>
+                        <Text style={styles.insumoName} numberOfLines={1}>
+                          {ins.nombre_ing}
+                        </Text>
                       </View>
-                      <Text style={[styles.insumoStatus, falta ? styles.insumoStatusErr : styles.insumoStatusOk]}>
-                        {falta ? `Falta ${faltante} ${unit}` : "Suficiente"}
-                      </Text>
+                      <Badge
+                        label={falta ? `Falta ${faltante} ${unit}` : "Suficiente"}
+                        variant={falta ? "critical" : "success"}
+                      />
+                    </View>
+                    <View style={styles.barTrack}>
+                      <View
+                        style={[
+                          styles.barFill,
+                          {
+                            width: `${covPct}%`,
+                            backgroundColor: falta ? colors.error : colors.tertiary,
+                          },
+                        ]}
+                      />
                     </View>
                     <View style={styles.insumoMetrics}>
                       <Text style={styles.insumoMeta}>
-                        Requerido: {parseFloat(ins.requerido || 0)} {unit}
+                        Req: {requerido} {unit}
                       </Text>
                       <Text style={styles.insumoMeta}>
-                        Disponible: {parseFloat(ins.disponible || 0)} {unit}
+                        Disp: {disponible} {unit}
                       </Text>
                     </View>
                   </View>
@@ -346,79 +479,102 @@ export const ReportesScreen = ({ navigation }) => {
           </FadeInView>
         )}
 
-        {/* TAB: CIERRE DE CAJA (SOLO ADMIN / DESARROLLADOR) */}
+        {/* TAB 3: CIERRE DE CAJA */}
         {activeTab === "cierre" && isAdmin && (
           <FadeInView key="cierre" style={styles.tabBody}>
-            <View style={styles.revenueCard}>
-              <Text style={styles.revenueLabel}>Recaudado Hoy ({cierre.fecha || hoyISO})</Text>
-              <Text style={styles.revenueValue} numberOfLines={2} adjustsFontSizeToFit>
-                {formatDual(cierre.total_usd || 0)}
-              </Text>
-              {parseFloat(cierre.total_bs_estimado || 0) > 0 ? (
-                <Text style={styles.cierreBsSub}>
-                  Estimado BCV: Bs {parseFloat(cierre.total_bs_estimado || 0).toFixed(2)}
+            <View style={styles.kpiRowCard}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.kpiLabelUpper}>Recaudado hoy ({cierre.fecha || hoyISO})</Text>
+                <Text style={styles.kpiHeroVal} numberOfLines={2} adjustsFontSizeToFit>
+                  {formatDual(cierre.total_usd || 0)}
                 </Text>
-              ) : null}
-            </View>
-
-            <View style={styles.kpiRow}>
-              <View style={styles.kpiCard}>
-                <Text style={styles.kpiValue}>{cierre.cantidad_pagos ?? pagosCierre.length}</Text>
-                <Text style={styles.kpiLabel}>Pagos Registrados</Text>
-                <Text style={styles.kpiSub}>Cierre diario VET</Text>
+                {parseFloat(cierre.total_bs_estimado || 0) > 0 ? (
+                  <Text style={styles.kpiSub}>
+                    Estimado BCV: Bs {parseFloat(cierre.total_bs_estimado || 0).toFixed(2)}
+                  </Text>
+                ) : null}
+              </View>
+              <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg4 }]}>
+                <MaterialIcons name="point-of-sale" size={22} color={colors.metricText4} />
               </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Desglose por Método y Moneda</Text>
+            <View style={styles.kpiGrid}>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Pagos registrados</Text>
+                <Text style={styles.kpiValue}>
+                  {cierre.cantidad_pagos ?? pagosCierre.length}
+                </Text>
+                <Text style={styles.kpiSub}>Movimientos del día</Text>
+              </View>
+              <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Métodos activos</Text>
+                <Text style={styles.kpiValue}>{porMetodoCierre.length}</Text>
+                <Text style={styles.kpiSub}>Canales de cobro</Text>
+              </View>
+            </View>
+
+            <Text style={styles.sectionTitle}>Desglose por método y moneda</Text>
             {loadingCierre ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={60} radius={borderRadius.md} />
-                <SkeletonBox height={60} radius={borderRadius.md} />
+                <SkeletonBox height={64} radius={borderRadius.lg} />
+                <SkeletonBox height={64} radius={borderRadius.lg} />
               </View>
             ) : porMetodoCierre.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="point-of-sale" size={36} color={colors.outline} />
+                <MaterialIcons name="point-of-sale" size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>No se han registrado pagos el día de hoy.</Text>
               </View>
             ) : (
-              porMetodoCierre.map((m, idx) => (
-                <View key={`${m.metodo_pago}_${m.moneda}_${idx}`} style={styles.cierreMethodCard}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.cierreMethodName}>
-                      {m.metodo_pago || "Método"} · {m.moneda || "USD"}
-                    </Text>
-                    <Text style={styles.cierreMethodMeta}>
-                      {m.cantidad ?? 0} {m.cantidad === 1 ? "pago" : "pagos"}
-                    </Text>
+              porMetodoCierre.map((m, idx) => {
+                const usdVal = parseFloat(m.total_usd || 0) || 0;
+                const pct = Math.max(6, Math.round((usdVal / maxMetodoUsd) * 100));
+                return (
+                  <View
+                    key={`${m.metodo_pago}_${m.moneda}_${idx}`}
+                    style={styles.cierreMethodCard}
+                  >
+                    <View style={styles.cierreTopRow}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.cierreMethodName}>
+                          {m.metodo_pago || "Método"} · {m.moneda || "USD"}
+                        </Text>
+                        <Text style={styles.cierreMethodMeta}>
+                          {m.cantidad ?? 0} {m.cantidad === 1 ? "pago" : "pagos"}
+                        </Text>
+                      </View>
+                      <View style={styles.cierreMethodRight}>
+                        <Text style={styles.cierreMethodOrig}>
+                          {formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD")}
+                        </Text>
+                        {m.moneda && m.moneda !== "USD" ? (
+                          <Text style={styles.cierreMethodUsd}>
+                            ≈ ${usdVal.toFixed(2)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={styles.barTrack}>
+                      <View style={[styles.barFill, { width: `${pct}%` }]} />
+                    </View>
                   </View>
-                  <View style={styles.cierreMethodRight}>
-                    <Text style={styles.cierreMethodOrig}>
-                      {formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD")}
-                    </Text>
-                    {m.moneda && m.moneda !== "USD" ? (
-                      <Text style={styles.cierreMethodUsd}>
-                        ≈ ${parseFloat(m.total_usd || 0).toFixed(2)}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              ))
+                );
+              })
             )}
 
-            <Text style={styles.sectionTitle}>Pagos del Día ({pagosCierre.length})</Text>
+            <Text style={styles.sectionTitle}>Pagos del día ({pagosCierre.length})</Text>
             {loadingCierre ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={60} radius={borderRadius.md} />
-                <SkeletonBox height={60} radius={borderRadius.md} />
+                <SkeletonBox height={60} radius={borderRadius.lg} />
               </View>
             ) : pagosCierre.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="payments" size={36} color={colors.outline} />
+                <MaterialIcons name="payments" size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Sin movimientos de caja registrados hoy.</Text>
               </View>
             ) : (
               pagosCierre.map((p, idx) => (
-                <View key={p.id_pago || idx} style={styles.cierreMethodCard}>
+                <View key={p.id_pago || idx} style={styles.cierrePagoRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cierreMethodName}>
                       {p.id_pedido ? `Pedido #${p.id_pedido} · ` : ""}
@@ -446,44 +602,46 @@ export const ReportesScreen = ({ navigation }) => {
           </FadeInView>
         )}
 
-        {/* TAB 2: MERMAS */}
+        {/* TAB 4: MERMAS */}
         {activeTab === "mermas" && (
           <FadeInView key="mermas" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Lotes vencidos</Text>
                 <Text style={[styles.kpiValue, { color: colors.error }]}>
                   {mermas.totalLotesVencidos ?? 0}
                 </Text>
-                <Text style={styles.kpiLabel}>Lotes Vencidos</Text>
                 <Text style={styles.kpiSub}>Con stock actual</Text>
               </View>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Cantidad perdida</Text>
                 <Text style={[styles.kpiValue, { color: colors.error }]}>
                   {parseFloat(mermas.mermaTotal ?? 0)}
                 </Text>
-                <Text style={styles.kpiLabel}>Cantidad Perdida</Text>
                 <Text style={styles.kpiSub}>Unidades en riesgo</Text>
               </View>
             </View>
 
             <View style={styles.valueAtRiskBox}>
-              <Text style={styles.valueAtRiskLabel}>Valor Financiero en Riesgo</Text>
+              <Text style={styles.valueAtRiskLabel}>Valor financiero en riesgo</Text>
               <Text style={styles.valueAtRiskAmount} numberOfLines={2} adjustsFontSizeToFit>
                 {formatDual(mermas.mermaValorEstimado || 0)}
               </Text>
               <Text style={styles.valueAtRiskSub}>Según precio de compra de los lotes</Text>
             </View>
 
-            <Text style={styles.sectionTitle}>Detalle de Lotes Vencidos (FEFO)</Text>
+            <Text style={styles.sectionTitle}>Detalle de lotes vencidos (FEFO)</Text>
             {loadingMermas ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={58} radius={borderRadius.md} />
-                <SkeletonBox height={58} radius={borderRadius.md} />
+                <SkeletonBox height={58} radius={borderRadius.lg} />
+                <SkeletonBox height={58} radius={borderRadius.lg} />
               </View>
             ) : lotesVencidos.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="verified" size={36} color={colors.tertiary} />
-                <Text style={styles.emptyText}>Sin mermas: ningún lote vencido con stock disponible.</Text>
+                <MaterialIcons name="verified" size={34} color={colors.tertiary} />
+                <Text style={styles.emptyText}>
+                  Sin mermas: ningún lote vencido tiene stock disponible.
+                </Text>
               </View>
             ) : (
               lotesVencidos.map((l) => (
@@ -505,23 +663,24 @@ export const ReportesScreen = ({ navigation }) => {
           </FadeInView>
         )}
 
-        {/* TAB 3: TRAZABILIDAD FEFO */}
+        {/* TAB 5: FEFO (TRAZABILIDAD) */}
         {activeTab === "trazabilidad" && (
           <FadeInView key="trazabilidad" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Consumos FIFO</Text>
                 <Text style={styles.kpiValue}>{trazabilidad.totalRegistros ?? 0}</Text>
-                <Text style={styles.kpiLabel}>Descuentos FIFO</Text>
-                <Text style={styles.kpiSub}>Pedidos procesados</Text>
+                <Text style={styles.kpiSub}>Registros</Text>
               </View>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Consumido</Text>
                 <Text style={styles.kpiValue}>
                   {parseFloat(trazabilidad.totalConsumido ?? 0)}
                 </Text>
-                <Text style={styles.kpiLabel}>Uds Consumidas</Text>
-                <Text style={styles.kpiSub}>Materia prima usada</Text>
+                <Text style={styles.kpiSub}>Unidades</Text>
               </View>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Violaciones</Text>
                 <Text
                   style={[
                     styles.kpiValue,
@@ -535,22 +694,21 @@ export const ReportesScreen = ({ navigation }) => {
                 >
                   {trazabilidad.violacionesFEFO ?? 0}
                 </Text>
-                <Text style={styles.kpiLabel}>Violaciones FEFO</Text>
-                <Text style={styles.kpiSub}>Lote no más antiguo</Text>
+                <Text style={styles.kpiSub}>FEFO</Text>
               </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Últimos Descuentos por Pedido (Auditoría)</Text>
+            <Text style={styles.sectionTitle}>Últimos descuentos por pedido</Text>
             {loadingTraz ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={68} radius={borderRadius.md} />
-                <SkeletonBox height={68} radius={borderRadius.md} />
+                <SkeletonBox height={68} radius={borderRadius.lg} />
+                <SkeletonBox height={68} radius={borderRadius.lg} />
               </View>
             ) : registrosTraz.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="history" size={36} color={colors.outline} />
+                <MaterialIcons name="history" size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>
-                  Sin consumos registrados aún: se generan automáticamente al pasar un pedido a "En Cocina".
+                  Los consumos FEFO se registran al pasar un pedido a "En Cocina".
                 </Text>
               </View>
             ) : (
@@ -567,10 +725,12 @@ export const ReportesScreen = ({ navigation }) => {
                   </View>
                   <View style={styles.trazItemBottom}>
                     <Text style={styles.trazItemMeta}>
-                      Lote #{r.lote?.id_lote ?? "?"} · venc. {r.lote?.fecha_venc ? String(r.lote.fecha_venc).slice(0, 10) : "?"}
+                      Lote #{r.lote?.id_lote ?? "?"} · venc.{" "}
+                      {r.lote?.fecha_venc ? String(r.lote.fecha_venc).slice(0, 10) : "?"}
                     </Text>
                     <Text style={styles.trazItemMeta}>
-                      {r.pedido ? `Pedido #${r.pedido.id_pedido}` : "Ajuste"} · {String(r.fecha_consumo || "").slice(0, 10)}
+                      {r.pedido ? `Pedido #${r.pedido.id_pedido}` : "Ajuste"} ·{" "}
+                      {String(r.fecha_consumo || "").slice(0, 10)}
                     </Text>
                   </View>
                   {!r.fefo && (
@@ -588,42 +748,103 @@ export const ReportesScreen = ({ navigation }) => {
           </FadeInView>
         )}
 
-        {/* TAB 4: BALANCE */}
+        {/* TAB 6: BALANCE */}
         {activeTab === "balance" && (
           <FadeInView key="balance" style={styles.tabBody}>
-            <View style={styles.revenueCard}>
-              <Text style={styles.revenueLabel}>Ingresos Totales Cobrados</Text>
-              <Text style={styles.revenueValue} numberOfLines={2} adjustsFontSizeToFit>
-                {formatDual(balance.totalAbonado || 0)}
-              </Text>
-            </View>
-
-            <View style={styles.kpiRow}>
-              <View style={[styles.kpiCard, { borderColor: `${colors.error}40` }]}>
-                <Text
-                  style={[styles.kpiValue, { color: colors.error }]}
-                  numberOfLines={2}
-                  adjustsFontSizeToFit
-                >
-                  {formatDual(balance.balancePendiente || 0)}
-                </Text>
-                <Text style={styles.kpiLabel}>Pendiente por Cobrar</Text>
-                <Text style={styles.kpiSub}>Pedidos abonados o pendientes</Text>
+            {loadingBalance ? (
+              <View style={styles.skeletonList}>
+                <SkeletonBox height={86} radius={borderRadius.xl} />
+                <SkeletonBox height={140} radius={borderRadius.xl} />
               </View>
-            </View>
+            ) : (
+              <>
+                <View style={styles.kpiRowCard}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.kpiLabelUpper}>Ventas totales</Text>
+                    <Text style={styles.kpiHeroVal} numberOfLines={2} adjustsFontSizeToFit>
+                      {formatDual(totalVentasNum)}
+                    </Text>
+                  </View>
+                  <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg1 }]}>
+                    <MaterialIcons
+                      name="account-balance-wallet"
+                      size={22}
+                      color={colors.metricText1}
+                    />
+                  </View>
+                </View>
+
+                <View style={styles.kpiGrid}>
+                  <View style={styles.kpiCard}>
+                    <Text style={styles.kpiLabelUpper}>Cobrado</Text>
+                    <Text
+                      style={[styles.kpiValueDual, { color: colors.tertiary }]}
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                    >
+                      {formatDual(totalAbonadoNum)}
+                    </Text>
+                  </View>
+                  <View style={styles.kpiCard}>
+                    <Text style={styles.kpiLabelUpper}>Por cobrar</Text>
+                    <Text
+                      style={[styles.kpiValueDual, { color: colors.error }]}
+                      numberOfLines={2}
+                      adjustsFontSizeToFit
+                    >
+                      {formatDual(pendienteNum)}
+                    </Text>
+                  </View>
+                </View>
+
+                {/* Barras visuales comparativas de Balance */}
+                <View style={styles.surfaceCard}>
+                  <Text style={styles.cardSectionTitle}>Comparativa financiera</Text>
+                  <View style={styles.barsList}>
+                    {balanceBars.map((b) => {
+                      const pct =
+                        b.amount > 0
+                          ? Math.max(6, Math.round((b.amount / maxBalanceNum) * 100))
+                          : 0;
+                      return (
+                        <View key={b.label} style={styles.barRow}>
+                          <View style={styles.barRowTop}>
+                            <Text style={styles.barItemName}>{b.label}</Text>
+                            <Text style={[styles.barItemCount, { color: b.textColor }]}>
+                              {formatDual(b.amount)}
+                            </Text>
+                          </View>
+                          <View style={styles.barTrack}>
+                            {pct > 0 ? (
+                              <View
+                                style={[
+                                  styles.barFill,
+                                  { width: `${pct}%`, backgroundColor: b.color },
+                                ]}
+                              />
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </View>
+              </>
+            )}
           </FadeInView>
         )}
 
-        {/* TAB 5: HISTORIAL DE PEDIDOS */}
+        {/* TAB 7: HISTORIAL */}
         {activeTab === "historial" && (
           <FadeInView key="historial" style={styles.tabBody}>
             <View style={styles.kpiGrid}>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Entregados</Text>
                 <Text style={styles.kpiValue}>{historial.length}</Text>
-                <Text style={styles.kpiLabel}>Pedidos Entregados</Text>
                 <Text style={styles.kpiSub}>Historial completo</Text>
               </View>
               <View style={styles.kpiCard}>
+                <Text style={styles.kpiLabelUpper}>Valor entregado</Text>
                 <Text style={styles.kpiValueDual} numberOfLines={2} adjustsFontSizeToFit>
                   {formatDual(
                     historial.reduce(
@@ -632,40 +853,44 @@ export const ReportesScreen = ({ navigation }) => {
                     ),
                   )}
                 </Text>
-                <Text style={styles.kpiLabel}>Valor Entregado</Text>
-                <Text style={styles.kpiSub}>Suma de pedidos</Text>
               </View>
             </View>
 
-            <Text style={styles.sectionTitle}>Historial de Pedidos</Text>
+            <Text style={styles.sectionTitle}>Pedidos entregados</Text>
             {loadingHistorial ? (
               <View style={styles.skeletonList}>
-                <SkeletonBox height={64} radius={borderRadius.md} />
-                <SkeletonBox height={64} radius={borderRadius.md} />
+                <SkeletonBox height={64} radius={borderRadius.lg} />
+                <SkeletonBox height={64} radius={borderRadius.lg} />
               </View>
             ) : historial.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="receipt-long" size={36} color={colors.outline} />
+                <MaterialIcons name="receipt-long" size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Aún no hay pedidos entregados.</Text>
               </View>
             ) : (
               historial.map((p) => (
-                <View key={p.id_pedido} style={styles.histItemCard}>
+                <TouchableOpacity
+                  key={p.id_pedido}
+                  style={styles.histItemCard}
+                  onPress={() =>
+                    navigation.navigate("DetallePedido", { pedidoId: p.id_pedido })
+                  }
+                  activeOpacity={0.7}
+                >
                   <View style={{ flex: 1 }}>
                     <Text style={styles.histItemTitle}>
                       Pedido #{p.id_pedido} · {p.Cliente?.nombre || "Cliente general"}{" "}
                       {p.Cliente?.apellido || ""}
                     </Text>
                     <Text style={styles.histItemMeta}>
-                      Entrega:{" "}
-                      {p.fecha_entrega ? String(p.fecha_entrega).slice(0, 10) : "—"} · Pago:{" "}
-                      {p.estado_pago || "—"}
+                      Entrega: {p.fecha_entrega ? String(p.fecha_entrega).slice(0, 10) : "—"} ·
+                      Pago: {p.estado_pago || "—"}
                     </Text>
                   </View>
                   <Text style={styles.histItemTotal} numberOfLines={2}>
                     {formatDual(p.costo_total || 0)}
                   </Text>
-                </View>
+                </TouchableOpacity>
               ))
             )}
           </FadeInView>
@@ -675,322 +900,488 @@ export const ReportesScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingTop: 4,
-    marginBottom: spacing.xs,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: "center",
-    alignItems: "flex-start",
-  },
-  title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
-  subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
-  tabsContainer: { marginVertical: 4 },
-  tabsContent: { gap: 6 },
-  tabBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  tabBtnActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primaryContainer,
-  },
-  tabText: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, fontSize: 12, color: colors.onSurfaceVariant },
-  tabTextActive: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
-  tabBody: { gap: spacing.md },
-  skeletonList: { gap: spacing.xs },
-  sectionTitle: {
-    ...typography.labelBold,
-    color: colors.primary,
-    fontSize: 12,
-    textTransform: "uppercase",
-    marginTop: spacing.xs,
-  },
-  kpiRow: { flexDirection: "row", gap: spacing.sm },
-  kpiGrid: { flexDirection: "row", gap: spacing.xs },
-  kpiCard: {
-    flex: 1,
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    alignItems: "center",
-    gap: 2,
-  },
-  kpiValue: { ...typography.headlineMd, ...tabularNums, fontSize: 20, color: colors.primary, textAlign: "center" },
-  kpiValueDual: { ...typography.titleSm, ...tabularNums, fontSize: 15, color: colors.primary, textAlign: "center" },
-  kpiLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.onSurface, fontSize: 11 },
-  kpiSub: { ...typography.metadata, fontSize: 10, color: colors.onSurfaceVariant, textAlign: "center" },
-  barItemCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: 6,
-  },
-  barItemHeader: { flexDirection: "row", justifyContent: "space-between" },
-  barItemName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface, flex: 1 },
-  barItemCount: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 13 },
-  barBg: {
-    height: 8,
-    borderRadius: borderRadius.full,
-    backgroundColor: `${colors.primaryContainer}30`,
-    overflow: "hidden",
-  },
-  barFill: {
-    height: "100%",
-    backgroundColor: colors.primaryContainer,
-    borderRadius: borderRadius.full,
-  },
-  valueAtRiskBox: {
-    backgroundColor: "rgba(255,82,82,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(255,82,82,0.25)",
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    alignItems: "center",
-    gap: 2,
-  },
-  valueAtRiskLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.error, textTransform: "uppercase" },
-  valueAtRiskAmount: { ...typography.headlineMd, ...tabularNums, color: colors.error, fontSize: 18 },
-  valueAtRiskSub: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  mermaItemCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: 10,
-    backgroundColor: "rgba(255,138,128,0.08)",
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: "rgba(255,138,128,0.2)",
-  },
-  mermaItemName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  mermaItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  mermaItemQty: { ...typography.labelBold, ...tabularNums, color: colors.error, fontSize: 13 },
-  trazItemCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: 10,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: 4,
-  },
-  trazItemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  trazQtyRow: { flexDirection: "row", alignItems: "center", gap: 4 },
-  trazItemIng: { ...typography.bodySm, color: colors.onSurface },
-  trazItemQty: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 12 },
-  trazItemBottom: { flexDirection: "row", justifyContent: "space-between" },
-  trazItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  fefoAlertBox: {
-    backgroundColor: "rgba(255,82,82,0.1)",
-    padding: 6,
-    borderRadius: borderRadius.sm,
-    marginTop: 2,
-  },
-  fefoAlertText: { ...typography.metadata, fontFamily: fonts.interSemiBold, color: colors.error, fontSize: 10 },
-  revenueCard: {
-    backgroundColor: `${colors.primaryContainer}25`,
-    padding: spacing.lg,
-    borderRadius: borderRadius.xl,
-    alignItems: "center",
-    gap: 4,
-    borderWidth: 1,
-    borderColor: colors.primaryContainer,
-  },
-  revenueLabel: { ...typography.labelCaption, fontFamily: fonts.interBold, color: colors.primary, textTransform: "uppercase" },
-  revenueValue: { ...typography.headlineMd, ...tabularNums, color: colors.primary, fontSize: 24 },
-  emptyCard: {
-    padding: spacing.xl,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: 8,
-  },
-  emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: "center" },
-  histItemCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 10,
-    padding: 10,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  histItemTitle: { ...typography.bodySm, fontFamily: fonts.interBold, color: colors.onSurface },
-  histItemMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11, marginTop: 2 },
-  histItemTotal: {
-    ...typography.labelBold,
-    ...tabularNums,
-    color: colors.primary,
-    fontSize: 12,
-    flexShrink: 1,
-    maxWidth: "45%",
-    textAlign: "right",
-  },
-  cierreBsSub: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 12,
-  },
-  cierreMethodCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.sm,
-    padding: spacing.sm,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-  },
-  cierreMethodName: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-  },
-  cierreMethodMeta: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  cierreMethodRight: {
-    alignItems: "flex-end",
-  },
-  cierreMethodOrig: {
-    ...typography.labelBold,
-    color: colors.primary,
-    fontSize: 13,
-  },
-  cierreMethodUsd: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-  agendaDayBlock: {
-    gap: spacing.xs,
-  },
-  agendaDayHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 2,
-  },
-  agendaDayTitle: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-    flex: 1,
-  },
-  agendaDayCount: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-  agendaPedidoCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-    gap: 4,
-  },
-  agendaPedidoTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  agendaPedidoTitle: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-    flex: 1,
-  },
-  agendaPedidoEstado: {
-    ...typography.labelCaption,
-    color: colors.primary,
-    fontSize: 11,
-  },
-  agendaPedidoItems: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-  agendaPedidoTotal: {
-    ...typography.labelBold,
-    color: colors.primary,
-    fontSize: 12,
-  },
-  insumoCard: {
-    backgroundColor: colors.surfaceContainerLowest,
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-    gap: 4,
-  },
-  insumoCardAlert: {
-    backgroundColor: "rgba(186,26,26,0.07)",
-    borderColor: "rgba(186,26,26,0.3)",
-  },
-  insumoTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: spacing.xs,
-  },
-  insumoNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flex: 1,
-  },
-  insumoName: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    fontSize: 13,
-    flex: 1,
-  },
-  insumoStatus: {
-    ...typography.labelBold,
-    fontSize: 11,
-  },
-  insumoStatusErr: {
-    color: colors.error,
-  },
-  insumoStatusOk: {
-    color: colors.tertiary,
-  },
-  insumoMetrics: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  insumoMeta: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-  },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    content: { padding: spacing.gutter, paddingBottom: 48, gap: spacing.md },
+    headerRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingTop: 4,
+    },
+    backBtn: {
+      width: 44,
+      height: 44,
+      justifyContent: "center",
+      alignItems: "flex-start",
+    },
+    title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
+    subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },
+    tabsContent: { gap: 8, paddingVertical: 2 },
+    tabBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 14,
+      minHeight: 44,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    tabBtnActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    tabText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interSemiBold,
+      fontSize: 12.5,
+      color: colors.onSurfaceVariant,
+    },
+    tabTextActive: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
+    tabBody: { gap: spacing.sm },
+    skeletonList: { gap: spacing.xs },
+    sectionTitle: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 12,
+      textTransform: "uppercase",
+      marginTop: 4,
+    },
+    surfaceCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.md,
+      gap: 10,
+      ...(isDark ? {} : shadows.sm),
+    },
+    cardSectionTitle: {
+      ...typography.titleSm,
+      color: colors.onSurface,
+      fontSize: 15,
+    },
+    kpiRowCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      padding: spacing.md,
+      ...(isDark ? {} : shadows.sm),
+    },
+    kpiIconBox: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    kpiHeroVal: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 22,
+      marginTop: 2,
+    },
+    kpiGrid: { flexDirection: "row", gap: 8 },
+    kpiCard: {
+      flex: 1,
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: 12,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      alignItems: "center",
+      gap: 3,
+      ...(isDark ? {} : shadows.sm),
+    },
+    kpiLabelUpper: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 10.5,
+      textTransform: "uppercase",
+      textAlign: "center",
+    },
+    kpiValue: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      fontSize: 20,
+      color: colors.primary,
+      textAlign: "center",
+    },
+    kpiValueDual: {
+      ...typography.titleSm,
+      ...tabularNums,
+      fontSize: 14,
+      color: colors.primary,
+      textAlign: "center",
+    },
+    kpiSub: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontSize: 11,
+      color: colors.onSurfaceVariant,
+      textAlign: "center",
+    },
+    barsList: { gap: 10 },
+    barRow: { gap: 5 },
+    barRowTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    barItemName: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurface,
+      fontSize: 13,
+      flex: 1,
+    },
+    barItemCount: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 12.5,
+    },
+    barTrack: {
+      height: 9,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerHigh,
+      overflow: "hidden",
+    },
+    barFill: {
+      height: "100%",
+      backgroundColor: colors.primaryContainer,
+      borderRadius: borderRadius.full,
+    },
+    agendaFilterBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    agendaRangeRow: { flexDirection: "row", gap: 8 },
+    rangeChip: {
+      minHeight: 40,
+      paddingHorizontal: 14,
+      justifyContent: "center",
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    rangeChipActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    rangeChipText: {
+      ...typography.labelBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    rangeChipTextActive: { color: colors.onPrimaryContainer },
+    agendaRangeDate: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    agendaDayHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    agendaDayTitle: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 13.5,
+      flex: 1,
+    },
+    listGap: { gap: 8 },
+    agendaPedidoCard: {
+      backgroundColor: colors.surfaceContainerLow,
+      padding: 12,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 4,
+    },
+    agendaPedidoTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    agendaPedidoTitle: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13,
+      flex: 1,
+    },
+    agendaPedidoEstado: {
+      ...typography.labelCaption,
+      color: colors.primary,
+      fontSize: 11,
+    },
+    agendaPedidoTotal: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 12.5,
+    },
+    insumoCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: 12,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 6,
+    },
+    insumoCardAlert: {
+      backgroundColor: colors.errorContainer,
+      borderColor: colors.metricBorder2,
+    },
+    insumoTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    insumoNameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      flex: 1,
+    },
+    insumoName: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      fontSize: 13,
+      flex: 1,
+    },
+    insumoMetrics: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    insumoMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    cierreMethodCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: 12,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 8,
+    },
+    cierreTopRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+    },
+    cierrePagoRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: 12,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    cierreMethodName: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    cierreMethodMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+      marginTop: 2,
+    },
+    cierreMethodRight: { alignItems: "flex-end" },
+    cierreMethodOrig: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 13,
+    },
+    cierreMethodUsd: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+    },
+    valueAtRiskBox: {
+      backgroundColor: colors.errorContainer,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+      alignItems: "center",
+      gap: 3,
+    },
+    valueAtRiskLabel: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interBold,
+      color: colors.onErrorContainer,
+      textTransform: "uppercase",
+    },
+    valueAtRiskAmount: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      color: colors.onErrorContainer,
+      fontSize: 19,
+    },
+    valueAtRiskSub: {
+      ...typography.metadata,
+      color: colors.onErrorContainer,
+      fontSize: 11,
+    },
+    mermaItemCard: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 10,
+      padding: 12,
+      backgroundColor: colors.errorContainer,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.metricBorder2,
+    },
+    mermaItemName: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onErrorContainer,
+    },
+    mermaItemMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onErrorContainer,
+      fontSize: 11.5,
+    },
+    mermaItemQty: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onErrorContainer,
+      fontSize: 13,
+    },
+    trazItemCard: {
+      backgroundColor: colors.surfaceContainerLowest,
+      padding: 12,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 4,
+    },
+    trazItemTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    trazQtyRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+    trazItemIng: {
+      ...typography.bodySm,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurface,
+    },
+    trazItemQty: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 12.5,
+    },
+    trazItemBottom: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
+    trazItemMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    fefoAlertBox: {
+      backgroundColor: colors.errorContainer,
+      padding: 8,
+      borderRadius: borderRadius.md,
+      marginTop: 4,
+    },
+    fefoAlertText: {
+      ...typography.metadata,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onErrorContainer,
+      fontSize: 11,
+    },
+    emptyBox: {
+      padding: spacing.lg,
+      alignItems: "center",
+      gap: 6,
+    },
+    emptyCard: {
+      padding: spacing.xl,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 8,
+    },
+    emptyText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: "center",
+    },
+    histItemCard: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      gap: 10,
+      minHeight: 60,
+      padding: 12,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    histItemTitle: {
+      ...typography.bodySm,
+      fontFamily: fonts.interBold,
+      ...tabularNums,
+      color: colors.onSurface,
+    },
+    histItemMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+      marginTop: 2,
+    },
+    histItemTotal: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.primary,
+      fontSize: 12.5,
+      flexShrink: 1,
+      maxWidth: "45%",
+      textAlign: "right",
+    },
+  });

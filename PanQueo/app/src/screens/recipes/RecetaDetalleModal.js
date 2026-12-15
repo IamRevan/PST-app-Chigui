@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -9,8 +9,9 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../../components/ui/Modal';
-import { Button, Badge } from '../../components/ui';
-import { colors, fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { Button } from '../../components/ui';
+import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 import { useCurrency } from '../../lib/currency';
@@ -21,9 +22,12 @@ export const RecetaDetalleModal = ({
   recetaId,
   onOpenCalculadora,
 }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [receta, setReceta] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [activeTool, setActiveTool] = useState(null); // 'stock' | 'costo' | null
+  const [activeTool, setActiveTool] = useState(null);
   const [toolData, setToolData] = useState(null);
   const [toolLoading, setToolLoading] = useState(false);
 
@@ -82,7 +86,7 @@ export const RecetaDetalleModal = ({
     <SheetModal
       visible={visible}
       onClose={onClose}
-      title={receta?.nombre_receta || 'Detalle de Receta'}
+      title={receta?.nombre_receta || 'Detalle de Producto'}
     >
       {loading ? (
         <View style={styles.centerBox}>
@@ -92,26 +96,31 @@ export const RecetaDetalleModal = ({
       ) : (
         <ScrollView style={styles.container} contentContainerStyle={styles.content}>
           <View style={styles.metaRow}>
-            <Badge
-              label={`${ingredientes.length} ingredientes`}
-              variant="default"
-            />
-            <Badge
-              label={receta?.rendimiento || '1 porción'}
-              variant="success"
-            />
-            {receta?.precio_sugerido && (
-              <Badge
-                label={`Sugerido: ${format(receta.precio_sugerido)}`}
-                variant="warning"
-              />
-            )}
+            <View style={[styles.pill, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.borderWarm }]}>
+              <Text style={[styles.pillText, { color: colors.onSurfaceVariant }]}>
+                {ingredientes.length} ingredientes
+              </Text>
+            </View>
+            <View style={[styles.pill, { backgroundColor: colors.metricBg4, borderColor: colors.metricBorder4 }]}>
+              <Text style={[styles.pillText, { color: colors.metricText4 }]}>
+                {receta?.rendimiento || '1'} porción(es)
+              </Text>
+            </View>
+            {receta?.precio_sugerido ? (
+              <View style={[styles.pill, { backgroundColor: colors.metricBg1, borderColor: colors.metricBorder1 }]}>
+                <Text style={[styles.pillText, { color: colors.metricText1 }]}>
+                  Sugerido: {format(receta.precio_sugerido)}
+                </Text>
+              </View>
+            ) : null}
           </View>
 
           {receta?.instrucciones ? (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Instrucciones / Notas</Text>
-              <Text style={styles.descriptionText}>{receta.instrucciones}</Text>
+              <View style={styles.notesBox}>
+                <Text style={styles.descriptionText}>{receta.instrucciones}</Text>
+              </View>
             </View>
           ) : null}
 
@@ -142,22 +151,22 @@ export const RecetaDetalleModal = ({
             )}
           </View>
 
-          {/* Botones de acción operativa */}
           <View style={styles.toolsRow}>
             <TouchableOpacity
-              style={[styles.toolBtn, activeTool === 'stock' && styles.toolBtnActive]}
+              style={[styles.toolBtn, activeTool === 'stock' && styles.toolBtnSecondaryActive]}
               onPress={handleVerificarStock}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
             >
               <MaterialIcons
                 name="inventory"
-                size={16}
-                color={activeTool === 'stock' ? colors.white : colors.primary}
+                size={17}
+                color={activeTool === 'stock' ? colors.onPrimary : colors.primary}
               />
               <Text
                 style={[
                   styles.toolBtnText,
-                  activeTool === 'stock' && styles.toolBtnTextActive,
+                  activeTool === 'stock' && styles.toolBtnSecondaryTextActive,
                 ]}
               >
                 Verificar Stock
@@ -165,27 +174,22 @@ export const RecetaDetalleModal = ({
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.toolBtn, activeTool === 'costo' && styles.toolBtnActive]}
+              style={[styles.toolBtn, styles.toolBtnPrimary, activeTool === 'costo' && styles.toolBtnPrimaryActive]}
               onPress={handleSimularCosto}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
+              accessibilityRole="button"
             >
               <MaterialIcons
                 name="calculate"
-                size={16}
-                color={activeTool === 'costo' ? colors.white : colors.primary}
+                size={17}
+                color={colors.onPrimaryContainer}
               />
-              <Text
-                style={[
-                  styles.toolBtnText,
-                  activeTool === 'costo' && styles.toolBtnTextActive,
-                ]}
-              >
+              <Text style={[styles.toolBtnText, styles.toolBtnPrimaryText]}>
                 Simular Costo
               </Text>
             </TouchableOpacity>
           </View>
 
-          {/* Resultado de la herramienta activa */}
           {toolLoading && (
             <View style={styles.toolLoadingBox}>
               <ActivityIndicator size="small" color={colors.primary} />
@@ -195,42 +199,50 @@ export const RecetaDetalleModal = ({
 
           {!toolLoading && activeTool === 'stock' && toolData && (
             <View style={styles.resultBox}>
-              <View
-                style={[
-                  styles.stockHeaderBanner,
-                  toolData.suficiente ? styles.stockOk : styles.stockShortage,
-                ]}
-              >
-                <MaterialIcons
-                  name={toolData.suficiente ? 'check-circle' : 'error'}
-                  size={20}
-                  color={toolData.suficiente ? '#2e7d32' : colors.error}
-                />
-                <Text
-                  style={[
-                    styles.stockBannerText,
-                    toolData.suficiente ? { color: '#2e7d32' } : { color: colors.error },
-                  ]}
-                >
-                  {toolData.suficiente
-                    ? 'Stock suficiente en inventario'
-                    : 'Stock insuficiente para preparar'}
-                </Text>
-              </View>
-
-              {(toolData.detalles || []).map((d, i) => (
-                <View key={i} style={styles.stockItemRow}>
-                  <Text style={styles.stockItemName}>{d.ingrediente}</Text>
-                  <Text
+              {toolData.error ? (
+                <Text style={styles.errorText}>{toolData.error}</Text>
+              ) : (
+                <>
+                  <View
                     style={[
-                      styles.stockItemValues,
-                      d.suficiente ? styles.stockTextOk : styles.stockTextShort,
+                      styles.stockHeaderBanner,
+                      toolData.suficiente ? styles.stockOk : styles.stockShortage,
                     ]}
                   >
-                    Req: {parseFloat(d.requerido)} · Disp: {parseFloat(d.disponible)}
-                  </Text>
-                </View>
-              ))}
+                    <MaterialIcons
+                      name={toolData.suficiente ? 'check-circle' : 'error'}
+                      size={20}
+                      color={toolData.suficiente ? colors.metricText4 : colors.metricText2}
+                    />
+                    <Text
+                      style={[
+                        styles.stockBannerText,
+                        { color: toolData.suficiente ? colors.metricText4 : colors.metricText2 },
+                      ]}
+                    >
+                      {toolData.suficiente
+                        ? 'Stock suficiente para producir'
+                        : 'Stock insuficiente'}
+                    </Text>
+                  </View>
+
+                  {(toolData.detalles || []).map((d, i) => (
+                    <View key={i} style={styles.stockItemRow}>
+                      <Text style={styles.stockItemName}>
+                        {d.ingrediente || d.nombre_ing || `Ingrediente #${d.id_ingrediente}`}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.stockItemValues,
+                          { color: d.suficiente ? colors.metricText4 : colors.metricText2 },
+                        ]}
+                      >
+                        Req: {parseFloat(d.requerido ?? d.cantidad_requerida ?? 0)} · Disp: {parseFloat(d.disponible ?? 0)}
+                      </Text>
+                    </View>
+                  ))}
+                </>
+              )}
             </View>
           )}
 
@@ -247,21 +259,21 @@ export const RecetaDetalleModal = ({
                     </Text>
                   </View>
                   <View style={styles.costRow}>
-                    <Text style={styles.costLabel}>Precio mínimo sugerido (20% margen)</Text>
+                    <Text style={styles.costLabel}>Mínimo recomendado (20%)</Text>
                     <Text style={styles.costVal}>
                       {formatDual(toolData.precioMinimoRecomendado?.USD || 0)}
                     </Text>
                   </View>
                   <View style={[styles.costRow, styles.costRowHighlight]}>
                     <Text style={[styles.costLabel, styles.costLabelHighlight]}>
-                      Precio recomendado (35% margen)
+                      Recomendado (35%)
                     </Text>
                     <Text style={[styles.costVal, styles.costValHighlight]}>
                       {formatDual(toolData.precioSugerido?.USD || 0)}
                     </Text>
                   </View>
                   <Text style={styles.costFooterText}>
-                    Basado en las compras de los lotes más recientes y tasa BCV oficial.
+                    Basado en las compras de los lotes más recientes y tasa BCV vigente.
                   </Text>
                 </View>
               )}
@@ -276,7 +288,7 @@ export const RecetaDetalleModal = ({
                 onClose();
                 onOpenCalculadora(recetaId);
               }}
-              style={{ marginTop: spacing.md }}
+              style={styles.calcOpenBtn}
             />
           )}
         </ScrollView>
@@ -285,120 +297,156 @@ export const RecetaDetalleModal = ({
   );
 };
 
-const styles = StyleSheet.create({
-  container: { maxHeight: 520 },
-  content: { paddingBottom: spacing.lg, gap: spacing.md },
-  centerBox: { padding: spacing.xl, alignItems: 'center', gap: spacing.sm },
-  loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
-  section: { gap: spacing.xs },
-  sectionTitle: {
-    ...typography.labelBold,
-    fontSize: 12,
-    color: colors.primary,
-    textTransform: 'uppercase',
-  },
-  descriptionText: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-    lineHeight: 20,
-  },
-  ingredientRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    backgroundColor: colors.surfaceContainerLow,
-    borderRadius: borderRadius.md,
-    marginBottom: 4,
-  },
-  ingLeft: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 },
-  ingName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
-  ingQty: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
-  emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, fontStyle: 'italic' },
-  toolsRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  toolBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    height: 40,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-  },
-  toolBtnActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  toolBtnText: { ...typography.buttonText, fontSize: 12, color: colors.primary },
-  toolBtnTextActive: { color: colors.white },
-  toolLoadingBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    padding: spacing.md,
-  },
-  toolLoadingText: { ...typography.metadata, color: colors.onSurfaceVariant },
-  resultBox: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    padding: spacing.md,
-    borderWidth: 1,
-    borderColor: colors.surfaceVariant,
-    gap: spacing.xs,
-  },
-  stockHeaderBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: borderRadius.md,
-    marginBottom: spacing.xs,
-  },
-  stockOk: { backgroundColor: 'rgba(76,175,80,0.12)' },
-  stockShortage: { backgroundColor: 'rgba(255,82,82,0.12)' },
-  stockBannerText: { ...typography.labelBold, fontSize: 13 },
-  stockItemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  stockItemName: { ...typography.bodySm, color: colors.onSurface, flex: 1 },
-  stockItemValues: { ...typography.labelCaption, fontSize: 12, fontFamily: fonts.interSemiBold },
-  stockTextOk: { color: '#2e7d32' },
-  stockTextShort: { color: colors.error },
-  costGrid: { gap: 8 },
-  costRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-  },
-  costRowHighlight: {
-    backgroundColor: `${colors.primaryContainer}20`,
-    paddingHorizontal: 8,
-    borderRadius: borderRadius.md,
-    borderBottomWidth: 0,
-  },
-  costLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
-  costLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
-  costVal: { ...typography.labelBold, color: colors.onSurface, fontSize: 13 },
-  costValHighlight: { color: colors.primary, fontFamily: fonts.interBold },
-  costFooterText: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    fontSize: 10,
-    marginTop: 4,
-  },
-  errorText: { ...typography.bodySm, color: colors.error, textAlign: 'center' },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { maxHeight: 520 },
+    content: { paddingBottom: spacing.lg, gap: spacing.md },
+    centerBox: { padding: spacing.xl, alignItems: 'center', gap: spacing.sm },
+    loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+    metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.base },
+    pill: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: borderRadius.md,
+      borderWidth: 1,
+    },
+    pillText: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      fontSize: 11,
+    },
+    section: { gap: spacing.base },
+    sectionTitle: {
+      ...typography.labelBold,
+      fontSize: 12,
+      color: colors.primary,
+      textTransform: 'uppercase',
+    },
+    notesBox: {
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      padding: spacing.sm,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    descriptionText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      lineHeight: 20,
+    },
+    ingredientRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      backgroundColor: colors.surfaceContainerLow,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    ingLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.base, flex: 1 },
+    ingName: { ...typography.bodySm, fontFamily: fonts.interSemiBold, color: colors.onSurface },
+    ingQty: { ...typography.labelBold, ...tabularNums, color: colors.primary, fontSize: 13 },
+    emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+    toolsRow: { flexDirection: 'row', gap: spacing.base, marginTop: spacing.xs },
+    toolBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 44,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    toolBtnSecondaryActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    toolBtnPrimary: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    toolBtnPrimaryActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primary,
+    },
+    toolBtnText: { ...typography.buttonText, fontSize: 13, color: colors.primary },
+    toolBtnSecondaryTextActive: { color: colors.onPrimary },
+    toolBtnPrimaryText: { color: colors.onPrimaryContainer },
+    toolLoadingBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: spacing.base,
+      padding: spacing.md,
+    },
+    toolLoadingText: { ...typography.metadata, color: colors.onSurfaceVariant },
+    resultBox: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      padding: spacing.md,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: spacing.xs,
+    },
+    stockHeaderBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.base,
+      padding: 10,
+      borderRadius: borderRadius.lg,
+      marginBottom: spacing.xs,
+    },
+    stockOk: { backgroundColor: colors.metricBg4 },
+    stockShortage: { backgroundColor: colors.metricBg2 },
+    stockBannerText: { ...typography.labelBold, fontSize: 13 },
+    stockItemRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      gap: spacing.base,
+    },
+    stockItemName: { ...typography.bodySm, color: colors.onSurface, flex: 1 },
+    stockItemValues: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      fontSize: 12,
+      fontFamily: fonts.interSemiBold,
+    },
+    costGrid: { gap: spacing.base },
+    costRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 8,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      gap: spacing.base,
+    },
+    costRowHighlight: {
+      backgroundColor: colors.metricBg1,
+      paddingHorizontal: 10,
+      borderRadius: borderRadius.lg,
+      borderBottomWidth: 0,
+    },
+    costLabel: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 12, flex: 1 },
+    costLabelHighlight: { fontFamily: fonts.interBold, color: colors.onSurface },
+    costVal: { ...typography.labelBold, ...tabularNums, color: colors.onSurface, fontSize: 13 },
+    costValHighlight: { color: colors.metricText1, fontFamily: fonts.interBold },
+    costFooterText: {
+      ...typography.metadata,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+      marginTop: 4,
+    },
+    errorText: { ...typography.bodySm, color: colors.error, textAlign: 'center' },
+    calcOpenBtn: { marginTop: spacing.xs },
+  });

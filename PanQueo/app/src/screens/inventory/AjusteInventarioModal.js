@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
-import { colors, typography, spacing, borderRadius } from "../../lib/theme";
+import { fonts, typography, spacing, borderRadius, tabularNums } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { useAjusteInventarioMutation } from "../../lib/hooks/useInventario";
 
 export const AjusteInventarioModal = ({
@@ -15,6 +16,9 @@ export const AjusteInventarioModal = ({
   lotes = [],
   ingrediente = null,
 }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const fixedLote = lote || initialLote;
   const [selectedLote, setSelectedLote] = useState(fixedLote);
   const [nuevaCant, setNuevaCant] = useState("");
@@ -136,8 +140,8 @@ export const AjusteInventarioModal = ({
 
         {activeLote ? (
           <View style={styles.loteInfo}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <MaterialIcons name="inventory" size={18} color={colors.primary} />
+            <View style={styles.loteTitleRow}>
+              <MaterialIcons name="inventory" size={18} color={colors.metricText1} />
               <Text style={styles.loteTitle}>
                 Lote #{activeLote.id_lote || activeLote.id}{" "}
                 {ingrediente?.nombre_ing ? `· ${ingrediente.nombre_ing}` : ""}
@@ -184,38 +188,63 @@ export const AjusteInventarioModal = ({
   );
 };
 
-const styles = StyleSheet.create({
-  content: { paddingBottom: spacing.lg, gap: spacing.sm },
-  selectorWrap: { gap: spacing.xs },
-  selectorTitle: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
-  loteChipsRow: { gap: spacing.xs, paddingVertical: 2 },
-  loteChip: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    minHeight: 44,
-    justifyContent: "center",
-  },
-  loteChipActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primary,
-  },
-  loteChipId: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
-  loteChipMeta: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  loteChipIdActive: { color: colors.onPrimaryContainer },
-  loteInfo: {
-    backgroundColor: `${colors.primaryContainer}20`,
-    padding: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: `${colors.primaryContainer}50`,
-    gap: 4,
-  },
-  loteTitle: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
-  loteSubtitle: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 11 },
-  noLoteWarning: { ...typography.bodySm, color: colors.error, fontStyle: "italic" },
-  submitBtn: { marginTop: spacing.xs },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    content: { paddingBottom: spacing.lg, gap: spacing.base },
+    selectorWrap: { gap: spacing.base },
+    selectorTitle: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
+    loteChipsRow: { gap: spacing.base, paddingVertical: 2 },
+    loteChip: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+      borderRadius: borderRadius.md,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      minHeight: 44,
+      justifyContent: "center",
+    },
+    loteChipActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    loteChipId: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 12,
+    },
+    loteChipMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+    },
+    loteChipIdActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    loteInfo: {
+      backgroundColor: colors.metricBg1,
+      padding: spacing.md,
+      borderRadius: borderRadius.lg,
+      borderWidth: 1,
+      borderColor: colors.metricBorder1,
+      gap: 4,
+    },
+    loteTitleRow: { flexDirection: "row", alignItems: "center", gap: spacing.base },
+    loteTitle: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.metricText1,
+      fontSize: 13,
+    },
+    loteSubtitle: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    noLoteWarning: { ...typography.bodySm, color: colors.error },
+    submitBtn: { marginTop: spacing.xs },
+  });

@@ -1,15 +1,15 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import { spacing } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { useCrearIngredienteMutation } from "../../lib/hooks/useInventario";
 
-/**
- * Modal para crear un nuevo ingrediente (RF-01).
- * El backend ya expone POST /inventario/ingredientes.
- */
 export const NuevoIngredienteModal = ({ visible, onClose, onSuccess }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [form, setForm] = useState({
     nombre: "",
     unidad: "",
@@ -94,7 +94,8 @@ export const NuevoIngredienteModal = ({ visible, onClose, onSuccess }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  content: { gap: spacing.sm, paddingBottom: spacing.lg },
-  submit: { marginTop: spacing.xs },
-});
+const createStyles = () =>
+  StyleSheet.create({
+    content: { gap: spacing.base, paddingBottom: spacing.lg },
+    submit: { marginTop: spacing.xs },
+  });

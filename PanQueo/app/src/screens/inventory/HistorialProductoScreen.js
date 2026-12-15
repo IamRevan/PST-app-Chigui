@@ -1,22 +1,21 @@
+import { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Badge, Loading, ErrorMessage } from '../../components/ui';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { Card, Loading, ErrorMessage } from '../../components/ui';
+import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { useIngredienteById, useMovimientosInventario } from '../../lib/hooks/useInventario';
 import { useCurrency } from '../../lib/currency';
 import { parseFechaLocal } from '../../lib/utils/constants';
 
-/**
- * Historial de un ingrediente — trazabilidad por lotes (RF-01):
- * resume stock actual/mínimo y lista los lotes registrados con su estado
- * (Disponible / Por vencer / Agotado), ordenados por fecha de vencimiento (FIFO).
- */
 export const HistorialProductoScreen = ({ navigation, route }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const ingredienteId = route?.params?.ingredienteId;
   const { format } = useCurrency();
 
-  // El backend expone GET /inventario/ingredientes/:id (ingrediente + lotes)
   const { data: ingrediente, loading, error } = useIngredienteById(ingredienteId);
   const { data: movData, loading: loadingMovs } = useMovimientosInventario(ingredienteId);
   const movimientos = Array.isArray(movData?.movimientos) ? movData.movimientos : [];
@@ -28,22 +27,26 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
-          <View style={{ width: 44 }} />
+          <View style={styles.headerSpacer} />
         </View>
-        <Text style={styles.emptyText}>Selecciona un producto</Text>
+        <Text style={styles.emptyText}>Selecciona un ingrediente</Text>
       </ScreenWrapper>
     );
   }
 
   if (loading) {
-    return <ScreenWrapper><Loading /></ScreenWrapper>;
+    return (
+      <ScreenWrapper>
+        <Loading />
+      </ScreenWrapper>
+    );
   }
 
   if (error || !ingrediente) {
@@ -53,14 +56,14 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
-          <View style={{ width: 44 }} />
+          <View style={styles.headerSpacer} />
         </View>
         <ErrorMessage message={error || 'Ingrediente no encontrado'} />
       </ScreenWrapper>
@@ -74,18 +77,20 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
 
   const loteStatus = (lote) => {
     const cantidad = parseFloat(lote.cantidad_actual || 0);
-    if (cantidad <= 0) return { label: 'Agotado', variant: 'default' };
+    if (cantidad <= 0) {
+      return { label: 'Agotado', bg: colors.surfaceContainerHigh, text: colors.onSurfaceVariant };
+    }
     const fechaVencLocal = parseFechaLocal(lote.fecha_venc);
     const diasRestantes = fechaVencLocal
       ? Math.ceil((fechaVencLocal.getTime() - Date.now()) / 86400000)
       : 999;
     if (diasRestantes <= 0) {
-      return { label: 'Vencido', variant: 'critical' };
+      return { label: 'Vencido', bg: colors.metricBg2, text: colors.metricText2 };
     }
     if (diasRestantes <= 7) {
-      return { label: `Vence en ${diasRestantes}d`, variant: 'critical' };
+      return { label: `Vence en ${diasRestantes}d`, bg: colors.metricBg1, text: colors.metricText1 };
     }
-    return { label: 'Disponible', variant: 'success' };
+    return { label: 'Disponible', bg: colors.metricBg4, text: colors.metricText4 };
   };
 
   return (
@@ -95,14 +100,14 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
           <TouchableOpacity
             onPress={() => navigation.goBack()}
             style={styles.backBtn}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
-          <View style={{ width: 44 }} />
+          <View style={styles.headerSpacer} />
         </View>
 
         <Card variant="elevated" style={styles.resumeCard}>
@@ -124,19 +129,19 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
 
         <Text style={styles.sectionTitle}>Lotes registrados (FEFO)</Text>
         {lotes.length === 0 && (
-          <Text style={styles.emptyText}>No hay lotes registrados para este producto.</Text>
+          <Text style={styles.emptyText}>No hay lotes registrados para este ingrediente.</Text>
         )}
         {lotes.map((lote) => {
           const st = loteStatus(lote);
           return (
             <Card key={lote.id_lote} variant="border" style={styles.movCard}>
               <View style={styles.movHeader}>
-                <View style={[styles.typeBadge, { backgroundColor: colors.primaryContainer }]}>
-                  <Text style={[styles.typeText, { color: colors.onPrimaryContainer }]}>
-                    Lote #{lote.id_lote}
-                  </Text>
+                <View style={styles.typeBadge}>
+                  <Text style={styles.typeText}>Lote #{lote.id_lote}</Text>
                 </View>
-                <Badge label={st.label} variant={st.variant} />
+                <View style={[styles.statusPill, { backgroundColor: st.bg }]}>
+                  <Text style={[styles.statusPillText, { color: st.text }]}>{st.label}</Text>
+                </View>
               </View>
               <Text style={styles.movFrom}>
                 {parseFloat(lote.cantidad_actual)} de {parseFloat(lote.cantidad_inicial)} {unit} disponibles
@@ -145,8 +150,8 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
                   : ''}
               </Text>
               <View style={styles.movFooter}>
-                <Text style={styles.movDate}>Ingreso: {lote.fecha_ingreso}</Text>
-                <Text style={styles.movUser}>Vence: {lote.fecha_venc}</Text>
+                <Text style={styles.movDate}>Ingreso: {String(lote.fecha_ingreso || '').slice(0, 10)}</Text>
+                <Text style={styles.movUser}>Vence: {String(lote.fecha_venc || '').slice(0, 10)}</Text>
               </View>
             </Card>
           );
@@ -203,41 +208,92 @@ export const HistorialProductoScreen = ({ navigation, route }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 4,
-    marginBottom: spacing.xs,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-  title: { ...typography.titleSm, color: colors.onSurface },
-  resumeCard: { padding: spacing.md, alignItems: 'center' },
-  productName: { ...typography.titleSm, color: colors.onSurface, marginBottom: spacing.md },
-  statsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  stat: { alignItems: 'center', paddingHorizontal: spacing.lg },
-  statValue: { ...typography.valueDisplay, color: colors.primary },
-  statLabel: { ...typography.metadata, color: colors.onSurfaceVariant },
-  statDivider: { width: 1, height: 32, backgroundColor: colors.outlineVariant },
-  sectionTitle: { ...typography.labelBold, color: colors.onSurfaceVariant, marginTop: spacing.xs },
-  movCard: { padding: spacing.md },
-  movHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.xs },
-  typeBadge: { paddingHorizontal: spacing.base, paddingVertical: 2, borderRadius: borderRadius.full },
-  typeText: { ...typography.labelCaption },
-  movFrom: { ...typography.bodySm, color: colors.onSurfaceVariant, marginBottom: spacing.xs },
-  movFooter: { flexDirection: 'row', justifyContent: 'space-between' },
-  movDate: { ...typography.metadata, color: colors.outline },
-  movUser: { ...typography.metadata, color: colors.outline },
-  emptyText: { ...typography.bodyMd, color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: spacing.lg },
-  bitTipoRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  bitTipoText: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
-  bitDelta: { ...typography.labelBold, fontSize: 13 },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: colors.surface },
+    content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 4,
+      marginBottom: spacing.xs,
+    },
+    backBtn: {
+      width: 44,
+      height: 44,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    headerSpacer: { width: 44 },
+    title: { ...typography.titleSm, color: colors.onSurface },
+    resumeCard: {
+      padding: spacing.md,
+      alignItems: 'center',
+      borderRadius: borderRadius.xl,
+    },
+    productName: { ...typography.titleSm, color: colors.onSurface, marginBottom: spacing.md },
+    statsRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+    stat: { alignItems: 'center', paddingHorizontal: spacing.lg },
+    statValue: { ...typography.valueDisplay, ...tabularNums, color: colors.primary },
+    statLabel: { ...typography.metadata, color: colors.onSurfaceVariant },
+    statDivider: { width: 1, height: 32, backgroundColor: colors.borderWarm },
+    sectionTitle: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 12,
+      textTransform: 'uppercase',
+      marginTop: spacing.xs,
+    },
+    movCard: { padding: spacing.md, borderRadius: borderRadius.xl },
+    movHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: spacing.xs,
+    },
+    typeBadge: {
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: borderRadius.full,
+    },
+    typeText: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    statusPill: {
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+      borderRadius: borderRadius.md,
+    },
+    statusPillText: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      fontSize: 11,
+      textTransform: 'uppercase',
+    },
+    movFrom: {
+      ...typography.bodySm,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      marginBottom: spacing.xs,
+    },
+    movFooter: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.base },
+    movDate: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant },
+    movUser: { ...typography.metadata, ...tabularNums, color: colors.onSurfaceVariant },
+    emptyText: {
+      ...typography.bodyMd,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      paddingVertical: spacing.lg,
+    },
+    bitTipoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
+    bitTipoText: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
+    bitDelta: { ...typography.labelBold, ...tabularNums, fontSize: 13 },
+  });

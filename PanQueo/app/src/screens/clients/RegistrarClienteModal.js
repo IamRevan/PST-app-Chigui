@@ -1,12 +1,16 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { View, Text, StyleSheet, ScrollView } from "react-native";
-import { Button, Input } from "../../components/ui";
+import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
-import { colors, typography, spacing } from "../../lib/theme";
+import { spacing } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 
 export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [form, setForm] = useState({
     nombre: "",
     apellido: "",
@@ -15,24 +19,29 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
     direccion: "",
   });
   const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
 
   const handleChange = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
     setError(null);
   };
 
-  const [saving, setSaving] = useState(false);
-
   const handleSubmit = async () => {
-    if (!form.nombre || !form.apellido || !form.cedula || !form.telefono) {
-      setError("Completa todos los campos requeridos");
+    if (!form.nombre.trim() || !form.apellido.trim() || !form.cedula.trim()) {
+      setError("Nombre, apellido y cédula son obligatorios.");
       return;
     }
 
     setSaving(true);
     setError(null);
     try {
-      await apiClient.post(ENDPOINTS.CLIENTES, form);
+      await apiClient.post(ENDPOINTS.CLIENTES, {
+        nombre: form.nombre.trim(),
+        apellido: form.apellido.trim(),
+        cedula: form.cedula.trim(),
+        telefono: form.telefono.trim() || null,
+        direccion: form.direccion.trim() || null,
+      });
       onSuccess?.(form);
       setForm({
         nombre: "",
@@ -50,27 +59,30 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
   };
 
   return (
-    <SheetModal visible={visible} onClose={onClose} title="Registrar Cliente">
+    <SheetModal visible={visible} onClose={onClose} title="Nuevo Cliente">
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        {error && <Text style={styles.errorText}>{error}</Text>}
+        <ErrorMessage message={error} />
 
         <Input
-          label="Nombre"
+          label="Nombre *"
           value={form.nombre}
           onChangeText={(v) => handleChange("nombre", v)}
           placeholder="Ej: Maria"
+          autoCapitalize="words"
         />
         <Input
-          label="Apellido"
+          label="Apellido *"
           value={form.apellido}
           onChangeText={(v) => handleChange("apellido", v)}
           placeholder="Ej: Lopez"
+          autoCapitalize="words"
         />
         <Input
-          label="Cédula"
+          label="Cédula / RIF *"
           value={form.cedula}
           onChangeText={(v) => handleChange("cedula", v)}
-          placeholder="Ej: 25.889.001"
+          placeholder="Ej: V-25889001"
+          autoCapitalize="characters"
         />
         <Input
           label="Teléfono"
@@ -84,6 +96,7 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
           value={form.direccion}
           onChangeText={(v) => handleChange("direccion", v)}
           placeholder="Av. Principal..."
+          autoCapitalize="sentences"
         />
 
         <View style={styles.actions}>
@@ -91,14 +104,12 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
             title={saving ? "Guardando..." : "Guardar Cliente"}
             onPress={handleSubmit}
             disabled={saving}
-            style={styles.saveBtn}
           />
           <Button
             title="Cancelar"
             variant="outline"
             onPress={onClose}
             disabled={saving}
-            style={styles.cancelBtn}
           />
         </View>
       </ScrollView>
@@ -106,14 +117,8 @@ export const RegistrarClienteModal = ({ visible, onClose, onSuccess }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  content: { gap: spacing.sm },
-  errorText: {
-    ...typography.bodySm,
-    color: colors.error,
-    marginBottom: spacing.xs,
-  },
-  actions: { gap: spacing.sm, marginTop: spacing.md },
-  saveBtn: {},
-  cancelBtn: { borderWidth: 1, borderColor: colors.outline },
-});
+const createStyles = () =>
+  StyleSheet.create({
+    content: { gap: spacing.base, paddingBottom: spacing.md },
+    actions: { gap: spacing.base, marginTop: spacing.sm },
+  });

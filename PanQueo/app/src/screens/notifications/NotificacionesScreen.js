@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -11,7 +11,6 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Badge, PressableScale, FadeInView, SkeletonBox } from '../../components/ui';
 import {
-  colors,
   fonts,
   typography,
   spacing,
@@ -19,11 +18,15 @@ import {
   shadows,
   tabularNums,
 } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { useAlertasInventario } from '../../lib/hooks/useInventario';
 
-const FILTERS = ['Todas', 'Vencimientos', 'Stock Bajo'];
+const FILTERS = ['Todas', 'Próximos a vencer', 'Stock bajo'];
 
 export const NotificacionesScreen = ({ navigation }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { data: rawAlertas, loading, refetch } = useAlertasInventario();
   const [filter, setFilter] = useState('Todas');
   const [refreshing, setRefreshing] = useState(false);
@@ -56,22 +59,20 @@ export const NotificacionesScreen = ({ navigation }) => {
       const isCrit = dias !== null ? dias <= 3 : true;
       const fechaVenc = item.fechaVencimiento || item.fecha_venc;
       const ingId = item.ingrediente?.id_ingrediente || item.id_ingrediente || null;
-      const diasText =
-        dias === null
-          ? 'en pocos días'
-          : dias <= 0
-            ? 'hoy'
-            : `en ${dias} día${dias === 1 ? '' : 's'}`;
 
       return {
         id: `venc-${item.id_lote || idx}`,
         title: nombre,
-        subtitle: item.id_lote ? `Lote #${item.id_lote} · ${cantidad} ${unidad}`.trim() : `${cantidad} ${unidad}`.trim(),
-        message: `Vence ${diasText} (${cantidad} ${unidad || 'unidades'}).`,
-        date: fechaVenc ? `Vence: ${String(fechaVenc).slice(0, 10)}` : 'Próximo a vencer',
-        type: 'critical',
+        subtitle: item.id_lote
+          ? `Lote #${item.id_lote} · ${cantidad} ${unidad}`.trim()
+          : `${cantidad} ${unidad}`.trim(),
+        date: fechaVenc
+          ? `Vence: ${String(fechaVenc).slice(0, 10)}`
+          : 'Próximo a vencer',
+        type: 'expiring',
         severity: isCrit ? 'err' : 'warn',
-        badgeLabel: dias !== null ? (dias <= 0 ? 'Vence hoy' : `${dias}d restantes`) : 'Vencimiento',
+        badgeLabel:
+          dias !== null ? (dias <= 0 ? 'Vence hoy' : `${dias}d restantes`) : 'Vencimiento',
         ingredienteId: ingId,
         target: ingId ? 'DetalleProducto' : 'AlertasVencimiento',
       };
@@ -88,9 +89,8 @@ export const NotificacionesScreen = ({ navigation }) => {
         id: `stock-${ingId || idx}`,
         title: nombre,
         subtitle: `Disponible: ${stockActual} ${unidad} · Mín: ${stockMinimo} ${unidad}`.trim(),
-        message: `${nombre} tiene ${stockActual} ${unidad} (mínimo requerido: ${stockMinimo} ${unidad}).`,
         date: 'Reposición recomendada',
-        type: 'warning',
+        type: 'low',
         severity: isOut ? 'err' : 'warn',
         badgeLabel: isOut ? 'Sin Stock' : 'Stock Bajo',
         ingredienteId: ingId,
@@ -100,38 +100,34 @@ export const NotificacionesScreen = ({ navigation }) => {
   ];
 
   const filteredNotifs = notificaciones.filter((n) => {
-    if (filter === 'Vencimientos') return n.type === 'critical';
-    if (filter === 'Stock Bajo') return n.type === 'warning';
+    if (filter === 'Próximos a vencer') return n.type === 'expiring';
+    if (filter === 'Stock bajo') return n.type === 'low';
     return true;
   });
 
   const typeConfig = {
-    critical_err: {
+    expiring_err: {
       icon: 'error-outline',
-      color: colors.error,
-      iconBg: colors.metricBg2,
-      borderAccent: colors.error,
+      color: colors.onErrorContainer,
+      iconBg: colors.errorContainer,
       badgeVariant: 'critical',
     },
-    critical_warn: {
+    expiring_warn: {
       icon: 'schedule',
-      color: colors.pendiente,
+      color: colors.metricText1,
       iconBg: colors.metricBg1,
-      borderAccent: colors.pendiente,
       badgeVariant: 'warning',
     },
-    warning_err: {
+    low_err: {
       icon: 'inventory-2',
-      color: colors.error,
-      iconBg: colors.metricBg2,
-      borderAccent: colors.error,
+      color: colors.onErrorContainer,
+      iconBg: colors.errorContainer,
       badgeVariant: 'critical',
     },
-    warning_warn: {
+    low_warn: {
       icon: 'warning-amber',
-      color: colors.pendiente,
+      color: colors.metricText1,
       iconBg: colors.metricBg1,
-      borderAccent: colors.pendiente,
       badgeVariant: 'warning',
     },
   };
@@ -160,7 +156,7 @@ export const NotificacionesScreen = ({ navigation }) => {
           >
             <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
           </TouchableOpacity>
-          <Text style={styles.title}>Notificaciones y Alertas</Text>
+          <Text style={styles.title}>Centro de Alertas</Text>
           <TouchableOpacity
             onPress={handleRefresh}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
@@ -172,41 +168,49 @@ export const NotificacionesScreen = ({ navigation }) => {
           </TouchableOpacity>
         </View>
 
-        {/* Tira superior de 3 KPIs compactos */}
+        {/* 3 KPIs compactos */}
         <View style={styles.kpiStrip}>
-          <View style={[styles.kpiCard, styles.kpiCardCrit]}>
+          <View style={styles.kpiCard}>
             <Text style={[styles.kpiValue, { color: colors.error }]}>{criticosCount}</Text>
             <Text style={styles.kpiLabel}>Críticos ≤ 3d</Text>
           </View>
-          <View style={[styles.kpiCard, styles.kpiCardWarn]}>
+          <View style={styles.kpiCard}>
             <Text style={[styles.kpiValue, { color: colors.pendiente }]}>{proximos.length}</Text>
             <Text style={styles.kpiLabel}>Por vencer</Text>
           </View>
-          <View style={[styles.kpiCard, styles.kpiCardStock]}>
+          <View style={styles.kpiCard}>
             <Text style={[styles.kpiValue, { color: colors.primary }]}>{stockBajo.length}</Text>
             <Text style={styles.kpiLabel}>Stock bajo</Text>
           </View>
         </View>
 
-        <View style={styles.filterRow}>
-          {FILTERS.map((f) => (
-            <PressableScale
-              key={f}
-              style={[styles.filter, filter === f && styles.filterActive]}
-              onPress={() => setFilter(f)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: filter === f }}
-            >
-              <Text style={[styles.filterText, filter === f && styles.filterTextActive]}>{f}</Text>
-            </PressableScale>
-          ))}
-        </View>
+        {/* Filtros */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterRow}
+        >
+          {FILTERS.map((f) => {
+            const active = filter === f;
+            return (
+              <PressableScale
+                key={f}
+                style={[styles.filter, active && styles.filterActive]}
+                onPress={() => setFilter(f)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>{f}</Text>
+              </PressableScale>
+            );
+          })}
+        </ScrollView>
 
         {loading && !refreshing && (
           <View style={styles.skeletonList}>
-            <SkeletonBox height={96} radius={borderRadius.lg} />
-            <SkeletonBox height={96} radius={borderRadius.lg} />
-            <SkeletonBox height={96} radius={borderRadius.lg} />
+            <SkeletonBox height={102} radius={borderRadius.xl} />
+            <SkeletonBox height={102} radius={borderRadius.xl} />
+            <SkeletonBox height={102} radius={borderRadius.xl} />
           </View>
         )}
 
@@ -214,16 +218,16 @@ export const NotificacionesScreen = ({ navigation }) => {
           <FadeInView style={styles.emptyCard}>
             <MaterialIcons
               name={notificaciones.length === 0 ? 'check-circle-outline' : 'filter-list-off'}
-              size={44}
+              size={42}
               color={notificaciones.length === 0 ? colors.tertiary : colors.outline}
             />
             <Text style={styles.emptyTitle}>
-              {notificaciones.length === 0 ? 'Todo en orden' : 'Sin alertas en esta categoría'}
+              {notificaciones.length === 0 ? 'Todo al día' : 'Sin alertas en esta categoría'}
             </Text>
             <Text style={styles.emptySub}>
               {notificaciones.length === 0
-                ? 'No hay alertas críticas ni ingredientes próximos a vencer.'
-                : `No se encontraron alertas para el filtro "${filter}".`}
+                ? 'Cocina e inventario bajo control.'
+                : 'Prueba seleccionar "Todas" para ver otras alertas activas.'}
             </Text>
             {notificaciones.length > 0 && filter !== 'Todas' && (
               <PressableScale
@@ -240,11 +244,11 @@ export const NotificacionesScreen = ({ navigation }) => {
 
         {!loading &&
           filteredNotifs.map((notif, idx) => {
-            const cfg = typeConfig[`${notif.type}_${notif.severity}`] || typeConfig.warning_warn;
+            const cfg = typeConfig[`${notif.type}_${notif.severity}`] || typeConfig.low_warn;
             return (
-              <FadeInView key={notif.id} delay={Math.min(120, idx * 30)}>
+              <FadeInView key={notif.id} delay={Math.min(120, idx * 25)}>
                 <PressableScale
-                  style={[styles.notifCard, { borderLeftColor: cfg.borderAccent }]}
+                  style={styles.notifCard}
                   onPress={() => {
                     if (notif.target === 'DetalleProducto' && notif.ingredienteId) {
                       navigation.navigate('DetalleProducto', {
@@ -256,26 +260,29 @@ export const NotificacionesScreen = ({ navigation }) => {
                       navigation.navigate(notif.target);
                     }
                   }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${notif.title}: ${notif.badgeLabel}`}
                 >
-                  <View style={styles.notifRow}>
+                  <View style={styles.notifTopRow}>
                     <View style={[styles.notifIconWrap, { backgroundColor: cfg.iconBg }]}>
                       <MaterialIcons name={cfg.icon} size={20} color={cfg.color} />
                     </View>
-                    <View style={styles.notifContent}>
-                      <View style={styles.notifHeader}>
-                        <Text style={styles.notifTitle} numberOfLines={1}>{notif.title}</Text>
-                        <Badge label={notif.badgeLabel} variant={cfg.badgeVariant} />
-                      </View>
+                    <View style={styles.notifMainCol}>
+                      <Text style={styles.notifTitle} numberOfLines={1}>
+                        {notif.title}
+                      </Text>
                       <Text style={styles.notifSubtitle} numberOfLines={1}>
                         {notif.subtitle}
                       </Text>
-                      <Text style={styles.notifMessage} numberOfLines={2}>
-                        {notif.message}
-                      </Text>
-                      <View style={styles.notifFooter}>
-                        <Text style={styles.notifDate}>{notif.date}</Text>
-                        <MaterialIcons name="chevron-right" size={18} color={colors.outline} />
-                      </View>
+                    </View>
+                    <Badge label={notif.badgeLabel} variant={cfg.badgeVariant} />
+                  </View>
+
+                  <View style={styles.notifFooter}>
+                    <Text style={styles.notifDate}>{notif.date}</Text>
+                    <View style={styles.notifLinkRow}>
+                      <Text style={styles.notifLinkText}>Ver en Inventario</Text>
+                      <MaterialIcons name="arrow-forward" size={15} color={colors.primary} />
                     </View>
                   </View>
                 </PressableScale>
@@ -287,130 +294,173 @@ export const NotificacionesScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.sm },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.xs,
-    paddingTop: 4,
-  },
-  backBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-  },
-  refreshBtn: {
-    width: 44,
-    height: 44,
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-  },
-  title: { ...typography.titleSm, color: colors.onSurface },
-  kpiStrip: {
-    flexDirection: 'row',
-    gap: spacing.xs,
-    marginBottom: spacing.xs,
-  },
-  kpiCard: {
-    flex: 1,
-    paddingVertical: 10,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    gap: 2,
-    ...shadows.sm,
-  },
-  kpiCardCrit: {
-    backgroundColor: colors.metricBg2,
-    borderColor: colors.metricBorder2,
-  },
-  kpiCardWarn: {
-    backgroundColor: colors.metricBg1,
-    borderColor: colors.metricBorder1,
-  },
-  kpiCardStock: {
-    backgroundColor: colors.surfaceContainerLowest,
-    borderColor: colors.borderWarm,
-  },
-  kpiValue: {
-    ...typography.headlineMd,
-    ...tabularNums,
-    fontSize: 18,
-    lineHeight: 22,
-  },
-  kpiLabel: {
-    ...typography.labelCaption,
-    color: colors.onSurfaceVariant,
-    fontSize: 11,
-    textAlign: 'center',
-  },
-  filterRow: { flexDirection: 'row', gap: spacing.base, marginBottom: spacing.xs },
-  filter: {
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    minHeight: 38,
-    justifyContent: 'center',
-    borderRadius: borderRadius.full,
-    backgroundColor: colors.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-  },
-  filterActive: { backgroundColor: colors.primaryContainer, borderColor: colors.primaryContainer },
-  filterText: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, color: colors.onSurfaceVariant },
-  filterTextActive: { color: colors.onPrimaryContainer, fontFamily: fonts.interBold },
-  skeletonList: { gap: spacing.sm },
-  notifCard: {
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    borderLeftWidth: 4,
-    ...shadows.sm,
-  },
-  notifRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
-  notifIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notifContent: { flex: 1, gap: 3 },
-  notifHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  notifTitle: { ...typography.labelBold, color: colors.onSurface, flex: 1 },
-  notifSubtitle: { ...typography.metadata, ...tabularNums, fontFamily: fonts.interSemiBold, color: colors.onSurfaceVariant },
-  notifMessage: { ...typography.bodySm, color: colors.onSurfaceVariant, fontSize: 13 },
-  notifFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
-  notifDate: { ...typography.metadata, ...tabularNums, color: colors.outline },
-  emptyCard: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 40,
-    paddingHorizontal: spacing.lg,
-    backgroundColor: colors.surfaceContainerLowest,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.borderWarm,
-    gap: spacing.sm,
-  },
-  emptyTitle: { ...typography.titleSm, color: colors.onSurface, textAlign: 'center' },
-  emptySub: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center', paddingHorizontal: 16 },
-  emptyActionBtn: {
-    marginTop: spacing.xs,
-    backgroundColor: colors.primaryContainer,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-    borderRadius: borderRadius.full,
-  },
-  emptyActionText: {
-    ...typography.labelBold,
-    color: colors.onPrimaryContainer,
-    fontSize: 12,
-  },
-});
+const createStyles = (colors, isDark) =>
+  StyleSheet.create({
+    container: { flex: 1 },
+    content: { padding: spacing.gutter, paddingBottom: 48, gap: spacing.sm },
+    headerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 4,
+    },
+    backBtn: {
+      width: 44,
+      height: 44,
+      justifyContent: 'center',
+      alignItems: 'flex-start',
+    },
+    refreshBtn: {
+      width: 44,
+      height: 44,
+      justifyContent: 'center',
+      alignItems: 'flex-end',
+    },
+    title: { ...typography.titleSm, color: colors.onSurface, fontSize: 18 },
+    kpiStrip: {
+      flexDirection: 'row',
+      gap: 8,
+    },
+    kpiCard: {
+      flex: 1,
+      backgroundColor: colors.surfaceContainerLowest,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      alignItems: 'center',
+      gap: 2,
+      ...(isDark ? {} : shadows.sm),
+    },
+    kpiValue: {
+      ...typography.headlineMd,
+      ...tabularNums,
+      fontSize: 20,
+      lineHeight: 24,
+    },
+    kpiLabel: {
+      ...typography.labelCaption,
+      color: colors.onSurfaceVariant,
+      fontSize: 11,
+      textAlign: 'center',
+    },
+    filterRow: {
+      flexDirection: 'row',
+      gap: 8,
+      paddingVertical: 4,
+    },
+    filter: {
+      paddingHorizontal: 14,
+      minHeight: 44,
+      justifyContent: 'center',
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    filterActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    filterText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12.5,
+    },
+    filterTextActive: {
+      color: colors.onPrimaryContainer,
+      fontFamily: fonts.interBold,
+    },
+    skeletonList: { gap: spacing.sm },
+    notifCard: {
+      padding: spacing.md,
+      borderRadius: borderRadius.xl,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 10,
+      ...(isDark ? {} : shadows.sm),
+    },
+    notifTopRow: {
+      flexDirection: 'row',
+      gap: 10,
+      alignItems: 'center',
+    },
+    notifIconWrap: {
+      width: 38,
+      height: 38,
+      borderRadius: borderRadius.lg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    notifMainCol: { flex: 1, gap: 2 },
+    notifTitle: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      fontSize: 14,
+    },
+    notifSubtitle: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    notifFooter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 8,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderWarm,
+    },
+    notifDate: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 11.5,
+    },
+    notifLinkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    notifLinkText: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 12,
+    },
+    emptyCard: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 40,
+      paddingHorizontal: spacing.lg,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderRadius: borderRadius.xl,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      gap: 8,
+    },
+    emptyTitle: { ...typography.titleSm, color: colors.onSurface, textAlign: 'center' },
+    emptySub: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: 'center',
+      paddingHorizontal: 16,
+    },
+    emptyActionBtn: {
+      marginTop: 4,
+      backgroundColor: colors.primaryContainer,
+      paddingHorizontal: 16,
+      minHeight: 44,
+      justifyContent: 'center',
+      borderRadius: borderRadius.full,
+    },
+    emptyActionText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
+    },
+  });

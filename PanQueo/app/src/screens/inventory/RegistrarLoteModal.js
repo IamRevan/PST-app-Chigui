@@ -1,9 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
-import { colors, typography, spacing, borderRadius } from "../../lib/theme";
+import { fonts, typography, spacing, borderRadius, tabularNums } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { useRegistrarLoteMutation } from "../../lib/hooks/useInventario";
 import { hoyLocalISO } from "../../lib/utils/constants";
 
@@ -12,11 +13,6 @@ const MONEDAS = [
   { key: "Bs", label: "Bolívares (Bs.)" },
 ];
 
-/**
- * Modal de registro de lotes (RF-01).
- * - Recibe `ingredientes` para permitirle al pastelero elegir (o buscar) el ingrediente.
- * - Usa vista inline para el selector de ingrediente (evita modales anidados en iOS).
- */
 export const RegistrarLoteModal = ({
   visible,
   onClose,
@@ -24,6 +20,9 @@ export const RegistrarLoteModal = ({
   initialIngredienteId = "",
   ingredientes = [],
 }) => {
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const [ingredienteId, setIngredienteId] = useState(initialIngredienteId);
   const [ingSearch, setIngSearch] = useState("");
   const [showSelector, setShowSelector] = useState(false);
@@ -145,32 +144,46 @@ export const RegistrarLoteModal = ({
                 No hay ingredientes que coincidan
               </Text>
             )}
-            {ingredientesFiltrados.map((i) => (
-              <TouchableOpacity
-                key={i.id_ingrediente}
-                style={[
-                  styles.selectorItem,
-                  String(i.id_ingrediente) === String(ingredienteId) &&
-                    styles.selectorItemActive,
-                ]}
-                onPress={() => {
-                  setIngredienteId(i.id_ingrediente);
-                  setShowSelector(false);
-                  setIngSearch("");
-                  setError(null);
-                }}
-              >
-                <View style={styles.selectorItemLeft}>
-                  <Text style={styles.selectorItemName}>{i.nombre_ing}</Text>
-                  <Text style={styles.selectorItemMeta}>
-                    Stock actual: {parseFloat(i.stock_actual ?? 0)} {i.unidad_medida}
-                  </Text>
-                </View>
-                {String(i.id_ingrediente) === String(ingredienteId) && (
-                  <MaterialIcons name="check-circle" size={20} color={colors.onPrimaryContainer} />
-                )}
-              </TouchableOpacity>
-            ))}
+            {ingredientesFiltrados.map((i) => {
+              const selected = String(i.id_ingrediente) === String(ingredienteId);
+              return (
+                <TouchableOpacity
+                  key={i.id_ingrediente}
+                  style={[
+                    styles.selectorItem,
+                    selected && styles.selectorItemActive,
+                  ]}
+                  onPress={() => {
+                    setIngredienteId(i.id_ingrediente);
+                    setShowSelector(false);
+                    setIngSearch("");
+                    setError(null);
+                  }}
+                >
+                  <View style={styles.selectorItemLeft}>
+                    <Text
+                      style={[
+                        styles.selectorItemName,
+                        selected && styles.selectorItemNameActive,
+                      ]}
+                    >
+                      {i.nombre_ing}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.selectorItemMeta,
+                        selected && styles.selectorItemMetaActive,
+                      ]}
+                    >
+                      Stock actual: {parseFloat(i.stock_actual ?? 0)} {i.unidad_medida}
+                    </Text>
+                  </View>
+                  {selected && (
+                    <MaterialIcons name="check-circle" size={20} color={colors.onPrimaryContainer} />
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         </View>
       ) : (
@@ -280,94 +293,114 @@ export const RegistrarLoteModal = ({
   );
 };
 
-const styles = StyleSheet.create({
-  content: { gap: spacing.sm, paddingBottom: spacing.lg },
-  selectorView: { gap: spacing.xs, paddingBottom: spacing.md },
-  selectorBackBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: spacing.xs,
-    minHeight: 40,
-  },
-  selectorBackText: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
-  row: { flexDirection: "row", gap: spacing.md },
-  half: { flex: 1 },
-  fieldLabel: {
-    ...typography.labelBold,
-    color: colors.onSurface,
-    marginBottom: spacing.xs,
-  },
-  selectorBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: spacing.md,
-    height: 46,
-    backgroundColor: colors.surfaceContainerLow,
-    marginBottom: spacing.xs,
-  },
-  selectorBtnLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    flexShrink: 1,
-  },
-  selectorBtnText: { ...typography.bodyMd, color: colors.onSurface },
-  selectorBtnPlaceholder: { color: colors.onSurfaceVariant },
-  currencyRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginBottom: spacing.xs,
-  },
-  currencyChip: {
-    flex: 1,
-    height: 44,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    borderColor: colors.outlineVariant,
-    backgroundColor: colors.surfaceContainerLow,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  currencyChipActive: {
-    backgroundColor: colors.primaryContainer,
-    borderColor: colors.primary,
-  },
-  currencyChipText: { ...typography.labelBold, color: colors.onSurfaceVariant, fontSize: 13 },
-  currencyChipTextActive: { color: colors.onPrimaryContainer },
-  selectorList: { maxHeight: 300 },
-  selectorEmpty: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-    textAlign: "center",
-    padding: spacing.md,
-  },
-  selectorItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: spacing.sm,
-    borderRadius: borderRadius.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.surfaceVariant,
-    minHeight: 48,
-  },
-  selectorItemActive: { backgroundColor: colors.primaryContainer },
-  selectorItemLeft: { flexShrink: 1, gap: 2 },
-  selectorItemName: {
-    ...typography.bodyMd,
-    color: colors.onSurface,
-  },
-  selectorItemMeta: { ...typography.bodySm, color: colors.onSurfaceVariant },
-  infoText: {
-    ...typography.metadata,
-    color: colors.onSurfaceVariant,
-    marginTop: spacing.xs,
-    marginBottom: spacing.md,
-  },
-  confirmBtn: { marginTop: spacing.xs },
-});
+const createStyles = (colors) =>
+  StyleSheet.create({
+    content: { gap: spacing.base, paddingBottom: spacing.lg },
+    selectorView: { gap: spacing.base, paddingBottom: spacing.md },
+    selectorBackBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.base,
+      paddingVertical: spacing.xs,
+      minHeight: 44,
+    },
+    selectorBackText: { ...typography.labelBold, color: colors.primary, fontSize: 13 },
+    row: { flexDirection: "row", gap: spacing.sm },
+    half: { flex: 1 },
+    fieldLabel: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      marginBottom: spacing.xs,
+    },
+    selectorBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      borderRadius: borderRadius.md,
+      paddingHorizontal: spacing.md,
+      minHeight: 46,
+      backgroundColor: colors.surfaceContainerLow,
+      marginBottom: spacing.xs,
+    },
+    selectorBtnLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.sm,
+      flexShrink: 1,
+    },
+    selectorBtnText: { ...typography.bodyMd, color: colors.onSurface },
+    selectorBtnPlaceholder: { color: colors.onSurfaceVariant },
+    currencyRow: {
+      flexDirection: "row",
+      gap: spacing.base,
+      marginBottom: spacing.xs,
+    },
+    currencyChip: {
+      flex: 1,
+      minHeight: 44,
+      borderRadius: borderRadius.md,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+      backgroundColor: colors.surfaceContainerLow,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    currencyChipActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    currencyChipText: {
+      ...typography.labelBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 13,
+    },
+    currencyChipTextActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    selectorList: { maxHeight: 300 },
+    selectorEmpty: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
+      textAlign: "center",
+      padding: spacing.md,
+    },
+    selectorItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      padding: spacing.sm,
+      borderRadius: borderRadius.md,
+      borderBottomWidth: 1,
+      borderBottomColor: colors.borderWarm,
+      minHeight: 48,
+    },
+    selectorItemActive: { backgroundColor: colors.primaryContainer },
+    selectorItemLeft: { flexShrink: 1, gap: 2 },
+    selectorItemName: {
+      ...typography.bodyMd,
+      color: colors.onSurface,
+    },
+    selectorItemNameActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    selectorItemMeta: {
+      ...typography.bodySm,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+    },
+    selectorItemMetaActive: {
+      color: colors.onPrimaryContainer,
+    },
+    infoText: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      marginTop: spacing.xs,
+      marginBottom: spacing.md,
+    },
+    confirmBtn: { marginTop: spacing.xs },
+  });

@@ -1,25 +1,40 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { colors, fonts, typography, spacing } from '../../lib/theme';
+import { fonts, typography, spacing } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
-const BADGE_VARIANTS = {
-  success: { bg: colors.tertiaryFixed, text: colors.onTertiaryContainer },
-  warning: { bg: colors.metricBg1, text: colors.metricText1 },
+const getBadgePalettes = (colors) => ({
+  success: { bg: colors.successBg, text: colors.listo },
+  warning: { bg: colors.warnBg, text: colors.metricText1 },
   critical: { bg: colors.errorContainer, text: colors.onErrorContainer },
-  default: { bg: colors.surfaceContainerHighest, text: colors.onSurface },
+  info: { bg: colors.infoBg, text: colors.metricText3 },
+  default: { bg: colors.surfaceContainer, text: colors.onSurfaceVariant },
   // Order-specific badges
   pendiente: { bg: colors.pendienteBg, text: colors.pendiente },
   enCocina: { bg: colors.enCocinaBg, text: colors.enCocina },
   listo: { bg: colors.listoBg, text: colors.listo },
   entregado: { bg: colors.entregadoBg, text: colors.entregado },
-};
+});
 
-export const Badge = ({ label, variant = 'default', dot }) => {
-  const palette = BADGE_VARIANTS[variant] || BADGE_VARIANTS.default;
+export const Badge = ({ label, variant = 'default', dot, style }) => {
+  const { colors } = useTheme();
+  const palettes = getBadgePalettes(colors);
+  const palette = palettes[variant] || palettes.default;
 
   return (
-    <View style={[styles.badge, { backgroundColor: palette.bg }]}>
+    <View
+      style={[
+        styles.badge,
+        {
+          backgroundColor: palette.bg,
+          borderColor: `${palette.text}24`,
+        },
+        style,
+      ]}
+    >
       {dot && <View style={[styles.dot, { backgroundColor: palette.text }]} />}
-      <Text style={[styles.text, { color: palette.text }]}>{label}</Text>
+      <Text style={[styles.text, { color: palette.text }]} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   );
 };
@@ -30,7 +45,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
-    borderRadius: 8,
+    borderRadius: 999,
+    borderWidth: 1,
     alignSelf: 'flex-start',
     gap: spacing.xs,
   },

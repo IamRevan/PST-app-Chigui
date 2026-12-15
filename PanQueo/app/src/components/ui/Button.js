@@ -15,24 +15,33 @@ export const Button = ({
   const { colors } = useTheme();
   const isSecondary = variant === 'secondary';
   const isOutline = variant === 'outline';
+  const isDanger = variant === 'danger';
   const bg = isSecondary
     ? colors.primary
-    : isOutline
-      ? 'transparent'
-      : colors.primaryContainer;
+    : isDanger
+      ? colors.errorContainer
+      : isOutline
+        ? 'transparent'
+        : colors.primaryContainer;
   const txt = isSecondary
     ? colors.onPrimary
-    : isOutline
-      ? colors.primary
-      : colors.onPrimaryContainer;
-  const border = isOutline ? colors.outline : 'transparent';
+    : isDanger
+      ? colors.onErrorContainer
+      : isOutline
+        ? colors.accentText
+        : colors.onPrimaryContainer;
+  const border = isOutline
+    ? colors.borderStrong
+    : isDanger
+      ? `${colors.error}55`
+      : 'transparent';
 
   return (
     <PressableScale
       style={[
         styles.base,
         { backgroundColor: bg, borderColor: border },
-        disabled && styles.disabled,
+        (disabled || loading) && styles.disabled,
         style,
       ]}
       onPress={onPress}
@@ -41,8 +50,12 @@ export const Button = ({
       accessibilityLabel={title}
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
     >
-      {icon && <Text style={styles.icon}>{icon}</Text>}
-      <Text style={[styles.text, { color: disabled ? colors.onSurfaceVariant : txt }]}>
+      {icon
+        ? typeof icon === 'string' || typeof icon === 'number'
+          ? <Text style={[styles.icon, { color: txt }]}>{icon}</Text>
+          : icon
+        : null}
+      <Text style={[styles.text, { color: txt }]}>
         {loading ? 'Cargando...' : title}
       </Text>
     </PressableScale>
@@ -65,9 +78,9 @@ const styles = StyleSheet.create({
     ...typography.buttonText,
   },
   icon: {
-    fontSize: 20,
+    fontSize: 18,
   },
   disabled: {
-    opacity: 0.5,
+    opacity: 0.52,
   },
 });

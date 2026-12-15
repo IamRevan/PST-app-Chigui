@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const EASE_OUT_CUBIC = Easing.out(Easing.cubic);
@@ -166,6 +167,7 @@ export const SkeletonBox = ({
   radius = 8,
   style,
 }) => {
+  const { colors, isDark } = useTheme();
   const reduceMotion = useReduceMotion();
   const pulse = useRef(new Animated.Value(0.65)).current;
 
@@ -198,7 +200,12 @@ export const SkeletonBox = ({
     <View
       style={[
         styles.skeletonBase,
-        { width, height, borderRadius: radius },
+        {
+          width,
+          height,
+          borderRadius: radius,
+          backgroundColor: isDark ? colors.surfaceContainer : colors.surfaceContainerLow,
+        },
         style,
       ]}
       accessibilityElementsHidden
@@ -207,7 +214,11 @@ export const SkeletonBox = ({
       <Animated.View
         style={[
           styles.skeletonOverlay,
-          { borderRadius: radius, opacity: pulse },
+          {
+            borderRadius: radius,
+            backgroundColor: isDark ? colors.surfaceContainerHigh : colors.surfaceContainerHigh,
+            opacity: pulse,
+          },
         ]}
       />
     </View>
@@ -216,11 +227,9 @@ export const SkeletonBox = ({
 
 const styles = StyleSheet.create({
   skeletonBase: {
-    backgroundColor: '#f8f4ee',
     overflow: 'hidden',
   },
   skeletonOverlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: '#efe9df',
   },
 });

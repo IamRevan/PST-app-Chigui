@@ -8,9 +8,12 @@ import {
   BadgeCheck,
   ArrowRight,
   Users,
+  Edit3,
+  Trash2,
 } from 'lucide-react';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Cliente, Pedido } from '../lib/types';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Drawer } from '../components/ui/Drawer';
 import { Modal } from '../components/ui/Modal';
@@ -18,12 +21,21 @@ import { MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
 
 export function ClientsPage() {
+  const { esAdminODev } = useAuth();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<number | null>(null);
   const [newModalOpen, setNewModalOpen] = useState(false);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editNombre, setEditNombre] = useState('');
+  const [editApellido, setEditApellido] = useState('');
+  const [editCedula, setEditCedula] = useState('');
+  const [editTelefono, setEditTelefono] = useState('');
+  const [editDireccion, setEditDireccion] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const [nombre, setNombre] = useState('');
   const [apellido, setApellido] = useState('');
@@ -53,6 +65,42 @@ export function ClientsPage() {
         cliente: cliRes.data,
         pedidos: Array.isArray(histRes.data) ? histRes.data : [],
       };
+    },
+  });
+
+  const updateClientMutation = useMutation({
+    mutationFn: async (id: number) =>
+      apiFetch<Cliente>(`/clientes/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          nombre: editNombre.trim(),
+          apellido: editApellido.trim(),
+          cedula: editCedula.trim(),
+          telefono: editTelefono.trim() || null,
+          direccion: editDireccion.trim() || null,
+        }),
+      }),
+    onSuccess: () => {
+      showToast('Cliente actualizado', 'success');
+      setEditOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ['clientes'] });
+      void queryClient.invalidateQueries({ queryKey: ['cliente-historial', selectedClientId] });
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'No se pudo actualizar el cliente', 'error');
+    },
+  });
+
+  const deleteClientMutation = useMutation({
+    mutationFn: async (id: number) => apiFetch(`/clientes/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      showToast('Cliente eliminado', 'success');
+      setSelectedClientId(null);
+      setConfirmDelete(false);
+      void queryClient.invalidateQueries({ queryKey: ['clientes'] });
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'No se pudo eliminar el cliente', 'error');
     },
   });
 
@@ -215,7 +263,11 @@ export function ClientsPage() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setSelectedClientId(c.id_cliente)}
+                    onClick={() => {
+                      setEditOpen(false);
+                      setConfirmDelete(false);
+                      setSelectedClientId(c.id_cliente);
+                    }}
                     className="text-xs font-bold text-[var(--pq-accent-text)] inline-flex items-center gap-1 hover:underline"
                   >
                     Historial <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -230,7 +282,11 @@ export function ClientsPage() {
       {/* Drawer Historial Cliente */}
       <Drawer
         open={selectedClientId !== null}
-        onClose={() => setSelectedClientId(null)}
+        onClose={() => {
+          setSelectedClientId(null);
+          setEditOpen(false);
+          setConfirmDelete(false);
+        }}
         title={
           detailQuery.data?.cliente
             ? `${detailQuery.data.cliente.nombre || ''} ${detailQuery.data.cliente.apellido || ''}`.trim()
@@ -247,7 +303,7 @@ export function ClientsPage() {
           />
         ) : detailQuery.data?.cliente ? (
           <div className="space-y-4">
-            <div className="rounded-2xl bg-[var(--pq-surface-1)] p-4 space-y-1.5 text-xs text-[var(--pq-on-surface-muted)]">
+            <div className="rounded-2xl bg-[var(--pq-surface-1)] p-4 space-y-2 text-xs text-[var(--pq-on-surface-muted)]">
               <div className="flex items-center gap-2">
                 <BadgeCheck className="w-4 h-4 text-[var(--pq-accent-text)]" aria-hidden="true" />
                 <span className="pq-num font-semibold text-[var(--pq-on-surface)]">
@@ -262,6 +318,134 @@ export function ClientsPage() {
                 <MapPin className="w-4 h-4 text-[var(--pq-accent-text)]" aria-hidden="true" />
                 <span>{detailQuery.data.cliente.direccion || 'Sin dirección registrada'}</span>
               </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--pq-border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cli = detailQuery.data?.cliente;
+                    if (!editOpen && cli) {
+                      setEditNombre(cli.nombre || '');
+                      setEditApellido(cli.apellido || '');
+                      setEditCedula(cli.cedula || '');
+                      setEditTelefono(cli.telefono || '');
+                      setEditDireccion(cli.direccion || '');
+                    }
+                    setConfirmDelete(false);
+                    setEditOpen((v) => !v);
+                  }}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] text-[var(--pq-accent-text)] font-bold hover:border-[var(--pq-border-strong)]"
+                >
+                  <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {editOpen ? 'Cancelar edición' : 'Editar datos'}
+                </button>
+                {esAdminODev && !confirmDelete && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditOpen(false);
+                      setConfirmDelete(true);
+                    }}
+                    className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-[var(--pq-danger-text)]/30 text-[var(--pq-danger-text)] font-bold hover:bg-[var(--pq-error-container)]/35"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Eliminar
+                  </button>
+                )}
+              </div>
+
+              {editOpen && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!editNombre.trim() || !editApellido.trim() || !editCedula.trim()) {
+                      return showToast('Nombre, apellido y cédula son obligatorios', 'error');
+                    }
+                    updateClientMutation.mutate(detailQuery.data.cliente!.id_cliente);
+                  }}
+                  className="space-y-2 pt-2 border-t border-[var(--pq-border)]"
+                >
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={editNombre}
+                      onChange={(e) => setEditNombre(e.target.value)}
+                      placeholder="Nombre *"
+                      aria-label="Editar nombre"
+                      className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                    />
+                    <input
+                      type="text"
+                      required
+                      value={editApellido}
+                      onChange={(e) => setEditApellido(e.target.value)}
+                      placeholder="Apellido *"
+                      aria-label="Editar apellido"
+                      className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      required
+                      value={editCedula}
+                      onChange={(e) => setEditCedula(e.target.value)}
+                      placeholder="Cédula *"
+                      aria-label="Editar cédula"
+                      className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                    />
+                    <input
+                      type="tel"
+                      value={editTelefono}
+                      onChange={(e) => setEditTelefono(e.target.value)}
+                      placeholder="Teléfono"
+                      aria-label="Editar teléfono"
+                      className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={editDireccion}
+                    onChange={(e) => setEditDireccion(e.target.value)}
+                    placeholder="Dirección"
+                    aria-label="Editar dirección"
+                    className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={updateClientMutation.isPending}
+                    className="h-9 px-4 rounded-lg bg-[#ffc107] text-[#261a00] font-bold text-xs hover:brightness-95 disabled:opacity-60"
+                  >
+                    {updateClientMutation.isPending ? 'Guardando...' : 'Guardar cambios'}
+                  </button>
+                </form>
+              )}
+
+              {confirmDelete && (
+                <div className="rounded-xl border border-[var(--pq-danger-text)]/30 bg-[var(--pq-error-container)]/40 p-3 space-y-2">
+                  <div className="font-bold text-[var(--pq-danger-text)]">
+                    ¿Eliminar este cliente permanentemente?
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      disabled={deleteClientMutation.isPending}
+                      onClick={() => deleteClientMutation.mutate(detailQuery.data.cliente!.id_cliente)}
+                      className="h-8 px-3 rounded-lg bg-[#ba1a1a] text-white font-bold"
+                    >
+                      {deleteClientMutation.isPending ? 'Eliminando...' : 'Confirmar'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="h-8 px-3 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] font-semibold"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-2.5">
