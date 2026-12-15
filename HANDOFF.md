@@ -1,7 +1,7 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-14 — Etapa 2 migración **TypeScript + Prisma 6** (`ClienteController.ts`, `FinanzasController.ts`, `TasaCambioService.ts`, `RecetaController.ts`; 29/29 suites, 227/227 tests).
+> Última actualización: 2026-12-14 — Etapa 3 migración **TypeScript + Prisma 6** (`AlertasService.ts`, `InventarioController.ts`, `ComprasController.ts`, `AsistenteService.ts`, `AsistenteController.ts`, `ReporteController.ts`; 29/29 suites, 242/242 tests).
 
 ## Qué es PanQueo
 
@@ -21,7 +21,7 @@ npm run migrate            # 20 migraciones (panqueo)
 npm start                  # API :3000 (tsx src/index.js + graceful shutdown)
 npm run typecheck          # tsc --noEmit (0 errores)
 npm run build              # tsc -> dist/
-npm test                   # 29/29 suites, 227/227 tests (ts-jest + babel-jest sobre panqueo_test)
+npm test                   # 29/29 suites, 242/242 tests (ts-jest + babel-jest sobre panqueo_test)
 node scripts/e2e_smoke.js  # 20/20 checks E2E contra :3000 y :5500
 
 # Web estática (:5500)
@@ -46,6 +46,7 @@ npx expo start -c
 | Hardening Ops & E2E 2026-12-14 | Rol PostgreSQL `panqueo_app` de privilegios mínimos (`npm run db:create-app-role`), `MFA_ENCRYPTION_KEY` en `.env.example`, `jest --runInBand` estable en `package.json`, especificación `docs/openapi.yaml` (60 rutas), suite `scripts/e2e_smoke.js` (20/20 checks), modo oscuro persistente (`ThemeContext`) + tests `node --test` en `PanQueo/app` (5/5) |
 | TS + Prisma Etapa 1 2026-12-14 | Fundación híbrida Strangler Fig: `@prisma/client@^6` + `prisma@^6`, `tsconfig.json`, `jest.config.js` (`ts-jest` + `babel-jest`), `tsx`, `prisma/schema.prisma` introspectado (18 tablas + `SequelizeMeta`), `src/config/prisma.ts`, `src/types/api.ts`, primer bloque migrado a TS+Prisma (`ProveedorController.ts`, `AuditService.ts`), `prisma.test.ts` (`29/29` suites, `210/210` tests, `tsc` 0 errores) |
 | TS + Prisma Etapa 2 2026-12-14 | Módulos completos migrados a TypeScript + Prisma 6 preservando contratos JSON: `ClienteController.ts`, `TasaCambioService.ts`, `FinanzasController.ts` y `RecetaController.ts` (`29/29` suites, `227/227` tests, `tsc --noEmit` + `tsc` 0 errores) |
+| TS + Prisma Etapa 3 2026-12-14 | Operación completa en TypeScript + Prisma 6 (`prisma.$transaction`, `groupBy`, bitácora y cierres): `AlertasService.ts`, `InventarioController.ts`, `ComprasController.ts`, `AsistenteService.ts`, `AsistenteController.ts` y `ReporteController.ts` (`29/29` suites, `242/242` tests, `tsc --noEmit` + `tsc` 0 errores) |
 
 ## Identidad visual (NO negociable)
 
@@ -67,6 +68,6 @@ npx expo start -c
 
 ## Limitaciones conocidas y siguientes pasos
 
-1. **Evolución de stack (Etapa 3 TypeScript + Prisma)**: migrar los módulos restantes de Sequelize (`InventarioController`, `ComprasController`, `ReporteController`, `PedidoController`, `FIFOService`, `AsistenteService`, `AuthController`, `AdminController`, `SessionService`, `TokenService`, `TotpService`) a TypeScript + Prisma 6 hasta retirar Sequelize por completo.
+1. **Evolución de stack (Etapa 4 final TypeScript + Prisma)**: migrar los módulos finales (`PedidoController`, `FIFOService`, `AuthController`, `AdminController`, `SessionService`, `TokenService`, `TotpService`, `BCVService`, `EmailService`, `PasswordPolicy`, `TasaSyncScheduler`, rutas/middleware/entrypoint) y retirar Sequelize por completo.
 2. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
 3. **Empaquetado móvil (EAS Build) y E2E visual**: configuración de `eas.json` para APK/AAB cuando toque distribuir, más tests Playwright interactivos en navegador cuando se requiera.

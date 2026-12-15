@@ -1,49 +1,89 @@
-process.env.NODE_ENV = 'test';
+jest.mock('../src/config/prisma', () => {
+  const prismaMock = {
+    ingredientes: {
+      findMany: jest.fn(),
+    },
+    lotes_ingredientes: {
+      findMany: jest.fn(),
+      groupBy: jest.fn(),
+    },
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
 
-const { sequelize, Ingrediente, LoteIngrediente } = require('../src/models');
+const { Prisma } = require('@prisma/client');
+const prisma = require('../src/config/prisma').default;
 const AlertasService = require('../src/services/AlertasService');
 
-const hoyVET = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+const hoyVET = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
+
 const diasDesdeHoy = (delta) => {
   const d = new Date(`${hoyVET()}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + delta);
   return d.toISOString().slice(0, 10);
 };
 
-const limpiarTablas = async () => {
-  const tablas = Object.values(sequelize.models).map((m) => `"${m.getTableName()}"`).join(', ');
-  await sequelize.query(`TRUNCATE TABLE ${tablas} RESTART IDENTITY CASCADE;`);
-};
-
-describe('AlertasService - getStockBajo y getAlertasVencimiento (PostgreSQL)', () => {
-  beforeAll(async () => {
-    await sequelize.authenticate();
-    await limpiarTablas();
-
-    // 1. "Harina": stock_minimo 20, lotes vigentes 15 + vencido 50 -> stockActual útil = 15 -> stockBajo
-    await Ingrediente.create({ id_ingrediente: 1, nombre_ing: 'Harina', stock_minimo: 20, unidad_medida: 'Kg' });
-    await LoteIngrediente.create({ id_ingrediente: 1, cantidad_actual: 10, cantidad_inicial: 10, fecha_ingreso: diasDesdeHoy(-10), fecha_venc: diasDesdeHoy(30) });
-    await LoteIngrediente.create({ id_ingrediente: 1, cantidad_actual: 5, cantidad_inicial: 10, fecha_ingreso: diasDesdeHoy(-10), fecha_venc: diasDesdeHoy(40) });
-    await LoteIngrediente.create({ id_ingrediente: 1, cantidad_actual: 50, cantidad_inicial: 50, fecha_ingreso: diasDesdeHoy(-40), fecha_venc: diasDesdeHoy(-2) });
-
-    // 2. "Azucar": stock_minimo 10, lote vigente 25 (vence hoy) -> NOT stockBajo, SÍ alerta vencimiento hoy
-    await Ingrediente.create({ id_ingrediente: 2, nombre_ing: 'Azucar', stock_minimo: 10, unidad_medida: 'Kg' });
-    await LoteIngrediente.create({ id_ingrediente: 2, cantidad_actual: 25, cantidad_inicial: 30, fecha_ingreso: diasDesdeHoy(-10), fecha_venc: hoyVET() });
-
-    // 3. "Cacao": stock_minimo 5, 0 lotes -> stockBajo (stockActual = 0)
-    await Ingrediente.create({ id_ingrediente: 3, nombre_ing: 'Cacao', stock_minimo: 5, unidad_medida: 'Kg' });
-
-    // 4. "Vainilla": stock_minimo 2, 1 lote con 0 stock -> stockBajo (stockActual = 0)
-    await Ingrediente.create({ id_ingrediente: 4, nombre_ing: 'Vainilla', stock_minimo: 2, unidad_medida: 'L' });
-    await LoteIngrediente.create({ id_ingrediente: 4, cantidad_actual: 0, cantidad_inicial: 5, fecha_ingreso: diasDesdeHoy(-10), fecha_venc: diasDesdeHoy(5) });
-  });
-
-  afterAll(async () => {
-    await sequelize.close();
+describe('AlertasService - getStockBajo y getAlertasVencimiento (Prisma)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
   });
 
   test('getStockBajo excluye lotes vencidos y retorna ítems con tipos esperados', async () => {
+    prisma.ingredientes.findMany.mockResolvedValue([
+      {
+        id_ingrediente: 1,
+        nombre_ing: 'Harina',
+        stock_minimo: new Prisma.Decimal('20.00'),
+        unidad_medida: 'Kg',
+      },
+      {
+        id_ingrediente: 2,
+        nombre_ing: 'Azucar',
+        stock_minimo: new Prisma.Decimal('10.00'),
+        unidad_medida: 'Kg',
+      },
+      {
+        id_ingrediente: 3,
+        nombre_ing: 'Cacao',
+        stock_minimo: new Prisma.Decimal('5.00'),
+        unidad_medida: 'Kg',
+      },
+      {
+        id_ingrediente: 4,
+        nombre_ing: 'Vainilla',
+        stock_minimo: new Prisma.Decimal('2.00'),
+        unidad_medida: 'L',
+      },
+    ]);
+
+    prisma.lotes_ingredientes.groupBy.mockResolvedValue([
+      {
+        id_ingrediente: 1,
+        _sum: { cantidad_actual: new Prisma.Decimal('15.00') },
+      },
+      {
+        id_ingrediente: 2,
+        _sum: { cantidad_actual: new Prisma.Decimal('25.00') },
+      },
+    ]);
+
     const stockBajo = await AlertasService.getStockBajo();
+
+    expect(prisma.lotes_ingredientes.groupBy).toHaveBeenCalledWith({
+      by: ['id_ingrediente'],
+      where: {
+        cantidad_actual: { gt: 0 },
+        fecha_venc: { gte: new Date(`${hoyVET()}T00:00:00.000Z`) },
+      },
+      _sum: {
+        cantidad_actual: true,
+      },
+    });
 
     expect(stockBajo.length).toBe(3);
 
@@ -64,14 +104,78 @@ describe('AlertasService - getStockBajo y getAlertasVencimiento (PostgreSQL)', (
   });
 
   test('getAlertasVencimiento incluye lotes que vencen HOY (diasRestantes 0, ALTA) y excluye ya vencidos o agotados', async () => {
+    const hoy = hoyVET();
+    const limite = diasDesdeHoy(7);
+
+    prisma.lotes_ingredientes.findMany.mockResolvedValue([
+      {
+        id_lote: 2,
+        id_ingrediente: 2,
+        cantidad_actual: new Prisma.Decimal('25.00'),
+        fecha_venc: new Date(`${hoy}T00:00:00.000Z`),
+        ingredientes: {
+          nombre_ing: 'Azucar',
+          unidad_medida: 'Kg',
+        },
+      },
+    ]);
+
     const alertas = await AlertasService.getAlertasVencimiento();
+
+    expect(prisma.lotes_ingredientes.findMany).toHaveBeenCalledWith({
+      where: {
+        cantidad_actual: { gt: 0 },
+        fecha_venc: {
+          gte: new Date(`${hoy}T00:00:00.000Z`),
+          lte: new Date(`${limite}T00:00:00.000Z`),
+        },
+      },
+      include: {
+        ingredientes: true,
+      },
+      orderBy: {
+        fecha_venc: 'asc',
+      },
+    });
 
     expect(alertas).toHaveLength(1);
     expect(alertas[0]).toMatchObject({
+      id_lote: 2,
       ingrediente: 'Azucar',
       cantidad: 25,
+      unidad: 'Kg',
+      fechaVencimiento: hoy,
       diasRestantes: 0,
       criticidad: 'ALTA',
+    });
+  });
+
+  test('getAlertasVencimiento asigna criticidad MEDIA cuando faltan más de 3 días', async () => {
+    const fecha5Dias = diasDesdeHoy(5);
+    prisma.lotes_ingredientes.findMany.mockResolvedValue([
+      {
+        id_lote: 9,
+        id_ingrediente: 1,
+        cantidad_actual: new Prisma.Decimal('10.50'),
+        fecha_venc: new Date(`${fecha5Dias}T00:00:00.000Z`),
+        ingredientes: {
+          nombre_ing: 'Harina',
+          unidad_medida: 'Kg',
+        },
+      },
+    ]);
+
+    const alertas = await AlertasService.getAlertasVencimiento();
+
+    expect(alertas).toHaveLength(1);
+    expect(alertas[0]).toEqual({
+      id_lote: 9,
+      ingrediente: 'Harina',
+      cantidad: 10.5,
+      unidad: 'Kg',
+      fechaVencimiento: fecha5Dias,
+      diasRestantes: 5,
+      criticidad: 'MEDIA',
     });
   });
 });
