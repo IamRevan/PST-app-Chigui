@@ -3,8 +3,7 @@ import { ScrollView, StyleSheet } from "react-native";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import { spacing } from "../../lib/theme";
-import apiClient from "../../lib/api/client";
-import { ENDPOINTS } from "../../lib/api/endpoints";
+import { useCrearIngredienteMutation } from "../../lib/hooks/useInventario";
 
 /**
  * Modal para crear un nuevo ingrediente (RF-01).
@@ -19,6 +18,7 @@ export const NuevoIngredienteModal = ({ visible, onClose, onSuccess }) => {
   });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const crearIngredienteMutation = useCrearIngredienteMutation();
 
   const set = (campo) => (valor) => {
     setForm((f) => ({ ...f, [campo]: valor }));
@@ -33,7 +33,7 @@ export const NuevoIngredienteModal = ({ visible, onClose, onSuccess }) => {
     setSaving(true);
     setError(null);
     try {
-      await apiClient.post(ENDPOINTS.INVENTARIO, {
+      await crearIngredienteMutation.mutateAsync({
         nombre_ing: form.nombre.trim(),
         unidad_medida: form.unidad.trim(),
         stock_minimo: parseFloat(form.minimo) || 0,

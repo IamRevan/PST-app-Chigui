@@ -1,8 +1,12 @@
+import fs from 'fs';
+import path from 'path';
 import express, { NextFunction, Request, Response, Router } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
+import yaml from 'js-yaml';
+import swaggerUi from 'swagger-ui-express';
 import prisma from './config/prisma';
 import { requireHttps } from './middleware/security';
 
@@ -90,6 +94,21 @@ app.get('/api/health', async (_req: Request, res: Response): Promise<void> => {
     });
   }
 });
+
+if (config.nodeEnv !== 'production') {
+  const openApiPath = path.resolve(__dirname, '..', 'docs', 'openapi.yaml');
+  const openApiSpec = yaml.load(fs.readFileSync(openApiPath, 'utf8')) as swaggerUi.JsonObject;
+
+  app.get('/api/docs.json', (_req: Request, res: Response): void => {
+    res.json(openApiSpec);
+  });
+
+  app.use(
+    '/api/docs',
+    swaggerUi.serve,
+    swaggerUi.setup(openApiSpec, { customSiteTitle: 'PanQueo API Docs' }),
+  );
+}
 
 app.use((_req: Request, res: Response): void => {
   res.status(404).json({ status: 'error', message: 'Ruta no encontrada' });

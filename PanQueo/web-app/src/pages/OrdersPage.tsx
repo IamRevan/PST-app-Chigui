@@ -1,0 +1,1144 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Search,
+  Plus,
+  User,
+  Calendar,
+  ArrowRight,
+  ClipboardList,
+  Check,
+  Clock,
+  ChefHat,
+  PackageCheck,
+  Truck,
+  XCircle,
+  CreditCard,
+  Share2,
+  Minus,
+} from 'lucide-react';
+import { apiFetch, ApiError, fechaLocalYMD } from '../lib/api';
+import type { Cliente, PagoPedido, Pedido, Receta } from '../lib/types';
+import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
+import { useToast } from '../context/ToastContext';
+import { Drawer } from '../components/ui/Drawer';
+import { Modal } from '../components/ui/Modal';
+import { formatOriginalCurrency, MoneyDisplay } from '../components/ui/MoneyDisplay';
+import { EmptyState, ErrorState, LoadingCards, StatusBadge, type BadgeTone } from '../components/ui/StateViews';
+
+type OrderFilter = 'all' | 'pending' | 'production' | 'done';
+
+const STEPPER_STATES = [
+  { key: 'Por Preparar', icon: Clock },
+  { key: 'En Cocina', icon: ChefHat },
+  { key: 'Listo', icon: PackageCheck },
+  { key: 'Entregado', icon: Truck },
+] as const;
+
+interface StockShortage {
+  ingrediente: string;
+  receta: string;
+  disponible: number;
+  requerido: number;
+}
+
+interface OrdersPageProps {
+  initialOrderId?: number | null;
+  onClearInitialOrder?: () => void;
+}
+
+export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: OrdersPageProps) {
+  const { esAdminODev, hasRole, puedeCobrarPedido } = useAuth();
+  const { fmtBs, tasaTrabajo } = useCurrency();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<OrderFilter>('all');
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(initialOrderId);
+
+  // Payment form inside Drawer
+  const [payAmount, setPayAmount] = useState('');
+  const [payCoin, setPayCoin] = useState<'USD' | 'Bs' | 'EUR'>('USD');
+  const [payMethod, setPayMethod] = useState('Pago Movil');
+  const [payRef, setPayRef] = useState('');
+  const [payObs, setPayObs] = useState('');
+
+  // Cancel panel inside Drawer
+  const [cancelPanelOpen, setCancelPanelOpen] = useState(false);
+  const [cancelMotivo, setCancelMotivo] = useState('');
+  const [cancelReintegrar, setCancelReintegrar] = useState(true);
+
+  // New Order Modal
+  const [newOrderOpen, setNewOrderOpen] = useState(false);
+  const [newClientId, setNewClientId] = useState('');
+  const [newDate, setNewDate] = useState(() =>
+    fechaLocalYMD(new Date(Date.now() + 86_400_000)),
+  );
+  const [newPayState, setNewPayState] = useState<'Pendiente' | 'Abonado' | 'Pagado'>('Pendiente');
+  const [newAbono, setNewAbono] = useState('');
+  const [newLines, setNewLines] = useState<Record<number, number>>({});
+  const [stockShortages, setStockShortages] = useState<StockShortage[]>([]);
+
+  useEffect(() => {
+    if (initialOrderId) {
+      setSelectedOrderId(initialOrderId);
+      onClearInitialOrder?.();
+    }
+  }, [initialOrderId, onClearInitialOrder]);
+
+  const pedidosQuery = useQuery({
+    queryKey: ['pedidos', 'list'],
+    queryFn: async () => {
+      const res = await apiFetch<{ pedidos?: Pedido[] }>('/pedidos?limit=200');
+      return res.data?.pedidos ?? [];
+    },
+  });
+
+  const orderDetailQuery = useQuery({
+    queryKey: ['pedido-detalle', selectedOrderId],
+    enabled: selectedOrderId !== null,
+    queryFn: async () => {
+      const [orderRes, pagosRes] = await Promise.all([
+        apiFetch<Pedido>(`/pedidos/${selectedOrderId}`),
+        apiFetch<{
+          pagos?: PagoPedido[];
+          total_abonado_usd?: number;
+          saldo_pendiente_usd?: number;
+        }>(`/pedidos/${selectedOrderId}/pagos`).catch(() => null),
+      ]);
+      return {
+        pedido: orderRes.data,
+        pagos: pagosRes?.data?.pagos ?? [],
+        totalAbonado: pagosRes?.data?.total_abonado_usd,
+        saldoPendiente: pagosRes?.data?.saldo_pendiente_usd,
+      };
+    },
+  });
+
+  const clientesQuery = useQuery({
+    queryKey: ['clientes', 'for-order'],
+    enabled: newOrderOpen,
+    queryFn: async () => {
+      const res = await apiFetch<{ clientes?: Cliente[] } | Cliente[]>('/clientes?limit=100');
+      if (Array.isArray(res.data)) return res.data;
+      return res.data?.clientes ?? [];
+    },
+  });
+
+  const recetasQuery = useQuery({
+    queryKey: ['recetas', 'for-order'],
+    enabled: newOrderOpen,
+    queryFn: async () => {
+      const res = await apiFetch<{ recetas?: Receta[]; items?: Receta[] } | Receta[]>(
+        '/recetas?limit=50',
+      );
+      if (Array.isArray(res.data)) return res.data;
+      return res.data?.recetas ?? res.data?.items ?? [];
+    },
+  });
+
+  const invalidateOrders = () => {
+    void queryClient.invalidateQueries({ queryKey: ['pedidos'] });
+    void queryClient.invalidateQueries({ queryKey: ['pedido-detalle', selectedOrderId] });
+    void queryClient.invalidateQueries({ queryKey: ['alertas'] });
+    void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
+  };
+
+  const patchEstadoMutation = useMutation({
+    mutationFn: async ({
+      id,
+      payload,
+    }: {
+      id: number;
+      payload: Record<string, unknown>;
+    }) => {
+      return apiFetch(`/pedidos/${id}/estado`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+    onSuccess: () => {
+      showToast('Pedido actualizado correctamente', 'success');
+      invalidateOrders();
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'Error al actualizar pedido', 'error');
+    },
+  });
+
+  const addPagoMutation = useMutation({
+    mutationFn: async (id: number) => {
+      const monto = parseFloat(payAmount);
+      return apiFetch(`/pedidos/${id}/pagos`, {
+        method: 'POST',
+        body: JSON.stringify({
+          monto,
+          moneda: payCoin,
+          metodo_pago: payMethod,
+          referencia: payRef.trim() || undefined,
+          observaciones: payObs.trim() || undefined,
+        }),
+      });
+    },
+    onSuccess: () => {
+      showToast('Abono registrado correctamente', 'success');
+      setPayAmount('');
+      setPayRef('');
+      setPayObs('');
+      invalidateOrders();
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'No se pudo registrar el abono', 'error');
+    },
+  });
+
+  const cancelOrderMutation = useMutation({
+    mutationFn: async ({ id, reintegrar }: { id: number; reintegrar: boolean }) => {
+      return apiFetch<{ reintegrado?: boolean; lotes_afectados?: number }>(
+        `/pedidos/${id}/cancelar`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            reintegrar_inventario: reintegrar,
+            motivo: cancelMotivo.trim() || 'Cancelado desde web-app',
+          }),
+        },
+      );
+    },
+    onSuccess: (res, vars) => {
+      const d = res.data ?? {};
+      const msg = d.reintegrado
+        ? `Pedido #${vars.id} cancelado · Insumos reintegrados (${d.lotes_afectados ?? 0} lotes)`
+        : `Pedido #${vars.id} cancelado`;
+      showToast(msg, 'success');
+      setCancelPanelOpen(false);
+      setCancelMotivo('');
+      invalidateOrders();
+    },
+    onError: (err) => {
+      showToast(err instanceof ApiError ? err.message : 'No se pudo cancelar el pedido', 'error');
+    },
+  });
+
+  const createOrderMutation = useMutation({
+    mutationFn: async () => {
+      const recetas = recetasQuery.data ?? [];
+      const detalles = Object.entries(newLines)
+        .filter(([, qty]) => qty > 0)
+        .map(([rid, qty]) => {
+          const rec = recetas.find((r) => r.id_receta === Number(rid));
+          return {
+            id_receta: Number(rid),
+            cantidad: qty,
+            precio_unitario: rec?.precio_sugerido != null ? parseFloat(String(rec.precio_sugerido)) : 0,
+          };
+        });
+
+      const valRes = await apiFetch<{
+        suficiente?: boolean;
+        faltantes?: Array<{
+          ingrediente?: string;
+          nombre_ing?: string;
+          recetas?: string[];
+          receta?: string;
+          disponible?: number | string;
+          requerido?: number | string;
+          cantidad_requerida?: number | string;
+        }>;
+      }>('/pedidos/validar-stock', {
+        method: 'POST',
+        body: JSON.stringify({ detalles, items: detalles }),
+      });
+
+      const faltantes = valRes.data?.faltantes ?? [];
+      if (valRes.data?.suficiente === false || faltantes.length > 0) {
+        const mapped: StockShortage[] = faltantes.map((x) => ({
+          ingrediente: x.ingrediente || x.nombre_ing || 'Ingrediente',
+          receta: Array.isArray(x.recetas) ? x.recetas.join(', ') : x.receta || 'pedido',
+          disponible: parseFloat(String(x.disponible ?? 0)),
+          requerido: parseFloat(String(x.requerido ?? x.cantidad_requerida ?? 0)),
+        }));
+        setStockShortages(mapped);
+        throw new Error('STOCK_INSUFICIENTE');
+      }
+
+      const total = detalles.reduce((s, d) => s + d.cantidad * d.precio_unitario, 0);
+      const montoAbonado =
+        newPayState === 'Pagado'
+          ? total
+          : newPayState === 'Abonado'
+            ? parseFloat(newAbono) || 0
+            : 0;
+
+      return apiFetch<Pedido>('/pedidos', {
+        method: 'POST',
+        body: JSON.stringify({
+          id_cliente: Number(newClientId),
+          fecha_entrega: newDate,
+          estado_pago: newPayState,
+          monto_abonado: montoAbonado,
+          detalles,
+        }),
+      });
+    },
+    onSuccess: (res) => {
+      showToast(`Pedido #${res.data?.id_pedido ?? ''} registrado`, 'success');
+      setNewOrderOpen(false);
+      setNewLines({});
+      setNewAbono('');
+      setStockShortages([]);
+      invalidateOrders();
+    },
+    onError: (err) => {
+      if (err instanceof Error && err.message === 'STOCK_INSUFICIENTE') {
+        showToast('Stock insuficiente para producir el pedido', 'error');
+        return;
+      }
+      showToast(err instanceof ApiError ? err.message : 'No se pudo crear el pedido', 'error');
+    },
+  });
+
+  const filteredOrders = useMemo(() => {
+    let list = (pedidosQuery.data ?? []).filter((o) => o.estado_entrega !== 'Entregado');
+    if (filter === 'pending') list = list.filter((o) => o.estado_entrega === 'Por Preparar');
+    if (filter === 'production') list = list.filter((o) => o.estado_entrega === 'En Cocina');
+    if (filter === 'done') list = list.filter((o) => o.estado_entrega === 'Listo');
+
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter((o) => {
+        const cName = o.Cliente
+          ? `${o.Cliente.nombre || ''} ${o.Cliente.apellido || ''}`.toLowerCase()
+          : '';
+        return (
+          String(o.id_pedido).includes(q) ||
+          cName.includes(q) ||
+          String(o.fecha_entrega || '').toLowerCase().includes(q)
+        );
+      });
+    }
+    return list;
+  }, [pedidosQuery.data, filter, search]);
+
+  const canAdvanceState = (actual: string, next: string): boolean => {
+    if (esAdminODev) return true;
+    if (hasRole('cocinero')) {
+      return (
+        (actual === 'Por Preparar' && next === 'En Cocina') ||
+        (actual === 'En Cocina' && next === 'Listo')
+      );
+    }
+    if (hasRole('vendedor')) {
+      return actual === 'Listo' && next === 'Entregado';
+    }
+    return false;
+  };
+
+  const newOrderTotal = useMemo(() => {
+    const recetas = recetasQuery.data ?? [];
+    return Object.entries(newLines).reduce((sum, [rid, qty]) => {
+      const r = recetas.find((item) => item.id_receta === Number(rid));
+      const price = r?.precio_sugerido != null ? parseFloat(String(r.precio_sugerido)) : 0;
+      return sum + qty * price;
+    }, 0);
+  }, [newLines, recetasQuery.data]);
+
+  const handleNewOrderSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setStockShortages([]);
+    if (!newClientId) return showToast('Selecciona un cliente', 'error');
+    if (!newDate) return showToast('Indica la fecha de entrega', 'error');
+    const hasLines = Object.values(newLines).some((q) => q > 0);
+    if (!hasLines) return showToast('Agrega al menos un producto', 'error');
+    if (newPayState === 'Abonado') {
+      const ab = parseFloat(newAbono);
+      if (!Number.isFinite(ab) || ab <= 0) return showToast('Ingresa un abono válido', 'error');
+      if (newOrderTotal > 0 && ab > newOrderTotal) {
+        return showToast('El abono no puede superar el total del pedido', 'error');
+      }
+    }
+    createOrderMutation.mutate();
+  };
+
+  const sendWhatsAppReceipt = (o: Pedido, totalAbonado: number, saldoPendiente: number) => {
+    const cName = o.Cliente
+      ? `${o.Cliente.nombre || ''} ${o.Cliente.apellido || ''}`.trim()
+      : 'Cliente general';
+    const detalles = o.DetallePedidos ?? o.detalle ?? [];
+    const fmtLine = (usd: number) =>
+      tasaTrabajo ? `$${usd.toFixed(2)} (${fmtBs(usd)})` : `$${usd.toFixed(2)}`;
+    const linesText = detalles
+      .map(
+        (d) =>
+          `• ${parseFloat(String(d.cantidad || 0))}× ${d.Receta?.nombre_receta || `Receta #${d.id_receta}`} — $${(parseFloat(String(d.cantidad || 0)) * parseFloat(String(d.precio_unitario || 0))).toFixed(2)}`,
+      )
+      .join('\n');
+    const text = [
+      `*PanQueo · Recibo Pedido #${o.id_pedido}*`,
+      `Cliente: ${cName}`,
+      `Entrega: ${o.fecha_entrega ? String(o.fecha_entrega).slice(0, 10) : 'Por definir'} · Estado: ${o.estado_entrega}`,
+      '',
+      '*Productos:*',
+      linesText || '• Sin detalle',
+      '',
+      `Total: ${fmtLine(parseFloat(String(o.costo_total || 0)))}`,
+      `Abonado: ${fmtLine(totalAbonado)}`,
+      `Saldo pendiente: ${fmtLine(saldoPendiente)}`,
+    ].join('\n');
+
+    const rawPhone = String(o.Cliente?.telefono || '').replace(/\D/g, '');
+    const phone =
+      rawPhone.length === 11 && rawPhone.startsWith('0') ? `58${rawPhone.slice(1)}` : rawPhone;
+    if (phone.length >= 7) {
+      window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+    } else if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(text);
+      showToast('Recibo copiado al portapapeles', 'success');
+    }
+  };
+
+  const detail = orderDetailQuery.data?.pedido;
+  const detailPagos = orderDetailQuery.data?.pagos ?? [];
+  const detailTotal = parseFloat(String(detail?.costo_total || 0));
+  const detailAbonado =
+    orderDetailQuery.data?.totalAbonado != null
+      ? parseFloat(String(orderDetailQuery.data.totalAbonado))
+      : parseFloat(String(detail?.monto_abonado || 0));
+  const detailSaldo =
+    orderDetailQuery.data?.saldoPendiente != null
+      ? parseFloat(String(orderDetailQuery.data.saldoPendiente))
+      : Math.max(0, detailTotal - detailAbonado);
+  const payPct =
+    detailTotal > 0
+      ? Math.min(100, Math.max(0, Math.round((detailAbonado / detailTotal) * 100)))
+      : detail?.estado_pago === 'Pagado'
+        ? 100
+        : 0;
+
+  const statusTone = (est: string): BadgeTone => {
+    if (est === 'Listo' || est === 'Entregado') return 'ok';
+    if (est === 'En Cocina') return 'info';
+    if (est === 'Cancelado') return 'err';
+    return 'warn';
+  };
+
+  const payTone = (est: string): BadgeTone => {
+    if (est === 'Pagado') return 'ok';
+    if (est === 'Abonado') return 'info';
+    return 'warn';
+  };
+
+  return (
+    <div className="space-y-4 pq-enter">
+      {/* Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="w-4 h-4 text-[var(--pq-on-surface-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar pedido #ID, cliente o fecha..."
+              aria-label="Buscar pedidos"
+              className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] pl-10 pr-3.5 text-sm"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtros de pedidos">
+            {(
+              [
+                { id: 'all', label: 'Todos' },
+                { id: 'pending', label: 'Por Preparar' },
+                { id: 'production', label: 'En Cocina' },
+                { id: 'done', label: 'Listo' },
+              ] as { id: OrderFilter; label: string }[]
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFilter(f.id)}
+                className={`h-9 px-3.5 rounded-full text-xs font-bold border transition ${
+                  filter === f.id
+                    ? 'bg-[#ffc107] text-[#261a00] border-[#ffc107]'
+                    : 'bg-[var(--pq-surface)] text-[var(--pq-on-surface-muted)] border-[var(--pq-border)] hover:border-[var(--pq-border-strong)]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setStockShortages([]);
+            setNewOrderOpen(true);
+          }}
+          className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] text-xs font-bold shadow-sm hover:brightness-95 transition shrink-0"
+        >
+          <Plus className="w-4 h-4" aria-hidden="true" />
+          Nuevo Pedido
+        </button>
+      </div>
+
+      {/* Cards Grid */}
+      {pedidosQuery.isLoading ? (
+        <LoadingCards count={6} />
+      ) : pedidosQuery.isError ? (
+        <ErrorState
+          message="Error al obtener órdenes desde el backend."
+          onRetry={() => void pedidosQuery.refetch()}
+        />
+      ) : filteredOrders.length === 0 ? (
+        <EmptyState
+          icon={ClipboardList}
+          title="Sin pedidos pendientes"
+          message="No hay órdenes pendientes con ese criterio."
+          actionLabel="Nuevo Pedido"
+          onAction={() => setNewOrderOpen(true)}
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {filteredOrders.map((o) => {
+            const cName = o.Cliente
+              ? `${o.Cliente.nombre || ''} ${o.Cliente.apellido || ''}`.trim()
+              : 'Sin cliente';
+            const fecha = o.fecha_pedido
+              ? new Date(o.fecha_pedido).toLocaleDateString('es-VE')
+              : '—';
+            return (
+              <div
+                key={o.id_pedido}
+                className="pq-card pq-card-interactive rounded-2xl p-4 flex flex-col gap-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="pq-num font-display font-bold text-base text-[var(--pq-accent-text)]">
+                      #{o.id_pedido}
+                    </span>
+                    <StatusBadge tone={statusTone(o.estado_entrega)}>
+                      {o.estado_entrega}
+                    </StatusBadge>
+                  </div>
+                  <div className="font-display font-bold text-sm text-right">
+                    <MoneyDisplay usd={o.costo_total} />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 text-xs text-[var(--pq-on-surface-muted)]">
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--pq-on-surface)]">
+                    <User className="w-3.5 h-3.5 text-[var(--pq-accent-text)] shrink-0" aria-hidden="true" />
+                    <span className="truncate">{cName}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="pq-num inline-flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
+                      {fecha}
+                    </span>
+                    <StatusBadge tone={payTone(o.estado_pago)}>{o.estado_pago}</StatusBadge>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelPanelOpen(false);
+                    setSelectedOrderId(o.id_pedido);
+                  }}
+                  className="mt-auto w-full h-9 rounded-xl bg-[var(--pq-surface-1)] hover:bg-[#ffc107] hover:text-[#261a00] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  Ver Detalle y Pagos
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Slide-Over Drawer Detalle de Pedido */}
+      <Drawer
+        open={selectedOrderId !== null}
+        onClose={() => {
+          setSelectedOrderId(null);
+          setCancelPanelOpen(false);
+        }}
+        title={detail ? `Pedido #${detail.id_pedido}` : 'Detalle de Pedido'}
+        subtitle={
+          detail
+            ? `Creado: ${detail.createdAt ? new Date(detail.createdAt).toLocaleDateString('es-VE') : '—'} · Entrega: ${detail.fecha_entrega ? String(detail.fecha_entrega).slice(0, 10) : '—'}`
+            : undefined
+        }
+      >
+        {orderDetailQuery.isLoading ? (
+          <LoadingCards count={2} />
+        ) : orderDetailQuery.isError ? (
+          <ErrorState
+            message="Error al cargar el detalle del pedido."
+            onRetry={() => void orderDetailQuery.refetch()}
+          />
+        ) : detail ? (
+          <div className="space-y-5">
+            {/* Stepper 4 pasos o banner Cancelado */}
+            {detail.estado_entrega === 'Cancelado' ? (
+              <div className="rounded-2xl border border-[var(--pq-danger-text)]/30 bg-[var(--pq-error-container)]/50 p-4 flex items-start gap-3">
+                <XCircle className="w-5 h-5 text-[var(--pq-danger-text)] shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="font-display font-bold text-sm text-[var(--pq-on-error-container)]">
+                    Pedido Cancelado
+                  </div>
+                  <p className="text-xs text-[var(--pq-on-surface-muted)] mt-0.5">
+                    Este pedido fue cancelado y no continúa en el flujo de cocina.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <ol className="grid grid-cols-4 gap-1.5" aria-label="Progreso del pedido">
+                {STEPPER_STATES.map((step, i) => {
+                  const currentIdx = STEPPER_STATES.findIndex((s) => s.key === detail.estado_entrega);
+                  const isDone =
+                    currentIdx >= 0 &&
+                    (i < currentIdx || (currentIdx === STEPPER_STATES.length - 1 && i === currentIdx));
+                  const isActive = currentIdx === i;
+                  const Icon = isDone ? Check : step.icon;
+                  return (
+                    <li
+                      key={step.key}
+                      className={`rounded-xl p-2 text-center border flex flex-col items-center gap-1 ${
+                        isActive
+                          ? 'border-[#ffc107] bg-[var(--pq-warn-bg)] text-[var(--pq-on-surface)]'
+                          : isDone
+                            ? 'border-emerald-600/30 bg-[var(--pq-success-bg)] text-[var(--pq-success-text)]'
+                            : 'border-[var(--pq-border)] bg-[var(--pq-surface-1)] text-[var(--pq-on-surface-muted)]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      <span className="text-[10px] font-bold leading-tight">{step.key}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+
+            {/* Resumen Cliente y Estado Pago */}
+            <div className="rounded-2xl bg-[var(--pq-surface-1)] p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <div className="font-bold uppercase text-[var(--pq-on-surface-muted)]">Cliente</div>
+                <div className="font-semibold text-sm text-[var(--pq-on-surface)] mt-0.5">
+                  {detail.Cliente
+                    ? `${detail.Cliente.nombre || ''} ${detail.Cliente.apellido || ''}`.trim()
+                    : 'Cliente general'}
+                </div>
+                <div className="pq-num text-[var(--pq-on-surface-muted)]">
+                  {detail.Cliente?.cedula || ''}
+                  {detail.Cliente?.telefono ? ` · ${detail.Cliente.telefono}` : ''}
+                </div>
+              </div>
+              <div>
+                <div className="font-bold uppercase text-[var(--pq-on-surface-muted)]">
+                  Estado de pago
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <StatusBadge tone={payTone(detail.estado_pago)}>
+                    {detail.estado_pago}
+                  </StatusBadge>
+                  <span className="pq-num font-bold text-[var(--pq-on-surface)]">
+                    <MoneyDisplay usd={detailTotal} inline />
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Recetas del Pedido */}
+            <div className="rounded-2xl border border-[var(--pq-border)] overflow-hidden">
+              <div className="px-4 py-2.5 bg-[var(--pq-surface-1)] font-display font-bold text-xs uppercase tracking-wider text-[var(--pq-on-surface-muted)]">
+                Recetas del Pedido
+              </div>
+              <table className="pq-num w-full text-xs">
+                <thead className="border-b border-[var(--pq-border)] text-[var(--pq-on-surface-muted)]">
+                  <tr>
+                    <th className="px-4 py-2 text-left">Receta</th>
+                    <th className="px-2 py-2 text-center">Cant.</th>
+                    <th className="px-4 py-2 text-right">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--pq-border)]">
+                  {(detail.DetallePedidos ?? detail.detalle ?? []).map((d, idx) => {
+                    const cant = parseFloat(String(d.cantidad || 0));
+                    const sub = cant * parseFloat(String(d.precio_unitario || 0));
+                    return (
+                      <tr key={d.id_detalle ?? idx}>
+                        <td className="px-4 py-2.5 font-semibold">
+                          {d.Receta?.nombre_receta || `Receta #${d.id_receta}`}
+                        </td>
+                        <td className="px-2 py-2.5 text-center">{cant}</td>
+                        <td className="px-4 py-2.5 text-right font-bold">
+                          <MoneyDisplay usd={sub} />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Barra de pago + Lista de abonos + Formulario multimoneda */}
+            <div className="rounded-2xl border border-[var(--pq-border)] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="font-display font-bold text-sm">Abonos y Pagos</h3>
+                <div className="text-right text-xs">
+                  <span className="text-[var(--pq-on-surface-muted)] block">Saldo pendiente</span>
+                  <span
+                    className={`font-bold ${
+                      detailSaldo > 0.005
+                        ? 'text-[var(--pq-danger-text)]'
+                        : 'text-[var(--pq-success-text)]'
+                    }`}
+                  >
+                    <MoneyDisplay usd={detailSaldo} inline />
+                  </span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="text-[var(--pq-on-surface-muted)]">
+                    Abonado: <MoneyDisplay usd={detailAbonado} inline />
+                  </span>
+                  <span className="pq-num font-bold">{payPct}%</span>
+                </div>
+                <div
+                  className="h-2.5 w-full rounded-full bg-[var(--pq-surface-2)] overflow-hidden"
+                  role="progressbar"
+                  aria-valuenow={payPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                >
+                  <div
+                    className={`h-full rounded-full ${
+                      payPct >= 100 ? 'bg-emerald-600' : 'bg-[#ffc107]'
+                    }`}
+                    style={{ width: `${payPct}%` }}
+                  />
+                </div>
+              </div>
+
+              {detailPagos.length === 0 ? (
+                <p className="text-xs text-[var(--pq-on-surface-muted)]">Sin abonos registrados aún.</p>
+              ) : (
+                <div className="space-y-2">
+                  {detailPagos.map((p, idx) => (
+                    <div
+                      key={p.id_pago ?? idx}
+                      className="rounded-xl bg-[var(--pq-surface-1)] p-2.5 flex items-start justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <div className="font-semibold flex items-center gap-1.5">
+                          <span>{p.metodo_pago || 'Pago'}</span>
+                          <StatusBadge tone="warn">{p.moneda || 'USD'}</StatusBadge>
+                        </div>
+                        <div className="pq-num text-[11px] text-[var(--pq-on-surface-muted)] mt-0.5">
+                          {p.fecha_pago ? String(p.fecha_pago).slice(0, 16).replace('T', ' ') : '—'}
+                          {p.referencia ? ` · Ref. ${p.referencia}` : ''}
+                        </div>
+                      </div>
+                      <div className="pq-num text-right font-bold whitespace-nowrap">
+                        <div>{formatOriginalCurrency(p.monto_original ?? p.monto_usd, p.moneda || 'USD')}</div>
+                        {p.moneda && p.moneda !== 'USD' && (
+                          <div className="text-[10px] text-[var(--pq-on-surface-muted)]">
+                            $ {parseFloat(String(p.monto_usd || 0)).toFixed(2)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {detail.estado_pago !== 'Pagado' &&
+                detail.estado_entrega !== 'Cancelado' &&
+                puedeCobrarPedido && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const m = parseFloat(payAmount);
+                      if (!Number.isFinite(m) || m <= 0) {
+                        return showToast('Ingresa un monto válido mayor a 0', 'error');
+                      }
+                      addPagoMutation.mutate(detail.id_pedido);
+                    }}
+                    className="pt-3 border-t border-[var(--pq-border)] space-y-2.5"
+                  >
+                    <div className="text-xs font-bold uppercase text-[var(--pq-on-surface-muted)]">
+                      Registrar Abono Multimoneda
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        required
+                        value={payAmount}
+                        onChange={(e) => setPayAmount(e.target.value)}
+                        placeholder={detailSaldo > 0 ? detailSaldo.toFixed(2) : '0.00'}
+                        aria-label="Monto del abono"
+                        className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
+                      />
+                      <select
+                        value={payCoin}
+                        onChange={(e) => setPayCoin(e.target.value as 'USD' | 'Bs' | 'EUR')}
+                        aria-label="Moneda del pago"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
+                      >
+                        <option value="USD">USD ($)</option>
+                        <option value="Bs">Bs. (VES)</option>
+                        <option value="EUR">EUR (€)</option>
+                      </select>
+                      <select
+                        value={payMethod}
+                        onChange={(e) => setPayMethod(e.target.value)}
+                        aria-label="Método de pago"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
+                      >
+                        <option value="Pago Movil">Pago Móvil</option>
+                        <option value="Zelle">Zelle</option>
+                        <option value="Efectivo USD">Efectivo USD</option>
+                        <option value="Efectivo Bs">Efectivo Bs</option>
+                        <option value="Punto de Venta">Punto de Venta</option>
+                        <option value="Transferencia">Transferencia</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={payRef}
+                        onChange={(e) => setPayRef(e.target.value)}
+                        placeholder="Referencia (opcional)"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
+                      />
+                      <input
+                        type="text"
+                        maxLength={140}
+                        value={payObs}
+                        onChange={(e) => setPayObs(e.target.value)}
+                        placeholder="Observaciones (opcional)"
+                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={addPagoMutation.isPending}
+                      className="h-9 px-4 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-xs inline-flex items-center gap-1.5 hover:brightness-95 disabled:opacity-60"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+                      {addPagoMutation.isPending ? 'Registrando...' : 'Registrar Abono'}
+                    </button>
+                  </form>
+                )}
+            </div>
+
+            {/* Acciones de estado, WhatsApp y Cancelar */}
+            <div className="flex flex-wrap gap-2">
+              {(() => {
+                const idx = STEPPER_STATES.findIndex((s) => s.key === detail.estado_entrega);
+                const next =
+                  detail.estado_entrega !== 'Cancelado' && idx >= 0 && idx < STEPPER_STATES.length - 1
+                    ? STEPPER_STATES[idx + 1].key
+                    : null;
+                if (!next || !canAdvanceState(detail.estado_entrega, next)) return null;
+                return (
+                  <button
+                    type="button"
+                    disabled={patchEstadoMutation.isPending}
+                    onClick={() =>
+                      patchEstadoMutation.mutate({
+                        id: detail.id_pedido,
+                        payload: { estado_entrega: next },
+                      })
+                    }
+                    className="h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-xs inline-flex items-center gap-1.5 hover:brightness-95"
+                  >
+                    Pasar a {next}
+                  </button>
+                );
+              })()}
+
+              {detail.estado_pago !== 'Pagado' &&
+                detail.estado_entrega !== 'Cancelado' &&
+                puedeCobrarPedido && (
+                  <button
+                    type="button"
+                    disabled={patchEstadoMutation.isPending}
+                    onClick={() =>
+                      patchEstadoMutation.mutate({
+                        id: detail.id_pedido,
+                        payload: { estado_pago: 'Pagado', monto_abonado: detailTotal },
+                      })
+                    }
+                    className="h-10 px-4 rounded-xl bg-emerald-700 text-white font-bold text-xs hover:brightness-110"
+                  >
+                    Marcar Pagado
+                  </button>
+                )}
+
+              <button
+                type="button"
+                onClick={() => sendWhatsAppReceipt(detail, detailAbonado, detailSaldo)}
+                className="h-10 px-4 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] font-bold text-xs inline-flex items-center gap-1.5 hover:border-[var(--pq-border-strong)]"
+              >
+                <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
+                Recibo WhatsApp
+              </button>
+
+              {esAdminODev &&
+                detail.estado_entrega !== 'Entregado' &&
+                detail.estado_entrega !== 'Cancelado' && (
+                  <button
+                    type="button"
+                    onClick={() => setCancelPanelOpen((v) => !v)}
+                    className="h-10 px-4 rounded-xl bg-[#ba1a1a] text-white font-bold text-xs inline-flex items-center gap-1.5 hover:brightness-110"
+                  >
+                    <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                    Cancelar Pedido
+                  </button>
+                )}
+            </div>
+
+            {cancelPanelOpen && (
+              <div className="rounded-2xl border border-[var(--pq-danger-text)]/30 bg-[var(--pq-error-container)]/35 p-4 space-y-3">
+                <div className="font-display font-bold text-sm text-[var(--pq-danger-text)]">
+                  Confirmar cancelación del Pedido #{detail.id_pedido}
+                </div>
+                <input
+                  type="text"
+                  maxLength={160}
+                  value={cancelMotivo}
+                  onChange={(e) => setCancelMotivo(e.target.value)}
+                  placeholder="Motivo de cancelación (opcional)"
+                  className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-3 text-xs"
+                />
+                {(detail.estado_entrega === 'En Cocina' || detail.estado_entrega === 'Listo') && (
+                  <label className="flex items-center gap-2 text-xs cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={cancelReintegrar}
+                      onChange={(e) => setCancelReintegrar(e.target.checked)}
+                    />
+                    <span>Reintegrar insumos al inventario (reversa FIFO)</span>
+                  </label>
+                )}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={cancelOrderMutation.isPending}
+                    onClick={() =>
+                      cancelOrderMutation.mutate({
+                        id: detail.id_pedido,
+                        reintegrar:
+                          (detail.estado_entrega === 'En Cocina' ||
+                            detail.estado_entrega === 'Listo') &&
+                          cancelReintegrar,
+                      })
+                    }
+                    className="h-9 px-4 rounded-xl bg-[#ba1a1a] text-white font-bold text-xs"
+                  >
+                    {cancelOrderMutation.isPending ? 'Cancelando...' : 'Confirmar Cancelación'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCancelPanelOpen(false)}
+                    className="h-9 px-4 rounded-xl border border-[var(--pq-border)] text-xs font-semibold"
+                  >
+                    Volver
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Drawer>
+
+      {/* Modal Nuevo Pedido */}
+      <Modal
+        open={newOrderOpen}
+        onClose={() => setNewOrderOpen(false)}
+        title="Nuevo Pedido"
+        subtitle="Selecciona cliente, fecha de entrega y productos (validación FIFO automática)."
+        maxWidthClass="max-w-2xl"
+      >
+        <form onSubmit={handleNewOrderSubmit} className="space-y-4">
+          {stockShortages.length > 0 && (
+            <div className="rounded-xl border border-[var(--pq-danger-text)]/30 bg-[var(--pq-error-container)]/50 p-3 space-y-1.5 text-xs">
+              <div className="font-bold text-[var(--pq-on-error-container)]">
+                Stock insuficiente para producir este pedido:
+              </div>
+              {stockShortages.map((s, idx) => (
+                <div key={idx} className="pq-num text-[var(--pq-on-surface)]">
+                  <strong>{s.ingrediente}</strong> ({s.receta}): disponible {s.disponible} · requerido{' '}
+                  {s.requerido}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-client">
+                Cliente *
+              </label>
+              <select
+                id="no-client"
+                required
+                value={newClientId}
+                onChange={(e) => setNewClientId(e.target.value)}
+                className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+              >
+                <option value="">Selecciona un cliente...</option>
+                {(clientesQuery.data ?? []).map((c) => (
+                  <option key={c.id_cliente} value={c.id_cliente}>
+                    {c.nombre} {c.apellido} ({c.cedula || 'S/C'})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-date">
+                Fecha de entrega *
+              </label>
+              <input
+                id="no-date"
+                type="date"
+                required
+                value={newDate}
+                onChange={(e) => setNewDate(e.target.value)}
+                className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="text-xs font-bold uppercase text-[var(--pq-on-surface-muted)]">
+              Productos / Recetas
+            </div>
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+              {(recetasQuery.data ?? []).map((r) => {
+                const qty = newLines[r.id_receta] ?? 0;
+                const precio = r.precio_sugerido != null ? parseFloat(String(r.precio_sugerido)) : 0;
+                return (
+                  <div
+                    key={r.id_receta}
+                    className="rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] p-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-sm truncate">{r.nombre_receta}</div>
+                      <div className="text-xs text-[var(--pq-accent-text)] font-bold">
+                        <MoneyDisplay usd={precio} inline />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewLines((prev) => ({
+                            ...prev,
+                            [r.id_receta]: Math.max(0, (prev[r.id_receta] ?? 0) - 1),
+                          }))
+                        }
+                        aria-label={`Disminuir ${r.nombre_receta}`}
+                        className="w-8 h-8 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] flex items-center justify-center"
+                      >
+                        <Minus className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                      <span className="pq-num w-6 text-center font-bold text-sm">{qty}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewLines((prev) => ({
+                            ...prev,
+                            [r.id_receta]: (prev[r.id_receta] ?? 0) + 1,
+                          }))
+                        }
+                        aria-label={`Aumentar ${r.nombre_receta}`}
+                        className="w-8 h-8 rounded-lg bg-[#ffc107] text-[#261a00] flex items-center justify-center font-bold"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[var(--pq-border)]">
+            <div>
+              <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-pago">
+                Estado de pago inicial
+              </label>
+              <select
+                id="no-pago"
+                value={newPayState}
+                onChange={(e) =>
+                  setNewPayState(e.target.value as 'Pendiente' | 'Abonado' | 'Pagado')
+                }
+                className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+              >
+                <option value="Pendiente">Pendiente</option>
+                <option value="Abonado">Abonado</option>
+                <option value="Pagado">Pagado</option>
+              </select>
+            </div>
+            {newPayState === 'Abonado' && (
+              <div>
+                <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-abono">
+                  Monto abonado (USD)
+                </label>
+                <input
+                  id="no-abono"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={newAbono}
+                  onChange={(e) => setNewAbono(e.target.value)}
+                  className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--pq-border)]">
+            <div>
+              <div className="text-xs text-[var(--pq-on-surface-muted)]">Total estimado</div>
+              <div className="font-display font-bold text-lg text-[var(--pq-accent-text)]">
+                <MoneyDisplay usd={newOrderTotal} inline />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setNewOrderOpen(false)}
+                className="h-10 px-4 rounded-xl border border-[var(--pq-border)] text-sm font-semibold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={createOrderMutation.isPending}
+                className="h-10 px-5 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-sm hover:brightness-95 disabled:opacity-60"
+              >
+                {createOrderMutation.isPending ? 'Validando...' : 'Crear Pedido'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

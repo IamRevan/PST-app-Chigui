@@ -1,0 +1,149 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --pq-bg: #fcf9f8;
+  --pq-surface: #ffffff;
+  --pq-surface-1: #f6f3f2;
+  --pq-surface-2: #f0eded;
+  --pq-surface-3: #e5e2e1;
+  --pq-on-surface: #1b1c1c;
+  --pq-on-surface-muted: #4f4632;
+  --pq-outline: #827660;
+  --pq-border: rgba(130, 118, 96, 0.22);
+  --pq-border-strong: rgba(120, 89, 0, 0.34);
+  --pq-primary: #785900;
+  --pq-primary-container: #ffc107;
+  --pq-on-primary-container: #261a00;
+  --pq-error-container: #ffdad6;
+  --pq-on-error-container: #93000a;
+  --pq-success-text: #1b5e20;
+  --pq-success-bg: rgba(27, 94, 32, 0.11);
+  --pq-danger-text: #ba1a1a;
+  --pq-warn-text: #8c5300;
+  --pq-warn-bg: rgba(255, 193, 7, 0.2);
+  --pq-info-text: #1565c0;
+  --pq-info-bg: rgba(21, 101, 192, 0.11);
+  --pq-accent-text: #785900;
+  --pq-shadow: 0 1px 3px rgba(38, 26, 0, 0.06);
+  --pq-shadow-hover: 0 8px 22px rgba(38, 26, 0, 0.09);
+  --pq-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+html.dark {
+  --pq-bg: #141310;
+  --pq-surface: #1e1c17;
+  --pq-surface-1: #221f19;
+  --pq-surface-2: #262319;
+  --pq-surface-3: #2c2820;
+  --pq-on-surface: #ece7de;
+  --pq-on-surface-muted: #c9c2b5;
+  --pq-outline: #8d8168;
+  --pq-border: rgba(255, 255, 255, 0.1);
+  --pq-border-strong: rgba(250, 189, 0, 0.38);
+  --pq-primary: #fabd00;
+  --pq-primary-container: #ffc107;
+  --pq-on-primary-container: #261a00;
+  --pq-error-container: #5c1a1a;
+  --pq-on-error-container: #ffb4ab;
+  --pq-success-text: #7ce17b;
+  --pq-success-bg: rgba(124, 225, 123, 0.14);
+  --pq-danger-text: #ff8a80;
+  --pq-warn-text: #ffd76f;
+  --pq-warn-bg: rgba(255, 193, 7, 0.18);
+  --pq-info-text: #82b1ff;
+  --pq-info-bg: rgba(130, 177, 255, 0.16);
+  --pq-accent-text: #fabd00;
+  --pq-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  --pq-shadow-hover: 0 10px 24px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: var(--pq-bg);
+  color: var(--pq-on-surface);
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, .font-display {
+  font-family: "Poppins", "Inter", system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+::selection {
+  background: #ffe082;
+  color: #261a00;
+}
+
+input, textarea, select {
+  caret-color: var(--pq-primary);
+}
+
+button, [role="button"], select, label[for] {
+  cursor: pointer;
+}
+
+button:disabled, input:disabled, select:disabled {
+  cursor: not-allowed;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(130, 118, 96, 0.35) transparent;
+}
+
+html.dark * {
+  scrollbar-color: rgba(201, 194, 181, 0.24) transparent;
+}
+
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--pq-primary);
+  outline-offset: 2px;
+}
+
+.pq-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.pq-card {
+  background-color: var(--pq-surface);
+  border: 1px solid var(--pq-border);
+  box-shadow: var(--pq-shadow);
+  transition: transform 180ms var(--pq-ease), box-shadow 180ms var(--pq-ease), border-color 180ms var(--pq-ease);
+}
+
+.pq-card-interactive:hover {
+  box-shadow: var(--pq-shadow-hover);
+  border-color: var(--pq-border-strong);
+  transform: translateY(-1px);
+}
+
+@keyframes pq-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pq-enter {
+  animation: pq-fade-in 200ms var(--pq-ease) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .pq-card-interactive:hover {
+    transform: none;
+  }
+}

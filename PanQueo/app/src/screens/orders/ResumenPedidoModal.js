@@ -17,6 +17,7 @@ import { ENDPOINTS } from "../../lib/api/endpoints";
 import { hoyLocalISO } from "../../lib/utils/constants";
 import { useCurrency } from "../../lib/currency";
 import { useClientes } from "../../lib/hooks/useClientes";
+import { useCrearPedidoMutation } from "../../lib/hooks/usePedidos";
 
 const ESTADOS_PAGO_OPTS = [
   { key: "Pendiente", label: "Pendiente", icon: "pending" },
@@ -41,6 +42,7 @@ export const ResumenPedidoModal = ({
   const [saving, setSaving] = useState(false);
   const [validatingStock, setValidatingStock] = useState(false);
   const [stockFaltantes, setStockFaltantes] = useState(null);
+  const crearPedidoMutation = useCrearPedidoMutation();
 
   useEffect(() => {
     if (visible) {
@@ -219,7 +221,7 @@ export const ResumenPedidoModal = ({
         detalles,
       };
 
-      const res = await apiClient.post(ENDPOINTS.PEDIDOS, payload);
+      const res = await crearPedidoMutation.mutateAsync(payload);
       onSuccess?.(res.data?.data);
     } catch (err) {
       Alert.alert("Error al guardar", err.message || "No se pudo crear el pedido");

@@ -4,8 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import { colors, typography, spacing, borderRadius } from "../../lib/theme";
-import apiClient from "../../lib/api/client";
-import { ENDPOINTS } from "../../lib/api/endpoints";
+import { useRegistrarLoteMutation } from "../../lib/hooks/useInventario";
 import { hoyLocalISO } from "../../lib/utils/constants";
 
 const MONEDAS = [
@@ -36,6 +35,7 @@ export const RegistrarLoteModal = ({
   });
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const registrarLoteMutation = useRegistrarLoteMutation();
 
   useEffect(() => {
     if (visible) {
@@ -93,7 +93,7 @@ export const RegistrarLoteModal = ({
       if (form.precio_compra.trim()) {
         payload.precio_compra_unitario = parseFloat(form.precio_compra);
       }
-      await apiClient.post(ENDPOINTS.LOTES, payload);
+      await registrarLoteMutation.mutateAsync(payload);
       onSuccess?.({
         nombre: ingredienteActual?.nombre_ing || "Ingrediente",
         unidad: ingredienteActual?.unidad_medida || "",

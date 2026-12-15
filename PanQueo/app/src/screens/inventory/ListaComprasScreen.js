@@ -23,6 +23,7 @@ import { useInventario } from "../../lib/hooks/useInventario";
 import { useCurrency } from "../../lib/currency";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
+import { invalidatePanQueoQueries } from "../../lib/queryClient";
 
 export const ListaComprasScreen = ({ navigation }) => {
   const { data: listas, loading, refetch } = useListasCompras("Borrador");
@@ -127,6 +128,7 @@ export const ListaComprasScreen = ({ navigation }) => {
         ENDPOINTS.LISTA_COMPRA_BY_ID(listaActiva.id_lista),
         { estado_lista: "Borrador", detalles },
       );
+      await invalidatePanQueoQueries(["compras"]);
       // Refrescar localItems con lo persistido (ids reales de la BD)
       const data = res.data?.data;
       if (data?.DetalleListaCompras) {
@@ -144,6 +146,7 @@ export const ListaComprasScreen = ({ navigation }) => {
       estado_lista: "Borrador",
       detalles,
     });
+    await invalidatePanQueoQueries(["compras"]);
     refetch();
     const data = res.data?.data;
     if (data?.DetalleListaCompras) {
@@ -189,6 +192,7 @@ export const ListaComprasScreen = ({ navigation }) => {
       }
       // 2. Completar: backend genera LOTES_INGREDIENTES (RF-02) en transacción
       await apiClient.patch(ENDPOINTS.LISTA_COMPRA_COMPLETAR(idLista));
+      await invalidatePanQueoQueries(["compras", "inventario", "reportes"]);
       Alert.alert(
         "Éxito",
         "Lista convertida en adquisición. Se han creado los lotes de inventario.",

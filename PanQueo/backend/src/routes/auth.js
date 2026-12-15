@@ -1,6 +1,8 @@
 const { Router } = require('express');
 const AuthController = require('../controllers/AuthController');
 const { authenticate } = require('../middleware/auth');
+const { validate } = require('../middleware/validate');
+const { loginSchema, registerSchema } = require('../validators/schemas');
 const {
   loginLimiter,
   registerLimiter,
@@ -13,8 +15,8 @@ const {
 const router = Router();
 
 // Públicas (con límite de intentos)
-router.post('/login', loginLimiter, AuthController.login);
-router.post('/register', registerLimiter, AuthController.register);
+router.post('/login', loginLimiter, validate({ body: loginSchema }), AuthController.login);
+router.post('/register', registerLimiter, validate({ body: registerSchema }), AuthController.register);
 router.post('/verificar-email', verifyLimiter, AuthController.verificarEmail);
 router.post('/reenviar-verificacion', verifyLimiter, AuthController.reenviarVerificacion);
 router.post('/solicitar-recuperacion', recoveryLimiter, AuthController.solicitarRecuperacion);

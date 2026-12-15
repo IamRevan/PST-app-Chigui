@@ -1,5 +1,17 @@
+import { useMutation } from "@tanstack/react-query";
 import { useData } from "./useData";
+import apiClient from "../api/client";
 import { ENDPOINTS } from "../api/endpoints";
+import { invalidatePanQueoQueries } from "../queryClient";
+
+export const INVENTARIO_INVALIDATION_PREFIXES = [
+  "inventario",
+  "reportes",
+  "recetas",
+];
+
+export const invalidateInventarioQueries = () =>
+  invalidatePanQueoQueries(INVENTARIO_INVALIDATION_PREFIXES);
 
 export const useInventario = () => {
   return useData(ENDPOINTS.INVENTARIO, "@panqueo/cache_inventario", {
@@ -53,4 +65,31 @@ export const useMovimientosInventario = (ingredienteId = null, limit = 30) => {
       transform: (d) => d,
     },
   );
+};
+
+export const useCrearIngredienteMutation = () => {
+  return useMutation({
+    mutationFn: (payload) => apiClient.post(ENDPOINTS.INVENTARIO, payload),
+    onSuccess: async () => {
+      await invalidatePanQueoQueries(INVENTARIO_INVALIDATION_PREFIXES);
+    },
+  });
+};
+
+export const useRegistrarLoteMutation = () => {
+  return useMutation({
+    mutationFn: (payload) => apiClient.post(ENDPOINTS.LOTES, payload),
+    onSuccess: async () => {
+      await invalidatePanQueoQueries(INVENTARIO_INVALIDATION_PREFIXES);
+    },
+  });
+};
+
+export const useAjusteInventarioMutation = () => {
+  return useMutation({
+    mutationFn: (payload) => apiClient.post(ENDPOINTS.AJUSTE_INVENTARIO, payload),
+    onSuccess: async () => {
+      await invalidatePanQueoQueries(INVENTARIO_INVALIDATION_PREFIXES);
+    },
+  });
 };

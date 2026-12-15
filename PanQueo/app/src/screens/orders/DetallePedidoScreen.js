@@ -13,7 +13,13 @@ import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Badge, Button, Input, Loading, ErrorMessage } from '../../components/ui';
 import { CenterModal, SheetModal } from '../../components/ui/Modal';
 import { colors, fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
-import { usePedidoById, usePedidoPagos } from '../../lib/hooks/usePedidos';
+import {
+  usePedidoById,
+  usePedidoPagos,
+  useCambiarEstadoPedidoMutation,
+  useRegistrarPagoPedidoMutation,
+  useCancelarPedidoMutation,
+} from '../../lib/hooks/usePedidos';
 import { useCurrency } from '../../lib/currency';
 import { useAuth } from '../../auth';
 import apiClient from '../../lib/api/client';
@@ -56,6 +62,9 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const pedidoId = route?.params?.pedidoId;
   const { data: pedido, loading, error, refetch } = usePedidoById(pedidoId);
   const { data: pagosData, loading: loadingPagos, refetch: refetchPagos } = usePedidoPagos(pedidoId);
+  const cambiarEstadoMutation = useCambiarEstadoPedidoMutation();
+  const registrarPagoMutation = useRegistrarPagoPedidoMutation();
+  const cancelarPedidoMutation = useCancelarPedidoMutation();
   const { formatDual } = useCurrency();
   const { user } = useAuth();
 
@@ -161,8 +170,9 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const handlePasarEstado = async (targetEstado) => {
     setSaving(true);
     try {
-      await apiClient.patch(ENDPOINTS.PEDIDO_ESTADO(pedidoId), {
-        estado_entrega: targetEstado,
+      await cambiarEstadoMutation.mutateAsync({
+        pedidoId,
+        payload: { estado_entrega: targetEstado },
       });
       await refetch();
       Alert.alert(
@@ -186,9 +196,12 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
   const handleMarcarPagado = async () => {
     setSaving(true);
     try {
-      await apiClient.patch(ENDPOINTS.PEDIDO_ESTADO(pedidoId), {
-        estado_pago: 'Pagado',
-        monto_abonado: total,
+      await cambiarEstadoMutation.mutateAsync({
+        pedidoId,
+        payload: {
+          estado_pago: 'Pagado',
+          monto_abonado: total,
+        },
       });
       await Promise.all([refetch(), refetchPagos()]);
       Alert.alert('Cobro Registrado', 'El pedido ha sido marcado como totalmente Pagado.');
@@ -216,12 +229,15 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
     }
     setSaving(true);
     try {
-      await apiClient.post(ENDPOINTS.PEDIDO_PAGOS(pedidoId), {
-        monto: montoNum,
-        moneda: abonoMoneda,
-        metodo_pago: abonoMetodo,
-        referencia: abonoReferencia.trim() || undefined,
-        observaciones: abonoObs.trim() || undefined,
+      await registrarPagoMutation.mutateAsync({
+        pedidoId,
+        payload: {
+          monto: montoNum,
+          moneda: abonoMoneda,
+          metodo_pago: abonoMetodo,
+          referencia: abonoReferencia.trim() || undefined,
+          observaciones: abonoObs.trim() || undefined,
+        },
       });
       setShowAbonoModal(false);
       await Promise.all([refetch(), refetchPagos()]);
@@ -295,9 +311,12 @@ export const DetallePedidoScreen = ({ route, navigation }) => {
     }
     setSaving(true);
     try {
-      const res = await apiClient.post(ENDPOINTS.PEDIDO_CANCELAR(pedidoId), {
-        reintegrar_inventario: puedeReintegrar ? reintegrarInv : false,
-        motivo: motivoLimpio,
+      const res = await cancelarPedidoMutation.mutateAsync({
+        pedidoId,
+        payload: {
+          reintegrar_inventario: puedeReintegrar ? reintegrarInv : false,
+          motivo: motivoLimpio,
+        },
       });
       const payload = res?.data?.data || res?.data || {};
       setShowCancelarModal(false);

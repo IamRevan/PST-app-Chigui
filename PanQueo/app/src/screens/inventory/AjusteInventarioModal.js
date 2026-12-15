@@ -4,8 +4,7 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { Button, Input, ErrorMessage } from "../../components/ui";
 import { SheetModal } from "../../components/ui/Modal";
 import { colors, typography, spacing, borderRadius } from "../../lib/theme";
-import apiClient from "../../lib/api/client";
-import { ENDPOINTS } from "../../lib/api/endpoints";
+import { useAjusteInventarioMutation } from "../../lib/hooks/useInventario";
 
 export const AjusteInventarioModal = ({
   visible,
@@ -22,6 +21,7 @@ export const AjusteInventarioModal = ({
   const [motivo, setMotivo] = useState("");
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const ajusteInventarioMutation = useAjusteInventarioMutation();
 
   const activeLote = fixedLote || selectedLote;
 
@@ -65,7 +65,7 @@ export const AjusteInventarioModal = ({
         nueva_cantidad: cantNum,
         motivo: motivo.trim() || "Ajuste manual de inventario",
       };
-      const res = await apiClient.post(ENDPOINTS.AJUSTE_INVENTARIO, payload);
+      const res = await ajusteInventarioMutation.mutateAsync(payload);
       const anomalia = res.data?.data?.anomalia;
       if (anomalia) {
         Alert.alert("Aviso de Desviación", anomalia.mensaje);

@@ -1,15 +1,17 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-14 — **100% del runtime backend migrado a TypeScript + Prisma 6** (Etapas 1–4 completadas: 11/11 controladores, 12/12 servicios, 3/3 middlewares, `app.ts`, `index.ts`; 29/29 suites, 242/242 tests).
+> Última actualización: 2026-12-14 — Stack completo modernizado: **Zod** + **Swagger UI (`/api/docs`)**, **Web React + Vite + TS + Tailwind v4 + Recharts (`PanQueo/web-app/`)**, **TanStack Query** en Expo (`PanQueo/app/`) y **Playwright E2E (`PanQueo/e2e/`)**.
 
 ## Qué es PanQueo
 
-Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 apps:
+Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 4 piezas principales + suite E2E:
 
-- **`PanQueo/backend/`** — API Node + Express en **TypeScript + Prisma 6** (**100% PostgreSQL**, cero Sequelize en runtime; Sequelize CLI queda solo para histórico `migrations`/`seeders`). `panqueo` para dev, `panqueo_test` para Jest.
-- **`PanQueo/web/`** — App web principal (HTML + Tailwind + CSS + JS vanilla) conectada al backend real, con cookies httpOnly + CSRF, dark mode, sidebar desktop, 6 módulos a página completa y Slide-Over Drawers.
-- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, safe areas, primitivas nativas de Motion (`PressableScale`, `FadeInView`, `SkeletonBox`) y soporte offline-first básico.
+- **`PanQueo/backend/`** — API Node + Express en **TypeScript + Prisma 6** + **Zod** + **Swagger UI** (`GET /api/docs` y `/api/docs.json` en dev) (**100% PostgreSQL**, cero Sequelize en runtime; Sequelize CLI queda solo para histórico `migrations`/`seeders`). `panqueo` para dev, `panqueo_test` para Jest.
+- **`PanQueo/web-app/`** — Nueva app web moderna (**React 19 + Vite + TypeScript + Tailwind CSS v4 + TanStack Query + Recharts + Lucide**) conectada al backend real (`:5173` en dev, `:5174` en preview) con dark mode, gráficos reales, Slide-Over Drawers por portal y paridad funcional completa.
+- **`PanQueo/web/`** — App web legacy estabilizada (HTML + Tailwind + CSS + JS vanilla) servida en `:5500` con cookies httpOnly + CSRF.
+- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) conectada al backend real con Bearer JWT, `@tanstack/react-query` (`queryClient.js` + invalidación reactiva + fallback offline `AsyncStorage`), modo oscuro persistente y primitivas nativas de Motion.
+- **`PanQueo/e2e/`** — Suite E2E real en Chromium con **Playwright** (`npx playwright test`) validando Swagger UI, Web Legacy (`:5500`) y Web React + Vite (`:5174`).
 
 ## Cómo correr el entorno
 
@@ -21,17 +23,27 @@ npm run migrate            # 20 migraciones (panqueo)
 npm start                  # API :3000 (tsx src/index.ts + graceful shutdown)
 npm run typecheck          # tsc --noEmit (0 errores)
 npm run build              # tsc -> dist/
-npm test                   # 29/29 suites, 242/242 tests (ts-jest + babel-jest sobre panqueo_test)
-node scripts/e2e_smoke.js  # 20/20 checks E2E contra :3000 y :5500
+npm test                   # 30/30 suites, 248/248 tests (ts-jest + babel-jest sobre panqueo_test)
+node scripts/e2e_smoke.js  # 20/20 checks E2E HTTP contra :3000 y :5500
+# Swagger UI en dev: http://localhost:3000/api/docs (/api/docs.json)
 
-# Web estática (:5500)
+# Web Moderna (React + Vite + TS)
+cd PanQueo/web-app
+npm run dev                # http://localhost:5173 (proxy /api -> :3000)
+npm run build              # tsc --noEmit + vite build
+
+# Web estática legacy (:5500)
 cd PanQueo/backend/scripts && node serve_web.js
 # Sirve con Cache-Control: no-store, no-cache, must-revalidate en http://localhost:5500
 
 # App móvil (Expo SDK 58)
 cd PanQueo/app
-npm test                   # 5/5 tests tema Claro/Oscuro + AST
+npm test                   # 10/10 tests (tema Claro/Oscuro + AST + TanStack Query)
 npx expo start -c
+
+# Pruebas E2E Playwright (Chromium)
+cd PanQueo/e2e
+npx playwright test        # 3/3 specs PASS (Swagger + Web Legacy + Web React+Vite)
 ```
 
 ## Estado actual
@@ -48,6 +60,7 @@ npx expo start -c
 | TS + Prisma Etapa 2 2026-12-14 | Módulos completos migrados a TypeScript + Prisma 6 preservando contratos JSON: `ClienteController.ts`, `TasaCambioService.ts`, `FinanzasController.ts` y `RecetaController.ts` (`29/29` suites, `227/227` tests, `tsc --noEmit` + `tsc` 0 errores) |
 | TS + Prisma Etapa 3 2026-12-14 | Operación completa en TypeScript + Prisma 6 (`prisma.$transaction`, `groupBy`, bitácora y cierres): `AlertasService.ts`, `InventarioController.ts`, `ComprasController.ts`, `AsistenteService.ts`, `AsistenteController.ts` y `ReporteController.ts` (`29/29` suites, `242/242` tests, `tsc --noEmit` + `tsc` 0 errores) |
 | TS + Prisma Etapa 4 2026-12-14 | **100% Prisma 6 + TypeScript en runtime** (cero Sequelize/models en runtime): `FIFOService.ts`, `PedidoController.ts`, `SessionService.ts`, `TokenService.ts`, `TotpService.ts`, `PasswordPolicy.ts`, `middleware/auth.ts`, `AuthController.ts`, `AdminController.ts`, `BCVService.ts`, `EmailService.ts`, `TasaSyncScheduler.ts`, `asyncHandler.ts`, `security.ts`, `app.ts` e `index.ts` (`29/29` suites, `242/242` tests, `tsc` + `build` 0 errores) |
+| Stack Moderno Full 2026-12-14 | **Zod** (`validate.ts` + `validators/schemas.ts`), **Swagger UI** (`/api/docs` y `/api/docs.json`, `30/30` suites, `248/248` tests), **TanStack Query** en Expo (`queryClient.js`, `useData.js`, invalidación reactiva, `10/10` tests), nueva Web **React 19 + Vite + TS + Tailwind v4 + Recharts** (`PanQueo/web-app/`, `2113` módulos), y **Playwright E2E** en Chromium (`PanQueo/e2e/`, `3/3` PASS) |
 
 ## Identidad visual (NO negociable)
 
@@ -70,5 +83,5 @@ npx expo start -c
 ## Limitaciones conocidas y siguientes pasos
 
 1. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
-2. **Mejoras continuas UI/UX Web y Móvil + Empaquetado (EAS Build)**: continuar refinando pantallas/experiencia en Web y Expo SDK 58, y configurar `eas.json` para APK/AAB cuando toque distribuir.
-3. **Limpieza opcional de Sequelize legacy y E2E visual**: pasar migraciones a Prisma Migrate (`prisma migrate`) si se desea desinstalar `sequelize`, más tests Playwright en navegador cuando se requiera.
+2. **Transición Web y Empaquetado móvil (EAS Build)**: continuar mejoras visuales/UX sobre `PanQueo/web-app/` (y decidir retiro de `PanQueo/web/` legacy cuando se valide en producción), configurar `eas.json` para APK/AAB cuando toque distribuir.
+3. **Limpieza opcional de Sequelize legacy**: pasar migraciones a Prisma Migrate (`prisma migrate`) si se desea desinstalar `sequelize` definitivamente.
