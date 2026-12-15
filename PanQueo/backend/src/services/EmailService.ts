@@ -1,27 +1,5 @@
 import type { Transporter } from 'nodemailer';
-
-interface ConfigMailShape {
-  auth: {
-    emailVerificationTtlHours: number;
-    passwordResetTtlMinutes: number;
-    appUrl?: string;
-  };
-  mail?: {
-    enabled?: boolean;
-    host?: string;
-    port?: number;
-    secure?: boolean;
-    user?: string;
-    pass?: string;
-    from?: string;
-    replyTo?: string;
-    timeoutMs?: number;
-    tlsRejectUnauthorized?: boolean;
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const config = require('../config/config') as ConfigMailShape;
+import config from '../config/config';
 
 /**
  * Envío de correos transaccionales por SMTP.

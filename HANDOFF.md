@@ -1,15 +1,15 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-15 — **Web React+Vite (`PanQueo/web-app/`) promovida a Web oficial en `:5500` (legacy retirado)** + **Rediseño integral Móvil (Expo SDK 58)** gemelo a Web con Modo Oscuro 100% (`32/32` pantallas).
+> Última actualización: 2026-12-15 — **100% TypeScript + Prisma en todo el proyecto** (`PanQueo/backend` sin Sequelize + `PanQueo/app` migrado a `.ts`/`.tsx` + `web-app` + `e2e`).
 
 ## Qué es PanQueo
 
 Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 piezas principales + suite E2E:
 
-- **`PanQueo/backend/`** — API Node + Express en **TypeScript + Prisma 6** + **Zod** + **Swagger UI** (`GET /api/docs` y `/api/docs.json` en dev) (**100% PostgreSQL**, cero Sequelize en runtime; Sequelize CLI queda solo para histórico `migrations`/`seeders`). `panqueo` para dev, `panqueo_test` para Jest.
+- **`PanQueo/backend/`** — API Node + Express **100% TypeScript (`"allowJs": false`, 0 `.js` en `src/`) + Prisma 6** + **Zod** + **Swagger UI** (`GET /api/docs` y `/api/docs.json` en dev) (**100% PostgreSQL**, Sequelize retirado por completo; migraciones con baseline `prisma/migrations/0_init` + `prisma/seed.ts`). `panqueo` para dev, `panqueo_test` para Jest.
 - **`PanQueo/web-app/`** — Única app web oficial (**React 19 + Vite + TypeScript + Tailwind CSS v4 + TanStack Query + Recharts + Lucide**) conectada al backend real (`:5173` dev / `:5500` servida con proxy `/api -> :3000` por `serve_web.js`), dark mode completo, gráficos reales, confirmación inline, Slide-Over Drawers por portal y paridad funcional completa. *(El código legacy en `PanQueo/web/` fue retirado.)*
-- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) rediseñada en paridad visual/funcional con `web-app`, Modo Oscuro 100% reactivo en las 32 pantallas (`useTheme()`), `@tanstack/react-query` (`queryClient.js` + invalidación reactiva + fallback offline `AsyncStorage`) y primitivas nativas de Motion.
+- **`PanQueo/app/`** — App móvil React Native / Expo SDK 58 (`0.88.0`) **100% TypeScript** (`App.tsx` + `src/**/*.{ts,tsx}`, `"allowJs": false`), en paridad visual/funcional con `web-app`, Modo Oscuro 100% reactivo en las 32 pantallas (`useTheme()`), `@tanstack/react-query` (`queryClient.ts` + invalidación reactiva + fallback offline `AsyncStorage`) y primitivas nativas de Motion.
 - **`PanQueo/e2e/`** — Suite E2E real en Chromium con **Playwright** (`npx playwright test`) validando Swagger UI (`:3000/api/docs`) y Web oficial (`:5500`).
 
 ## Cómo correr el entorno
@@ -18,11 +18,12 @@ Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 p
 # Backend API (:3000) — PostgreSQL obligatorio
 cd PanQueo/backend
 npm run db:create-app-role # Crea/actualiza rol panqueo_app con privilegios mínimos DML
-npm run migrate            # 20 migraciones (panqueo)
+npm run migrate            # prisma migrate deploy (baseline 0_init en panqueo)
+npm run seed               # tsx prisma/seed.ts (seed idempotente)
 npm start                  # API :3000 (tsx src/index.ts + graceful shutdown)
 npm run typecheck          # tsc --noEmit (0 errores)
 npm run build              # tsc -> dist/
-npm test                   # 30/30 suites, 248/248 tests (ts-jest + babel-jest sobre panqueo_test)
+npm test                   # 29/29 suites, 241/241 tests (ts-jest sobre panqueo_test)
 node scripts/e2e_smoke.js  # 36/36 checks E2E HTTP contra :5500 (proxy /api) y :3000
 # Swagger UI en dev: http://localhost:3000/api/docs (/api/docs.json)
 
@@ -32,9 +33,10 @@ cd PanQueo/backend/scripts && node serve_web.js   # Sirve web-app/dist en :5500 
 # O en desarrollo con HMR:
 cd PanQueo/web-app && npm run dev                 # http://localhost:5173 (proxy /api -> :3000)
 
-# App móvil (Expo SDK 58)
+# App móvil (Expo SDK 58 - 100% TypeScript)
 cd PanQueo/app
-npm test                   # 10/10 tests (tema Claro/Oscuro + AST + TanStack Query)
+npm run typecheck          # tsc --noEmit (0 errores)
+npm test                   # 11/11 tests (tema Claro/Oscuro + AST TS/TSX + 0 .js + TanStack Query)
 npx expo start -c
 
 # Pruebas E2E Playwright (Chromium)
@@ -58,6 +60,7 @@ npx playwright test        # 2/2 specs PASS (Swagger :3000/api/docs + Web Oficia
 | TS + Prisma Etapa 4 2026-12-14 | **100% Prisma 6 + TypeScript en runtime** (cero Sequelize/models en runtime): `FIFOService.ts`, `PedidoController.ts`, `SessionService.ts`, `TokenService.ts`, `TotpService.ts`, `PasswordPolicy.ts`, `middleware/auth.ts`, `AuthController.ts`, `AdminController.ts`, `BCVService.ts`, `EmailService.ts`, `TasaSyncScheduler.ts`, `asyncHandler.ts`, `security.ts`, `app.ts` e `index.ts` (`29/29` suites, `242/242` tests, `tsc` + `build` 0 errores) |
 | Stack Moderno Full 2026-12-14 | **Zod** (`validate.ts` + `validators/schemas.ts`), **Swagger UI** (`/api/docs` y `/api/docs.json`, `30/30` suites, `248/248` tests), **TanStack Query** en Expo (`queryClient.js`, `useData.js`, invalidación reactiva, `10/10` tests), nueva Web **React 19 + Vite + TS + Tailwind v4 + Recharts** (`PanQueo/web-app/`, `2113` módulos), y **Playwright E2E** en Chromium (`PanQueo/e2e/`, `3/3` PASS) |
 | Cutover Web + Rediseño Móvil 2026-12-15 | **Web React+Vite oficial en `:5500`** (`serve_web.js` con proxy `/api -> :3000` y SPA fallback, legacy `PanQueo/web/` retirado, auditoría de 12 páginas sin `window.confirm` ni `border-l-4`), **Rediseño integral Móvil** (`BottomTabs`/Header gemelo con toggle oscuro y campana badge, componentes UI y **32/32 pantallas** migradas a `useTheme()` con modo claro/oscuro completo). Verificado: `30/30` Jest, `36/36` `e2e_smoke`, `2/2` Playwright Chromium en `:5500` (`13.0s`), `10/10` + AST 32/32 en Móvil |
+| 100% TS + Prisma Full-Stack 2026-12-15 | **Retiro completo de Sequelize** en backend (`src/config/config.ts`, `12` routers `src/routes/*.ts`, `tsconfig.json` `allowJs: false`, `prisma/migrations/0_init` resuelto con baseline en `panqueo` y `panqueo_test`, `prisma/seed.ts`, `operacionesNegocio.test.ts` en Prisma, `sequelize`/`sequelize-cli`/`pg-hstore` desinstalados) y **100% TypeScript en Móvil** (`App.tsx` + `src/**/*.{ts,tsx}`, `0` `.js` en `src/`, `typecheck` 0 errores). Verificado: `29/29` Jest (`241/241`), `11/11` tests móvil, `web-app` `tsc`+`vite build` OK, `36/36` `e2e_smoke`, `2/2` Playwright Chromium (`11.4s`) |
 
 ## Identidad visual (NO negociable)
 
@@ -67,7 +70,7 @@ npx playwright test        # 2/2 specs PASS (Swagger :3000/api/docs + Web Oficia
 
 ## Decisiones de arquitectura clave
 
-1. **PostgreSQL único dialecto + 100% Prisma 6 en runtime**: todo el runtime (`11/11` controladores, `12/12` servicios, `3/3` middlewares, `app.ts`, `index.ts`) corre exclusivamente sobre `PrismaClient` (`src/config/prisma.ts`, esquema introspectado en `prisma/schema.prisma`) contra PostgreSQL (`SSL` verificado en prod). `sequelizeConfig.js` / `migrations` / `seeders` permanecen únicamente para el CLI histórico de migraciones (`20/20` aplicadas en `panqueo` y `panqueo_test`).
+1. **PostgreSQL único dialecto + 100% Prisma 6 + TypeScript (`allowJs: false`)**: todo el backend (`src/config/config.ts`, `12` routers `src/routes/*.ts`, `11` controladores, `12` servicios, `4` middlewares, `app.ts`, `index.ts` y pruebas integradas) corre exclusivamente sobre `PrismaClient` (`src/config/prisma.ts`, `prisma/schema.prisma`) con `prisma/migrations/0_init/migration.sql` como baseline sin pérdida de datos y `prisma/seed.ts`. `sequelize` fue desinstalado por completo.
 2. **RBAC real en todas las rutas**: roles `admin`, `desarrollador`, `cocinero`, `vendedor`. `POST /finanzas/tasas*`, `POST /inventario/ajuste`, `POST /pedidos/:id/cancelar`, `GET /reportes/balance-pedidos`, `GET /reportes/cierre-caja`, `DELETE /recetas` y `DELETE /clientes` restringidos según rol (`admin`/`desarrollador`); `PedidoController.cambiarEstado` valida transiciones por rol y `GET /reportes/agenda-produccion` habilitado para `admin`/`desarrollador`/`cocinero`.
 3. **FIFO/FEFO blindado y operación de negocio**: filtra siempre `fecha_venc >= hoyVET()` y `cantidad_actual > 0` con `LOCK.UPDATE`, idempotencia real sobre `ConsumoLote`, máquina estricta `Por Preparar → En Cocina → Listo → Entregado` (más estado `'Cancelado'` con reversión FIFO o registro de merma) y `POST /api/pedidos/validar-stock`. `pagos_pedido` soporta multi-abono multimoneda (`USD`/`Bs`/`EUR`) con recibo WhatsApp y recálculo transaccional de saldo, y `movimientos_inventario` registra la bitácora persistente (ajustes con `motivo`, consumos, compras y reversas).
 4. **Multimoneda y zona horaria VET**: `hoyVET()` (`America/Caracas`, UTC-4) centralizado en `TasaCambioService`; `POST /api/finanzas/tasas` hace upsert por `fecha_valor`; costeo, mermas, pagos y cierre de caja diario normalizan cada lote/abono (`USD`/`Bs`/`EUR`) a USD.
@@ -80,5 +83,4 @@ npx playwright test        # 2/2 specs PASS (Swagger :3000/api/docs + Web Oficia
 ## Limitaciones conocidas y siguientes pasos
 
 1. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
-2. **Siguiente evolución en Web y Móvil + Empaquetado (EAS Build)**: continuar mejoras funcionales (React Hook Form + Zod compartido `@panqueo/shared`, exportación PDF/Excel, notificaciones push `expo-notifications`, `lucide-react-native`), y configurar `eas.json` para APK/AAB cuando toque distribuir.
-3. **Limpieza opcional de Sequelize legacy**: pasar migraciones a Prisma Migrate (`prisma migrate`) si se desea desinstalar `sequelize` definitivamente.
+2. **Siguiente evolución en Web y Móvil + Empaquetado (EAS Build)**: con los 4 paquetes al 100% en TypeScript + Prisma, continuar con `@panqueo/shared`, `react-hook-form` + `@hookform/resolvers/zod`, `lucide-react-native`, exportación PDF/Excel, notificaciones push y configurar `eas.json` para APK/AAB cuando toque distribuir.

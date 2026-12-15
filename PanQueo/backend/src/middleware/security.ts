@@ -1,14 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { rateLimit, RateLimitRequestHandler } from 'express-rate-limit';
-
-interface SecurityConfigShape {
-  auth: {
-    enforceHttps: boolean;
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const config = require('../config/config') as SecurityConfigShape;
+import config from '../config/config';
 
 interface LimiteOpciones {
   windowMs: number;

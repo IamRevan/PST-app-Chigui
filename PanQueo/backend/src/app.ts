@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import express, { NextFunction, Request, Response, Router } from 'express';
+import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -8,25 +8,13 @@ import cookieParser from 'cookie-parser';
 import yaml from 'js-yaml';
 import swaggerUi from 'swagger-ui-express';
 import prisma from './config/prisma';
+import config from './config/config';
 import { requireHttps } from './middleware/security';
-
-interface AppConfigShape {
-  nodeEnv: string;
-  auth: {
-    trustProxy: boolean | number | string;
-    corsOrigins: string[];
-    appUrl: string;
-  };
-}
+import routes from './routes';
 
 interface AppHttpError extends Error {
   type?: string;
 }
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const routes = require('./routes') as Router;
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const config = require('./config/config') as AppConfigShape;
 
 const app = express();
 

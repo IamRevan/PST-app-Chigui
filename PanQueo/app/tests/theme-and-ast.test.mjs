@@ -15,12 +15,12 @@ const SRC_DIR = path.join(APP_ROOT, 'src');
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/;
 
-function walkJsFiles(dir, acc = []) {
+function walkFiles(dir, extensions, acc = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      walkJsFiles(fullPath, acc);
-    } else if (entry.name.endsWith('.js')) {
+      walkFiles(fullPath, extensions, acc);
+    } else if (extensions.some((ext) => entry.name.endsWith(ext))) {
       acc.push(fullPath);
     }
   }
@@ -44,10 +44,17 @@ function visitAst(node, visitor) {
   }
 }
 
-const allSourceFiles = [path.join(APP_ROOT, 'App.js'), ...walkJsFiles(SRC_DIR)];
+const getTsSourceFiles = () => {
+  const files = walkFiles(SRC_DIR, ['.ts', '.tsx']);
+  const appTsx = path.join(APP_ROOT, 'App.tsx');
+  if (fs.existsSync(appTsx)) {
+    files.unshift(appTsx);
+  }
+  return files;
+};
 
 test('theme: lightColors y darkColors tienen 100% paridad de claves y retrocompatibilidad', async () => {
-  const { colors, lightColors, darkColors } = await import('../src/lib/theme/index.js');
+  const { colors, lightColors, darkColors } = await import('../src/lib/theme/index.ts');
 
   assert.equal(colors, lightColors, 'colors debe referenciar a lightColors para retrocompatibilidad');
 
@@ -67,7 +74,7 @@ test('theme: lightColors y darkColors tienen 100% paridad de claves y retrocompa
 });
 
 test('theme: identidad de marca y paleta oscura alineada con PanQueo Web', async () => {
-  const { lightColors, darkColors } = await import('../src/lib/theme/index.js');
+  const { lightColors, darkColors } = await import('../src/lib/theme/index.ts');
 
   // Marca inmutable en ambos modos
   assert.equal(lightColors.primaryContainer, '#ffc107');
@@ -90,14 +97,29 @@ test('theme: identidad de marca y paleta oscura alineada con PanQueo Web', async
   assert.equal(darkColors.tertiary, '#7ce17b');
 });
 
-test('ast: todos los archivos .js de PanQueo/app parsean sin errores de sintaxis', () => {
-  assert.ok(allSourceFiles.length > 0, 'Debe existir al menos un archivo .js en src/');
+test('migracion TS: no existen archivos .js en src/ ni App.js en la raíz', () => {
+  const legacyJsFiles = walkFiles(SRC_DIR, ['.js']).map((f) => path.relative(APP_ROOT, f));
+  if (fs.existsSync(path.join(APP_ROOT, 'App.js'))) {
+    legacyJsFiles.unshift('App.js');
+  }
+
+  assert.equal(fs.existsSync(path.join(APP_ROOT, 'App.tsx')), true, 'Debe existir App.tsx en la raíz');
+  assert.deepEqual(
+    legacyJsFiles,
+    [],
+    `No deben quedar archivos .js en src/ ni App.js:\n${legacyJsFiles.join('\n')}`,
+  );
+});
+
+test('ast: todos los archivos .ts/.tsx de PanQueo/app parsean sin errores de sintaxis', () => {
+  const allSourceFiles = getTsSourceFiles();
+  assert.ok(allSourceFiles.length > 0, 'Debe existir al menos un archivo .ts/.tsx en src/');
   const errors = [];
 
   for (const filePath of allSourceFiles) {
     const source = fs.readFileSync(filePath, 'utf8');
     try {
-      parser.parse(source, { sourceType: 'module', plugins: ['jsx'] });
+      parser.parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
     } catch (err) {
       errors.push(`${path.relative(APP_ROOT, filePath)}: ${err.message}`);
     }
@@ -107,11 +129,12 @@ test('ast: todos los archivos .js de PanQueo/app parsean sin errores de sintaxis
 });
 
 test('ast: ningún archivo importa SafeAreaView desde react-native', () => {
+  const allSourceFiles = getTsSourceFiles();
   const violations = [];
 
   for (const filePath of allSourceFiles) {
     const source = fs.readFileSync(filePath, 'utf8');
-    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx'] });
+    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 
     for (const node of ast.program.body) {
       if (node.type === 'ImportDeclaration' && node.source.value === 'react-native') {
@@ -132,11 +155,12 @@ test('ast: ningún archivo importa SafeAreaView desde react-native', () => {
 });
 
 test('ast: ningún estilo combina fontWeight con fontFamily fija (fonts.*)', () => {
+  const allSourceFiles = getTsSourceFiles();
   const violations = [];
 
   for (const filePath of allSourceFiles) {
     const source = fs.readFileSync(filePath, 'utf8');
-    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx'] });
+    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 
     visitAst(ast, (node) => {
       if (node.type !== 'ObjectExpression') return;

@@ -11,13 +11,10 @@
     "build": "tsc",
     "prisma:generate": "prisma generate",
     "prisma:pull": "prisma db pull",
-    "db:create": "npx sequelize-cli db:create",
-    "db:drop": "npx sequelize-cli db:drop",
     "db:create-app-role": "node scripts/create-app-role.js",
-    "migrate": "npx sequelize-cli db:migrate",
-    "migrate:undo": "npx sequelize-cli db:migrate:undo:all",
-    "seed": "npx sequelize-cli db:seed:all",
-    "seed:undo": "npx sequelize-cli db:seed:undo:all",
+    "migrate": "prisma migrate deploy",
+    "migrate:dev": "prisma migrate dev",
+    "seed": "tsx prisma/seed.ts",
     "setup": "node scripts/setup-db.js",
     "db:reset": "node scripts/setup-db.js --reset"
   },
@@ -35,8 +32,6 @@
     "morgan": "^1.10.0",
     "nodemailer": "^6.10.1",
     "pg": "^8.13.0",
-    "pg-hstore": "^2.3.4",
-    "sequelize": "^6.37.0",
     "swagger-ui-express": "^5.0.1",
     "zod": "^4.6.7"
   },
@@ -55,7 +50,6 @@
     "jest": "^30.5.2",
     "nodemon": "^3.1.0",
     "prisma": "^6.19.3",
-    "sequelize-cli": "^6.6.0",
     "ts-jest": "^29.4.15",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3"

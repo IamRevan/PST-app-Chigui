@@ -31,7 +31,7 @@ function visitAst(node, visitor) {
 
 test('queryClient: configuración por defecto de TanStack Query y prefijos', async () => {
   const { QueryClient } = await import('@tanstack/react-query');
-  const { queryClient, getQueryPrefix } = await import('../src/lib/queryClient.js');
+  const { queryClient, getQueryPrefix } = await import('../src/lib/queryClient.ts');
 
   assert.ok(queryClient instanceof QueryClient, 'queryClient debe ser instancia de QueryClient');
 
@@ -47,7 +47,7 @@ test('queryClient: configuración por defecto de TanStack Query y prefijos', asy
 });
 
 test('queryClient: invalidatePanQueoQueries invalida solo queryKeys cuyo primer segmento coincide', async () => {
-  const { queryClient, invalidatePanQueoQueries } = await import('../src/lib/queryClient.js');
+  const { queryClient, invalidatePanQueoQueries } = await import('../src/lib/queryClient.ts');
 
   queryClient.clear();
   queryClient.setQueryData(['pedidos', '/api/pedidos?limit=100', '@panqueo/cache_pedidos'], [{ id: 1 }]);
@@ -71,9 +71,9 @@ test('queryClient: invalidatePanQueoQueries invalida solo queryKeys cuyo primer 
   queryClient.clear();
 });
 
-test('App.js: envuelve la aplicación con <QueryClientProvider client={queryClient}>', () => {
-  const appSource = fs.readFileSync(path.join(APP_ROOT, 'App.js'), 'utf8');
-  const ast = parser.parse(appSource, { sourceType: 'module', plugins: ['jsx'] });
+test('App.tsx: envuelve la aplicación con <QueryClientProvider client={queryClient}>', () => {
+  const appSource = fs.readFileSync(path.join(APP_ROOT, 'App.tsx'), 'utf8');
+  const ast = parser.parse(appSource, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 
   let importsQueryClientProvider = false;
   let importsQueryClient = false;
@@ -112,17 +112,17 @@ test('App.js: envuelve la aplicación con <QueryClientProvider client={queryClie
     }
   });
 
-  assert.equal(importsQueryClientProvider, true, 'App.js debe importar QueryClientProvider');
-  assert.equal(importsQueryClient, true, 'App.js debe importar queryClient');
-  assert.equal(hasProviderWithClientProp, true, 'App.js debe renderizar <QueryClientProvider client={queryClient}>');
+  assert.equal(importsQueryClientProvider, true, 'App.tsx debe importar QueryClientProvider');
+  assert.equal(importsQueryClient, true, 'App.tsx debe importar queryClient');
+  assert.equal(hasProviderWithClientProp, true, 'App.tsx debe renderizar <QueryClientProvider client={queryClient}>');
 });
 
-test('useData.js: usa useQuery de @tanstack/react-query y preserva contrato y refetch estable', () => {
+test('useData.ts: usa useQuery de @tanstack/react-query y preserva contrato y refetch estable', () => {
   const useDataSource = fs.readFileSync(
-    path.join(APP_ROOT, 'src/lib/hooks/useData.js'),
+    path.join(APP_ROOT, 'src/lib/hooks/useData.ts'),
     'utf8',
   );
-  const ast = parser.parse(useDataSource, { sourceType: 'module', plugins: ['jsx'] });
+  const ast = parser.parse(useDataSource, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 
   let importsUseQuery = false;
   let callsUseQuery = false;
@@ -154,20 +154,20 @@ test('useData.js: usa useQuery de @tanstack/react-query y preserva contrato y re
     }
   });
 
-  assert.equal(importsUseQuery, true, 'useData.js debe importar useQuery');
-  assert.equal(callsUseQuery, true, 'useData.js debe invocar useQuery');
-  assert.equal(callsUseRef, true, 'useData.js debe usar useRef para estabilizar refetch y options');
-  assert.equal(callsUseCallback, true, 'useData.js debe usar useCallback con dependencias vacías para refetch');
-  assert.equal(returnsExpectedKeys, true, 'useData.js debe retornar { data, loading, error, isOffline, refetch }');
-  assert.match(useDataSource, /isReportSummary/, 'useData.js debe preservar detección de isReportSummary');
-  assert.match(useDataSource, /getItem/, 'useData.js debe preservar fallback offline con AsyncStorage getItem');
-  assert.match(useDataSource, /setItem/, 'useData.js debe preservar persistencia offline con AsyncStorage setItem');
+  assert.equal(importsUseQuery, true, 'useData.ts debe importar useQuery');
+  assert.equal(callsUseQuery, true, 'useData.ts debe invocar useQuery');
+  assert.equal(callsUseRef, true, 'useData.ts debe usar useRef para estabilizar refetch y options');
+  assert.equal(callsUseCallback, true, 'useData.ts debe usar useCallback con dependencias vacías para refetch');
+  assert.equal(returnsExpectedKeys, true, 'useData.ts debe retornar { data, loading, error, isOffline, refetch }');
+  assert.match(useDataSource, /isReportSummary/, 'useData.ts debe preservar detección de isReportSummary');
+  assert.match(useDataSource, /getItem/, 'useData.ts debe preservar fallback offline con AsyncStorage getItem');
+  assert.match(useDataSource, /setItem/, 'useData.ts debe preservar persistencia offline con AsyncStorage setItem');
 });
 
-test('usePedidos.js y useInventario.js: exponen mutaciones con invalidatePanQueoQueries', () => {
-  for (const relPath of ['src/lib/hooks/usePedidos.js', 'src/lib/hooks/useInventario.js']) {
+test('usePedidos.ts y useInventario.ts: exponen mutaciones con invalidatePanQueoQueries', () => {
+  for (const relPath of ['src/lib/hooks/usePedidos.ts', 'src/lib/hooks/useInventario.ts']) {
     const source = fs.readFileSync(path.join(APP_ROOT, relPath), 'utf8');
-    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx'] });
+    const ast = parser.parse(source, { sourceType: 'module', plugins: ['jsx', 'typescript'] });
 
     let importsInvalidate = false;
     let callsInvalidate = false;

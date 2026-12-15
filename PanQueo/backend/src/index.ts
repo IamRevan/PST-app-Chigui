@@ -3,18 +3,7 @@ import app from './app';
 import prisma, { disconnectPrisma } from './config/prisma';
 import { iniciarSincronizacionTasas, detenerSincronizacionTasas } from './services/TasaSyncScheduler';
 import EmailService from './services/EmailService';
-
-interface IndexConfigShape {
-  port: string | number;
-  nodeEnv: string;
-  mail: {
-    host: string;
-    port: number;
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const config = require('./config/config') as IndexConfigShape;
+import config from './config/config';
 
 let server: Server | null = null;
 let cerrando = false;
