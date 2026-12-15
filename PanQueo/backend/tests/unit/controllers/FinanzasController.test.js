@@ -1,14 +1,18 @@
-const FinanzasController = require('../../../src/controllers/FinanzasController');
-const { HistorialTasaCambio } = require('../../../src/models');
-const { sincronizarDesdeBCV, obtenerTasaVigente, hoyVET } = require('../../../src/services/TasaCambioService');
-
-jest.mock('../../../src/models', () => ({
-  HistorialTasaCambio: {
-    findOne: jest.fn(),
-    create: jest.fn(),
-    findAll: jest.fn(),
-  },
-}));
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    historial_tasa_cambio: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
 
 jest.mock('../../../src/services/TasaCambioService', () => ({
   sincronizarDesdeBCV: jest.fn(),
@@ -16,9 +20,18 @@ jest.mock('../../../src/services/TasaCambioService', () => ({
   hoyVET: jest.fn(() => '2026-10-28'),
 }));
 
+const { Prisma } = require('@prisma/client');
+const prisma = require('../../../src/config/prisma').default;
+const FinanzasController = require('../../../src/controllers/FinanzasController');
+const {
+  sincronizarDesdeBCV,
+  obtenerTasaVigente,
+  hoyVET,
+} = require('../../../src/services/TasaCambioService');
+
 const ORDEN_VIGENTE = [
-  ['fecha_registro', 'DESC'],
-  ['id_tasa', 'DESC'],
+  { fecha_registro: 'desc' },
+  { id_tasa: 'desc' },
 ];
 
 describe('FinanzasController - tasaActual', () => {
@@ -34,16 +47,16 @@ describe('FinanzasController - tasaActual', () => {
     jest.clearAllMocks();
   });
 
-  test('devuelve USD y EUR de la tasa vigente delegando a TasaCambioService.obtenerTasaVigente', async () => {
+  test('devuelve USD y EUR serializados de la tasa vigente delegando a TasaCambioService.obtenerTasaVigente', async () => {
     obtenerTasaVigente.mockResolvedValue({
       id_tasa: 7,
-      valor_bs_por_usd: '888.1183',
-      valor_bs_por_eur: '989.7190',
-      fecha_registro: '2026-10-28',
-      fecha_valor: '2026-10-28',
+      valor_bs_por_usd: new Prisma.Decimal('888.1183'),
+      valor_bs_por_eur: new Prisma.Decimal('989.7190'),
+      fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+      fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
       fuente_referencia: 'BCV (auto)',
       sincronizado_en: new Date('2026-10-28T12:00:00Z'),
-      updatedAt: new Date('2026-10-28T12:00:00Z'),
+      updated_at: new Date('2026-10-28T12:00:00Z'),
     });
 
     await FinanzasController.tasaActual(req, res);
@@ -52,8 +65,10 @@ describe('FinanzasController - tasaActual', () => {
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: expect.objectContaining({
+        id_tasa: 7,
         valor_bs_por_usd: 888.1183,
         valor_bs_por_eur: 989.719,
+        fecha_registro: '2026-10-28',
         fecha_valor: '2026-10-28',
         automatico: true,
       }),
@@ -96,28 +111,40 @@ describe('FinanzasController - registrarTasa (manual / upsert)', () => {
     };
     jest.clearAllMocks();
     hoyVET.mockReturnValue('2026-10-28');
-    HistorialTasaCambio.findOne.mockResolvedValue(null);
+    prisma.historial_tasa_cambio.findFirst.mockResolvedValue(null);
   });
 
   test('registra USD y EUR manualmente cuando no existe tasa para hoy VET', async () => {
     req.body = { valor_bs_por_usd: 888.5, valor_bs_por_eur: 990.25, fuente_referencia: 'Manual' };
-    HistorialTasaCambio.create.mockImplementation(async (datos) => ({ id_tasa: 2, ...datos }));
+    prisma.historial_tasa_cambio.create.mockImplementation(async ({ data }) => ({
+      id_tasa: 2,
+      ...data,
+    }));
 
     await FinanzasController.registrarTasa(req, res);
 
-    expect(HistorialTasaCambio.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+    expect(prisma.historial_tasa_cambio.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
         valor_bs_por_usd: 888.5,
         valor_bs_por_eur: 990.25,
         fuente_referencia: 'Manual',
-        fecha_valor: '2026-10-28',
+        fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+        fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
         sincronizado_en: null,
+        created_at: expect.any(Date),
+        updated_at: expect.any(Date),
       }),
-    );
+    });
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
-      data: expect.objectContaining({ valor_bs_por_usd: 888.5, valor_bs_por_eur: 990.25, automatico: false }),
+      data: expect.objectContaining({
+        valor_bs_por_usd: 888.5,
+        valor_bs_por_eur: 990.25,
+        fecha_registro: '2026-10-28',
+        fecha_valor: '2026-10-28',
+        automatico: false,
+      }),
     });
   });
 
@@ -126,27 +153,31 @@ describe('FinanzasController - registrarTasa (manual / upsert)', () => {
       id_tasa: 5,
       valor_bs_por_usd: '880.0000',
       valor_bs_por_eur: '980.0000',
-      fecha_registro: '2026-10-28',
-      fecha_valor: '2026-10-28',
+      fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+      fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
       fuente_referencia: 'BCV (auto)',
       sincronizado_en: new Date(),
-      update: jest.fn().mockImplementation(function (cambios) {
-        Object.assign(this, cambios);
-        return Promise.resolve(this);
-      }),
     };
-    HistorialTasaCambio.findOne.mockResolvedValue(existente);
+    prisma.historial_tasa_cambio.findFirst.mockResolvedValue(existente);
+    prisma.historial_tasa_cambio.update.mockImplementation(async ({ data }) => ({
+      ...existente,
+      ...data,
+    }));
     req.body = { valor_bs_por_usd: 895.5, valor_bs_por_eur: 1005.25 };
 
     await FinanzasController.registrarTasa(req, res);
 
-    expect(HistorialTasaCambio.create).not.toHaveBeenCalled();
-    expect(existente.update).toHaveBeenCalledWith(expect.objectContaining({
-      valor_bs_por_usd: 895.5,
-      valor_bs_por_eur: 1005.25,
-      fuente_referencia: 'Manual',
-      sincronizado_en: null,
-    }));
+    expect(prisma.historial_tasa_cambio.create).not.toHaveBeenCalled();
+    expect(prisma.historial_tasa_cambio.update).toHaveBeenCalledWith({
+      where: { id_tasa: 5 },
+      data: expect.objectContaining({
+        valor_bs_por_usd: 895.5,
+        valor_bs_por_eur: 1005.25,
+        fuente_referencia: 'Manual',
+        sincronizado_en: null,
+        updated_at: expect.any(Date),
+      }),
+    });
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
@@ -154,15 +185,55 @@ describe('FinanzasController - registrarTasa (manual / upsert)', () => {
     });
   });
 
-  test('usa "Manual" por defecto si no se envía fuente', async () => {
-    req.body = { valor_bs_por_usd: 890 };
-    HistorialTasaCambio.create.mockImplementation(async (datos) => ({ id_tasa: 3, ...datos }));
+  test('resuelve conflicto P2002 actualizando el registro concurrente del día', async () => {
+    const concurrente = {
+      id_tasa: 8,
+      valor_bs_por_usd: '880.0000',
+      valor_bs_por_eur: '980.0000',
+      fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+      fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
+      fuente_referencia: 'BCV (auto)',
+      sincronizado_en: new Date(),
+    };
+    prisma.historial_tasa_cambio.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(concurrente);
+    prisma.historial_tasa_cambio.create.mockRejectedValue({ code: 'P2002' });
+    prisma.historial_tasa_cambio.update.mockImplementation(async ({ data }) => ({
+      ...concurrente,
+      ...data,
+    }));
+    req.body = { valor_bs_por_usd: 892.0 };
 
     await FinanzasController.registrarTasa(req, res);
 
-    expect(HistorialTasaCambio.create).toHaveBeenCalledWith(
-      expect.objectContaining({ fuente_referencia: 'Manual' }),
-    );
+    expect(prisma.historial_tasa_cambio.update).toHaveBeenCalledWith({
+      where: { id_tasa: 8 },
+      data: expect.objectContaining({
+        valor_bs_por_usd: 892.0,
+        fuente_referencia: 'Manual',
+        sincronizado_en: null,
+      }),
+    });
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: expect.objectContaining({ id_tasa: 8, valor_bs_por_usd: 892, automatico: false }),
+    });
+  });
+
+  test('usa "Manual" por defecto si no se envía fuente', async () => {
+    req.body = { valor_bs_por_usd: 890 };
+    prisma.historial_tasa_cambio.create.mockImplementation(async ({ data }) => ({
+      id_tasa: 3,
+      ...data,
+    }));
+
+    await FinanzasController.registrarTasa(req, res);
+
+    expect(prisma.historial_tasa_cambio.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ fuente_referencia: 'Manual' }),
+    });
   });
 
   test('rechaza una tasa USD inválida', async () => {
@@ -170,7 +241,7 @@ describe('FinanzasController - registrarTasa (manual / upsert)', () => {
 
     await FinanzasController.registrarTasa(req, res);
 
-    expect(HistorialTasaCambio.create).not.toHaveBeenCalled();
+    expect(prisma.historial_tasa_cambio.create).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
@@ -188,7 +259,7 @@ describe('FinanzasController - registrarTasa (manual / upsert)', () => {
 
   test('devuelve 500 cuando falla el registro', async () => {
     req.body = { valor_bs_por_usd: 890 };
-    HistorialTasaCambio.create.mockRejectedValue(new Error('Insert error'));
+    prisma.historial_tasa_cambio.create.mockRejectedValue(new Error('Insert error'));
 
     await FinanzasController.registrarTasa(req, res);
 
@@ -215,13 +286,13 @@ describe('FinanzasController - sincronizarTasa (automático BCV)', () => {
     sincronizarDesdeBCV.mockResolvedValue({
       tasa: {
         id_tasa: 9,
-        valor_bs_por_usd: '888.1183',
-        valor_bs_por_eur: '989.7190',
-        fecha_registro: '2026-10-28',
-        fecha_valor: '2026-10-28',
+        valor_bs_por_usd: new Prisma.Decimal('888.1183'),
+        valor_bs_por_eur: new Prisma.Decimal('989.7190'),
+        fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+        fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
         fuente_referencia: 'BCV (auto)',
         sincronizado_en: new Date(),
-        updatedAt: new Date(),
+        updated_at: new Date(),
       },
       actualizada: true,
       fuente: 'BCV',
@@ -233,7 +304,12 @@ describe('FinanzasController - sincronizarTasa (automático BCV)', () => {
 
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
-      data: expect.objectContaining({ valor_bs_por_usd: 888.1183, valor_bs_por_eur: 989.719 }),
+      data: expect.objectContaining({
+        valor_bs_por_usd: 888.1183,
+        valor_bs_por_eur: 989.719,
+        fecha_registro: '2026-10-28',
+        fecha_valor: '2026-10-28',
+      }),
       meta: expect.objectContaining({ actualizada: true, fuente: 'BCV', fechaValor: '2026-10-28' }),
     });
   });
@@ -263,25 +339,52 @@ describe('FinanzasController - historialTasas', () => {
   });
 
   test('devuelve el historial ordenado con límite de 30 y con la tasa EUR', async () => {
-    HistorialTasaCambio.findAll.mockResolvedValue([
-      { id_tasa: 2, valor_bs_por_usd: '890.0000', valor_bs_por_eur: '995.0000', fuente_referencia: 'BCV (auto)' },
-      { id_tasa: 1, valor_bs_por_usd: '888.1183', valor_bs_por_eur: null, fuente_referencia: 'BCV' },
+    prisma.historial_tasa_cambio.findMany.mockResolvedValue([
+      {
+        id_tasa: 2,
+        valor_bs_por_usd: new Prisma.Decimal('890.0000'),
+        valor_bs_por_eur: new Prisma.Decimal('995.0000'),
+        fecha_registro: new Date('2026-10-28T00:00:00.000Z'),
+        fecha_valor: new Date('2026-10-28T00:00:00.000Z'),
+        fuente_referencia: 'BCV (auto)',
+      },
+      {
+        id_tasa: 1,
+        valor_bs_por_usd: new Prisma.Decimal('888.1183'),
+        valor_bs_por_eur: null,
+        fecha_registro: new Date('2026-10-27T00:00:00.000Z'),
+        fecha_valor: null,
+        fuente_referencia: 'BCV',
+      },
     ]);
 
     await FinanzasController.historialTasas({}, res);
 
-    expect(HistorialTasaCambio.findAll).toHaveBeenCalledWith({ order: ORDEN_VIGENTE, limit: 30 });
+    expect(prisma.historial_tasa_cambio.findMany).toHaveBeenCalledWith({
+      orderBy: ORDEN_VIGENTE,
+      take: 30,
+    });
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: [
-        expect.objectContaining({ valor_bs_por_usd: 890, valor_bs_por_eur: 995 }),
-        expect.objectContaining({ valor_bs_por_usd: 888.1183, valor_bs_por_eur: null }),
+        expect.objectContaining({
+          valor_bs_por_usd: 890,
+          valor_bs_por_eur: 995,
+          fecha_registro: '2026-10-28',
+          fecha_valor: '2026-10-28',
+        }),
+        expect.objectContaining({
+          valor_bs_por_usd: 888.1183,
+          valor_bs_por_eur: null,
+          fecha_registro: '2026-10-27',
+          fecha_valor: null,
+        }),
       ],
     });
   });
 
   test('devuelve 500 cuando falla la consulta del historial', async () => {
-    HistorialTasaCambio.findAll.mockRejectedValue(new Error('Query error'));
+    prisma.historial_tasa_cambio.findMany.mockRejectedValue(new Error('Query error'));
 
     await FinanzasController.historialTasas({}, res);
 

@@ -1,5 +1,18 @@
 const { Op } = require('sequelize');
 
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    historial_tasa_cambio: {
+      findFirst: jest.fn(),
+    },
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
+
 jest.mock('../../../src/models', () => ({
   Pedido: {
     findAll: jest.fn(),
@@ -13,16 +26,14 @@ jest.mock('../../../src/models', () => ({
   LoteIngrediente: {
     findAll: jest.fn(),
   },
-  HistorialTasaCambio: {
-    findOne: jest.fn(),
-  },
   sequelize: {
     fn: (fnName, col) => `${fnName}(${col})`,
     col: (colName) => colName,
   },
 }));
 
-const { Pedido, LoteIngrediente, ConsumoLote, HistorialTasaCambio } = require('../../../src/models');
+const prisma = require('../../../src/config/prisma').default;
+const { Pedido, LoteIngrediente, ConsumoLote } = require('../../../src/models');
 const ReporteController = require('../../../src/controllers/ReporteController');
 
 describe('ReporteController', () => {
@@ -119,7 +130,7 @@ describe('ReporteController', () => {
       ];
 
       LoteIngrediente.findAll.mockResolvedValue(mockLotesVencidos);
-      HistorialTasaCambio.findOne.mockResolvedValue({ valor_bs_por_usd: '40.00' });
+      prisma.historial_tasa_cambio.findFirst.mockResolvedValue({ valor_bs_por_usd: '40.00' });
 
       await ReporteController.mermas(req, res);
 

@@ -1,5 +1,18 @@
 const { Op } = require('sequelize');
 
+jest.mock('../../../src/config/prisma', () => {
+  const prismaMock = {
+    historial_tasa_cambio: {
+      findFirst: jest.fn(),
+    },
+  };
+  return {
+    __esModule: true,
+    default: prismaMock,
+    prisma: prismaMock,
+  };
+});
+
 jest.mock('../../../src/models', () => ({
   Ingrediente: {
     findAll: jest.fn(),
@@ -14,15 +27,13 @@ jest.mock('../../../src/models', () => ({
   ConsumoLote: {
     findAll: jest.fn(),
   },
-  HistorialTasaCambio: {
-    findOne: jest.fn(),
-  },
   sequelize: {
     fn: (fnName, col) => `${fnName}(${col})`,
     col: (colName) => colName,
   },
 }));
 
+const prisma = require('../../../src/config/prisma').default;
 const models = require('../../../src/models');
 const AsistenteService = require('../../../src/services/AsistenteService');
 
@@ -100,7 +111,7 @@ describe('AsistenteService Unit Tests', () => {
   describe('sugerirPrecios (normalización multimoneda USD / Bs / EUR)', () => {
     test('handles empty recipe ingredients without querying LoteIngrediente', async () => {
       models.RecetaIngrediente.findAll.mockResolvedValue([]);
-      models.HistorialTasaCambio.findOne.mockResolvedValue({ valor_bs_por_usd: '36.5' });
+      prisma.historial_tasa_cambio.findFirst.mockResolvedValue({ valor_bs_por_usd: '36.5' });
 
       const result = await AsistenteService.sugerirPrecios(1);
 
@@ -125,7 +136,7 @@ describe('AsistenteService Unit Tests', () => {
 
       models.RecetaIngrediente.findAll.mockResolvedValue(mockRecetaIngs);
       models.LoteIngrediente.findAll.mockResolvedValue(mockLotes);
-      models.HistorialTasaCambio.findOne.mockResolvedValue({ valor_bs_por_usd: '36.0' });
+      prisma.historial_tasa_cambio.findFirst.mockResolvedValue({ valor_bs_por_usd: '36.0' });
 
       const result = await AsistenteService.sugerirPrecios(1);
 
@@ -150,7 +161,7 @@ describe('AsistenteService Unit Tests', () => {
       models.LoteIngrediente.findAll.mockResolvedValue([
         { id_lote: 1, id_ingrediente: 10, precio_compra_unitario: '10.00', moneda: 'EUR', fecha_ingreso: '2026-05-01' },
       ]);
-      models.HistorialTasaCambio.findOne.mockResolvedValue({
+      prisma.historial_tasa_cambio.findFirst.mockResolvedValue({
         valor_bs_por_usd: '40.0',
         valor_bs_por_eur: '44.0',
       });
@@ -169,7 +180,7 @@ describe('AsistenteService Unit Tests', () => {
       models.LoteIngrediente.findAll.mockResolvedValue([
         { id_lote: 1, id_ingrediente: 10, precio_compra_unitario: '5.00', moneda: 'USD', fecha_ingreso: '2026-05-01' },
       ]);
-      models.HistorialTasaCambio.findOne.mockResolvedValue({ valor_bs_por_usd: '36.0' });
+      prisma.historial_tasa_cambio.findFirst.mockResolvedValue({ valor_bs_por_usd: '36.0' });
 
       const result = await AsistenteService.sugerirPrecios(1);
       expect(result.costoProduccion.USD).toBe(10);
