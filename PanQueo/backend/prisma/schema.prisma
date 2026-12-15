@@ -1,0 +1,383 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model SequelizeMeta {
+  name String @id @db.VarChar(255)
+}
+
+model auth_eventos {
+  id_evento  BigInt    @id @default(autoincrement())
+  id_usuario Int?
+  email      String?   @db.VarChar(255)
+  tipo       String    @db.VarChar(48)
+  exito      Boolean   @default(true)
+  ip         String?   @db.VarChar(64)
+  user_agent String?   @db.VarChar(255)
+  detalle    Json?     @db.Json
+  created_at DateTime  @db.Timestamptz(6)
+  usuarios   usuarios? @relation(fields: [id_usuario], references: [id_usuario], onUpdate: NoAction)
+
+  @@index([id_usuario, created_at], map: "idx_auth_eventos_usuario_fecha")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model clientes {
+  id_cliente       Int       @id @default(autoincrement())
+  nombre           String    @db.VarChar(255)
+  apellido         String    @db.VarChar(255)
+  cedula           String    @unique @db.VarChar(255)
+  telefono         String    @db.VarChar(255)
+  direccion        String?
+  puntos_fidelidad Int       @default(0)
+  created_at       DateTime  @db.Timestamptz(6)
+  updated_at       DateTime  @db.Timestamptz(6)
+  pedidos          pedidos[]
+
+  @@index([telefono], map: "idx_clientes_telefono")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model consumos_lote {
+  id_consumo         Int                @id @default(autoincrement())
+  id_pedido          Int?
+  id_lote            Int
+  id_ingrediente     Int
+  cantidad_consumida Decimal            @db.Decimal(10, 2)
+  created_at         DateTime           @db.Timestamptz(6)
+  updated_at         DateTime           @db.Timestamptz(6)
+  ingredientes       ingredientes       @relation(fields: [id_ingrediente], references: [id_ingrediente])
+  lotes_ingredientes lotes_ingredientes @relation(fields: [id_lote], references: [id_lote], onDelete: Cascade)
+  pedidos            pedidos?           @relation(fields: [id_pedido], references: [id_pedido])
+
+  @@index([created_at], map: "idx_consumos_created_at")
+  @@index([id_ingrediente], map: "idx_consumos_ingrediente")
+  @@index([id_lote], map: "idx_consumos_lote")
+  @@index([id_pedido], map: "idx_consumos_pedido")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model detalle_lista_compras {
+  id_detalle_lista         Int           @id @default(autoincrement())
+  id_lista                 Int
+  id_ingrediente           Int
+  cantidad_sugerida        Decimal       @db.Decimal(10, 2)
+  cantidad_comprada        Decimal       @default(0) @db.Decimal(10, 2)
+  precio_estimado_unitario Decimal?      @db.Decimal(10, 2)
+  created_at               DateTime      @db.Timestamptz(6)
+  updated_at               DateTime      @db.Timestamptz(6)
+  ingredientes             ingredientes  @relation(fields: [id_ingrediente], references: [id_ingrediente])
+  lista_compras            lista_compras @relation(fields: [id_lista], references: [id_lista], onDelete: Cascade)
+
+  @@index([id_ingrediente], map: "idx_detalle_ingrediente")
+  @@index([id_lista], map: "idx_detalle_lista")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model historial_tasa_cambio {
+  id_tasa           Int       @id @default(autoincrement())
+  fecha_registro    DateTime  @db.Date
+  valor_bs_por_usd  Decimal   @db.Decimal(14, 4)
+  fuente_referencia String?   @db.VarChar(255)
+  created_at        DateTime  @db.Timestamptz(6)
+  updated_at        DateTime  @db.Timestamptz(6)
+  valor_bs_por_eur  Decimal?  @db.Decimal(14, 4)
+  fecha_valor       DateTime? @db.Date
+  sincronizado_en   DateTime? @db.Timestamptz(6)
+
+  @@index([fecha_registro], map: "idx_tasa_fecha")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ingredientes {
+  id_ingrediente         Int                      @id @default(autoincrement())
+  nombre_ing             String                   @unique @db.VarChar(255)
+  stock_minimo           Decimal                  @default(0) @db.Decimal(10, 2)
+  unidad_medida          String                   @db.VarChar(255)
+  id_proveedor           Int?
+  categoria              String?                  @db.VarChar(255)
+  created_at             DateTime                 @db.Timestamptz(6)
+  updated_at             DateTime                 @db.Timestamptz(6)
+  consumos_lote          consumos_lote[]
+  detalle_lista_compras  detalle_lista_compras[]
+  proveedores            proveedores?             @relation(fields: [id_proveedor], references: [id_proveedor])
+  lotes_ingredientes     lotes_ingredientes[]
+  movimientos_inventario movimientos_inventario[]
+  receta_ingredientes    receta_ingredientes[]
+
+  @@index([categoria], map: "idx_ingredientes_categoria")
+  @@index([id_proveedor], map: "idx_ingredientes_proveedor")
+}
+
+model lista_compras {
+  id_lista              Int                       @id @default(autoincrement())
+  fecha_creacion        DateTime                  @db.Date
+  estado_lista          enum_lista_compras_estado @default(Borrador)
+  observaciones         String?
+  created_at            DateTime                  @db.Timestamptz(6)
+  updated_at            DateTime                  @db.Timestamptz(6)
+  detalle_lista_compras detalle_lista_compras[]
+
+  @@index([estado_lista], map: "idx_lista_compras_estado")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model lotes_ingredientes {
+  id_lote                Int                      @id @default(autoincrement())
+  id_ingrediente         Int
+  cantidad_actual        Decimal                  @db.Decimal(10, 2)
+  cantidad_inicial       Decimal                  @db.Decimal(10, 2)
+  fecha_ingreso          DateTime                 @db.Date
+  fecha_venc             DateTime                 @db.Date
+  precio_compra_unitario Decimal?                 @db.Decimal(10, 2)
+  moneda                 enum_lotes_moneda        @default(Bs)
+  created_at             DateTime                 @db.Timestamptz(6)
+  updated_at             DateTime                 @db.Timestamptz(6)
+  consumos_lote          consumos_lote[]
+  ingredientes           ingredientes             @relation(fields: [id_ingrediente], references: [id_ingrediente], onDelete: Cascade)
+  movimientos_inventario movimientos_inventario[]
+
+  @@index([fecha_venc], map: "idx_lotes_fecha_venc")
+  @@index([id_ingrediente, fecha_venc], map: "idx_lotes_fifo")
+}
+
+model movimientos_inventario {
+  id_movimiento      Int                 @id @default(autoincrement())
+  id_ingrediente     Int
+  id_lote            Int?
+  id_pedido          Int?
+  tipo               String              @db.VarChar(30)
+  cantidad_delta     Decimal             @db.Decimal(12, 4)
+  stock_resultante   Decimal?            @db.Decimal(12, 4)
+  motivo             String?
+  usuario_id         Int?
+  created_at         DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at         DateTime            @default(now()) @db.Timestamptz(6)
+  ingredientes       ingredientes        @relation(fields: [id_ingrediente], references: [id_ingrediente], onDelete: Cascade)
+  lotes_ingredientes lotes_ingredientes? @relation(fields: [id_lote], references: [id_lote])
+  pedidos            pedidos?            @relation(fields: [id_pedido], references: [id_pedido])
+  usuarios           usuarios?           @relation(fields: [usuario_id], references: [id_usuario])
+
+  @@index([created_at], map: "idx_movimientos_inv_created_at")
+  @@index([id_ingrediente], map: "idx_movimientos_inv_ingrediente")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model pagos_pedido {
+  id_pago        Int       @id @default(autoincrement())
+  id_pedido      Int
+  monto_usd      Decimal   @db.Decimal(12, 2)
+  monto_original Decimal   @db.Decimal(12, 2)
+  moneda         String    @default("USD") @db.VarChar(10)
+  tasa_bcv_usada Decimal?  @db.Decimal(14, 4)
+  metodo_pago    String    @db.VarChar(40)
+  referencia     String?   @db.VarChar(100)
+  observaciones  String?
+  usuario_id     Int?
+  fecha_pago     DateTime  @default(now()) @db.Timestamptz(6)
+  created_at     DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at     DateTime  @default(now()) @db.Timestamptz(6)
+  pedidos        pedidos   @relation(fields: [id_pedido], references: [id_pedido], onDelete: Cascade)
+  usuarios       usuarios? @relation(fields: [usuario_id], references: [id_usuario])
+
+  @@index([fecha_pago], map: "idx_pagos_pedido_fecha_pago")
+  @@index([id_pedido], map: "idx_pagos_pedido_id_pedido")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model pedido_detalles {
+  id_detalle      Int      @id @default(autoincrement())
+  id_pedido       Int
+  id_receta       Int
+  cantidad        Decimal  @default(1) @db.Decimal(10, 2)
+  precio_unitario Decimal? @db.Decimal(10, 2)
+  created_at      DateTime @db.Timestamptz(6)
+  updated_at      DateTime @db.Timestamptz(6)
+  pedidos         pedidos  @relation(fields: [id_pedido], references: [id_pedido], onDelete: Cascade)
+  recetas         recetas  @relation(fields: [id_receta], references: [id_receta])
+
+  @@index([id_pedido], map: "idx_pedido_detalles_pedido")
+  @@index([id_receta], map: "idx_pedido_detalles_receta")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model pedidos {
+  id_pedido              Int                         @id @default(autoincrement())
+  id_cliente             Int
+  id_receta              Int?
+  fecha_pedido           DateTime                    @db.Date
+  fecha_entrega          DateTime                    @db.Date
+  costo_total            Decimal                     @db.Decimal(10, 2)
+  monto_abonado          Decimal                     @default(0) @db.Decimal(10, 2)
+  estado_pago            enum_pedidos_estado_pago    @default(Pendiente)
+  estado_entrega         enum_pedidos_estado_entrega @default(Por_Preparar)
+  es_delivery            Boolean                     @default(false)
+  direccion_delivery     String?
+  observaciones          String?
+  created_at             DateTime                    @db.Timestamptz(6)
+  updated_at             DateTime                    @db.Timestamptz(6)
+  consumos_lote          consumos_lote[]
+  movimientos_inventario movimientos_inventario[]
+  pagos_pedido           pagos_pedido[]
+  pedido_detalles        pedido_detalles[]
+  clientes               clientes                    @relation(fields: [id_cliente], references: [id_cliente])
+  recetas                recetas?                    @relation(fields: [id_receta], references: [id_receta])
+
+  @@index([id_cliente], map: "idx_pedidos_cliente")
+  @@index([estado_entrega], map: "idx_pedidos_estado_entrega")
+  @@index([estado_pago], map: "idx_pedidos_estado_pago")
+  @@index([fecha_pedido], map: "idx_pedidos_fecha")
+  @@index([fecha_entrega], map: "idx_pedidos_fecha_entrega")
+  @@index([id_receta], map: "idx_pedidos_receta")
+}
+
+model proveedores {
+  id_proveedor Int            @id @default(autoincrement())
+  nombre       String         @db.VarChar(255)
+  contacto     String?        @db.VarChar(255)
+  telefono     String?        @db.VarChar(255)
+  direccion    String?
+  created_at   DateTime       @db.Timestamptz(6)
+  updated_at   DateTime       @db.Timestamptz(6)
+  ingredientes ingredientes[]
+
+  @@index([nombre], map: "idx_proveedores_nombre")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model receta_ingredientes {
+  id_receta_ing      Int          @id @default(autoincrement())
+  id_receta          Int
+  id_ingrediente     Int
+  cantidad_requerida Decimal      @db.Decimal(10, 2)
+  created_at         DateTime     @db.Timestamptz(6)
+  updated_at         DateTime     @db.Timestamptz(6)
+  ingredientes       ingredientes @relation(fields: [id_ingrediente], references: [id_ingrediente])
+  recetas            recetas      @relation(fields: [id_receta], references: [id_receta], onDelete: Cascade)
+
+  @@unique([id_receta, id_ingrediente], map: "idx_receta_ing_compuesto")
+  @@index([id_ingrediente], map: "idx_receta_ing_ingrediente")
+  @@index([id_receta], map: "idx_receta_ing_receta")
+}
+
+model recetas {
+  id_receta           Int                   @id @default(autoincrement())
+  nombre_receta       String                @unique @db.VarChar(255)
+  instrucciones       String?
+  rendimiento         String?               @db.VarChar(255)
+  precio_sugerido     Decimal?              @db.Decimal(10, 2)
+  created_at          DateTime              @db.Timestamptz(6)
+  updated_at          DateTime              @db.Timestamptz(6)
+  pedido_detalles     pedido_detalles[]
+  pedidos             pedidos[]
+  receta_ingredientes receta_ingredientes[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model sesiones {
+  id_sesion           String    @id @db.Uuid
+  id_usuario          Int
+  csrf_hash           String    @db.VarChar(64)
+  creada_at           DateTime  @db.Timestamptz(6)
+  expira_at           DateTime  @db.Timestamptz(6)
+  ultima_actividad_at DateTime? @db.Timestamptz(6)
+  revocada_at         DateTime? @db.Timestamptz(6)
+  motivo_revocacion   String?   @db.VarChar(80)
+  ip                  String?   @db.VarChar(64)
+  user_agent          String?   @db.VarChar(255)
+  usuarios            usuarios  @relation(fields: [id_usuario], references: [id_usuario], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([expira_at], map: "idx_sesiones_expira")
+  @@index([id_usuario, revocada_at], map: "idx_sesiones_usuario_activa")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model tokens_auth {
+  id_token   Int       @id @default(autoincrement())
+  id_usuario Int
+  tipo       String    @db.VarChar(32)
+  token_hash String    @unique @db.VarChar(64)
+  expira_at  DateTime  @db.Timestamptz(6)
+  usado_at   DateTime? @db.Timestamptz(6)
+  created_at DateTime  @db.Timestamptz(6)
+  usuarios   usuarios  @relation(fields: [id_usuario], references: [id_usuario], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([id_usuario, tipo], map: "idx_tokens_auth_usuario_tipo")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model usuarios {
+  id_usuario             Int                      @id @default(autoincrement())
+  nombre                 String                   @db.VarChar(255)
+  apellido               String                   @db.VarChar(255)
+  email                  String                   @unique @db.VarChar(255)
+  telefono               String                   @db.VarChar(255)
+  password               String                   @db.VarChar(255)
+  rol                    enum_usuarios_rol        @default(vendedor)
+  activo                 Boolean                  @default(true)
+  created_at             DateTime                 @db.Timestamptz(6)
+  updated_at             DateTime                 @db.Timestamptz(6)
+  email_verificado_at    DateTime?                @db.Timestamptz(6)
+  password_changed_at    DateTime?                @db.Timestamptz(6)
+  failed_login_attempts  Int                      @default(0)
+  locked_until           DateTime?                @db.Timestamptz(6)
+  mfa_enabled            Boolean                  @default(false)
+  mfa_secret             String?                  @db.VarChar(255)
+  mfa_pending_secret     String?                  @db.VarChar(255)
+  mfa_recovery_codes     Json?                    @db.Json
+  mfa_last_step          Int?
+  pending_email          String?                  @db.VarChar(255)
+  auth_eventos           auth_eventos[]
+  movimientos_inventario movimientos_inventario[]
+  pagos_pedido           pagos_pedido[]
+  sesiones               sesiones[]
+  tokens_auth            tokens_auth[]
+}
+
+enum enum_lista_compras_estado {
+  Borrador
+  En_Progreso @map("En Progreso")
+  Completada
+}
+
+enum enum_lista_compras_estado_lista {
+  Borrador
+  En_Progreso @map("En Progreso")
+  Completada
+}
+
+enum enum_lotes_ingredientes_moneda {
+  Bs
+  USD
+}
+
+enum enum_lotes_moneda {
+  Bs
+  USD
+}
+
+enum enum_pedidos_estado_entrega {
+  Por_Preparar @map("Por Preparar")
+  En_Cocina    @map("En Cocina")
+  Listo
+  Entregado
+  Cancelado
+}
+
+enum enum_pedidos_estado_pago {
+  Pendiente
+  Abonado
+  Pagado
+}
+
+enum enum_usuarios_rol {
+  admin
+  cocinero
+  vendedor
+  desarrollador
+}

@@ -1,5 +1,6 @@
 const app = require('./app');
 const { sequelize } = require('./models');
+const { disconnectPrisma } = require('./config/prisma');
 const config = require('./config/config');
 const { iniciarSincronizacionTasas, detenerSincronizacionTasas } = require('./services/TasaSyncScheduler');
 const EmailService = require('./services/EmailService');
@@ -18,6 +19,7 @@ const apagar = async (senal) => {
       await new Promise((resolve) => server.close(resolve));
     }
     await sequelize.close();
+    await disconnectPrisma();
     process.exit(0);
   } catch (error) {
     console.error('[server] Error durante el cierre:', error);
