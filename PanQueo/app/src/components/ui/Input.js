@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { View, TextInput, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
-import { colors, typography, spacing, borderRadius } from '../../lib/theme';
+import { typography, spacing, borderRadius } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 
 export const Input = ({
   label,
@@ -25,6 +26,7 @@ export const Input = ({
   onSubmitEditing,
   editable = true,
 }) => {
+  const { colors, isDark } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
 
@@ -41,20 +43,32 @@ export const Input = ({
   return (
     <View style={[styles.container, style]}>
       {label && (
-        <Text style={[styles.label, isFocused && styles.labelFocused]}>
+        <Text
+          style={[
+            styles.label,
+            { color: isFocused ? colors.primary : colors.onSurface },
+          ]}
+        >
           {label}
         </Text>
       )}
       <View
         style={[
           styles.inputRow,
-          isFocused && styles.inputFocused,
-          error && styles.inputError,
+          {
+            borderColor: colors.borderWarm,
+            backgroundColor: colors.surfaceContainerLowest,
+          },
+          isFocused && {
+            borderColor: colors.primary,
+            backgroundColor: isDark ? colors.surfaceContainerHigh : '#fcf8ef',
+          },
+          error && { borderColor: colors.error },
         ]}
       >
-        {icon && <Text style={styles.icon}>{icon}</Text>}
+        {icon && <Text style={[styles.icon, { color: colors.secondary }]}>{icon}</Text>}
         <TextInput
-          style={[styles.input, multiline && styles.multiline]}
+          style={[styles.input, { color: colors.onSurface }, multiline && styles.multiline]}
           value={value}
           onChangeText={onChangeText}
           onFocus={handleFocus}
@@ -88,7 +102,7 @@ export const Input = ({
           </TouchableOpacity>
         )}
       </View>
-      {error && <Text style={styles.error}>{error}</Text>}
+      {error && <Text style={[styles.error, { color: colors.error }]}>{error}</Text>}
     </View>
   );
 };
@@ -99,39 +113,24 @@ const styles = StyleSheet.create({
   },
   label: {
     ...typography.labelBold,
-    color: colors.onSurface,
     marginBottom: spacing.xs,
-  },
-  labelFocused: {
-    color: colors.primary,
   },
   inputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: colors.borderWarm,
     borderRadius: borderRadius.md,
-    backgroundColor: colors.surfaceContainerLowest,
     paddingHorizontal: spacing.sm,
     paddingVertical: 10,
     minHeight: 46,
     gap: spacing.sm,
   },
-  inputFocused: {
-    borderColor: colors.primary,
-    backgroundColor: '#fcf8ef',
-  },
-  inputError: {
-    borderColor: colors.error,
-  },
   icon: {
     fontSize: 20,
-    color: colors.secondary,
   },
   input: {
     ...typography.bodyMd,
     flex: 1,
-    color: colors.onSurface,
     paddingVertical: 0,
   },
   multiline: {
@@ -140,7 +139,6 @@ const styles = StyleSheet.create({
   },
   error: {
     ...typography.bodySm,
-    color: colors.error,
     marginTop: spacing.xs,
   },
 });

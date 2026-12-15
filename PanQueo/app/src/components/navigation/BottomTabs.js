@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import {
@@ -17,7 +17,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { SheetModal } from '../ui/Modal';
 import { PressableScale } from '../ui/Motion';
-import { colors, fonts, typography, borderRadius, spacing, shadows, tabularNums } from '../../lib/theme';
+import { fonts, typography, borderRadius, spacing, shadows, tabularNums } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { useCurrency } from '../../lib/currency';
 
 const Tab = createBottomTabNavigator();
@@ -31,7 +32,7 @@ const TAB_ICONS = {
   Perfil: 'account-circle',
 };
 
-const TabIcon = ({ label, focused }) => (
+const TabIcon = ({ label, focused, colors, styles }) => (
   <View style={[styles.tabIconWrap, focused && styles.tabIconWrapActive]}>
     <MaterialIcons
       name={TAB_ICONS[label] || 'apps'}
@@ -49,6 +50,8 @@ const fmtTasa = (valor) => {
 
 const HeaderRight = () => {
   const navigation = useNavigation();
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [showCurrency, setShowCurrency] = useState(false);
   const [nuevaTasa, setNuevaTasa] = useState('');
   const [nuevaTasaEur, setNuevaTasaEur] = useState('');
@@ -328,6 +331,8 @@ const HeaderRight = () => {
 export const createBottomTabs = (screens) => {
   return function BottomTabsNavigator() {
     const insets = useSafeAreaInsets();
+    const { colors, isDark } = useTheme();
+    const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
     // En Android e iOS, ajustamos dinámicamente la altura para que la barra de navegación del sistema
     // (Atrás, Inicio, Recientes o la píldora de gestos) nunca se superponga con los ítems del tab bar.
     const bottomInset = insets.bottom > 0 ? insets.bottom : (Platform.OS === 'android' ? 12 : 8);
@@ -336,7 +341,9 @@ export const createBottomTabs = (screens) => {
     return (
       <Tab.Navigator
         screenOptions={({ route }) => ({
-          tabBarIcon: ({ focused }) => <TabIcon label={route.name} focused={focused} />,
+          tabBarIcon: ({ focused }) => (
+            <TabIcon label={route.name} focused={focused} colors={colors} styles={styles} />
+          ),
           tabBarActiveTintColor: colors.primary,
           tabBarInactiveTintColor: colors.onSurfaceVariant,
           tabBarStyle: [
@@ -372,7 +379,7 @@ export const createBottomTabs = (screens) => {
   };
 };
 
-const styles = StyleSheet.create({
+const createStyles = (colors, isDark) => StyleSheet.create({
   tabBar: {
     backgroundColor: colors.surfaceContainerLowest,
     borderTopWidth: 1,
@@ -388,7 +395,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   tabIconWrapActive: {
-    backgroundColor: '#FFF3C4',
+    backgroundColor: isDark ? colors.metricBg1 : '#FFF3C4',
   },
   tabItem: { paddingHorizontal: 4, borderRadius: borderRadius.lg },
   tabLabel: { ...typography.labelCaption, fontFamily: fonts.interSemiBold, fontSize: 11, marginTop: 2 },
@@ -634,7 +641,7 @@ const styles = StyleSheet.create({
   },
   tasaSaveBtnText: {
     ...typography.buttonText,
-    color: colors.white,
+    color: colors.onPrimary,
     fontSize: 14,
   },
 });

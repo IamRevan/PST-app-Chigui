@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -14,7 +14,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Card } from '../../components/ui';
 import { CenterModal, SheetModal } from '../../components/ui/Modal';
-import { colors, fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { fonts, typography, spacing, borderRadius } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { useCurrency } from '../../lib/currency';
 import { getItem, setItem } from '../../lib/utils/storage';
 import { STORAGE_KEYS, getDefaultApiUrl } from '../../lib/utils/constants';
@@ -22,6 +23,8 @@ import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 
 export const ConfiguracionScreen = ({ navigation }) => {
+  const { mode, isDark, colors, setMode } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [showSuccess, setShowSuccess] = useState(false);
   const [apiUrl, setApiUrl] = useState('');
   const [testingConnection, setTestingConnection] = useState(false);
@@ -298,16 +301,48 @@ export const ConfiguracionScreen = ({ navigation }) => {
             </Text>
           </View>
 
-          {/* Estado de Apariencia y Alertas (sin controles simulados) */}
+          {/* Apariencia y Alertas */}
           <View style={[styles.sectionHeader, { marginTop: spacing.md }]}>
             <MaterialIcons name="tune" size={20} color={colors.primary} />
             <Text style={styles.sectionTitle}>Apariencia y Alertas</Text>
           </View>
 
+          <View style={styles.field}>
+            <Text style={styles.label}>Tema de la aplicación</Text>
+            <View style={styles.themeRow}>
+              {[
+                { key: 'light', label: 'Claro', icon: 'light-mode' },
+                { key: 'dark', label: 'Oscuro', icon: 'dark-mode' },
+              ].map((opt) => {
+                const active = mode === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
+                    style={[styles.themeOption, active && styles.themeOptionActive]}
+                    onPress={() => setMode(opt.key)}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Tema ${opt.label}`}
+                    accessibilityState={{ selected: active }}
+                  >
+                    <MaterialIcons
+                      name={opt.icon}
+                      size={18}
+                      color={active ? colors.primary : colors.onSurfaceVariant}
+                    />
+                    <Text style={[styles.themeOptionText, active && styles.themeOptionTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
           <View style={styles.infoNoteBox}>
-            <MaterialIcons name="light-mode" size={18} color={colors.primary} />
+            <MaterialIcons name="notifications-active" size={18} color={colors.primary} />
             <Text style={styles.infoNoteText}>
-              Tema claro PanQueo activo. Las alertas de stock bajo y vencimientos están disponibles en Notificaciones y en Inventario.
+              Las alertas de stock bajo y vencimientos están disponibles en Notificaciones y en Inventario.
             </Text>
           </View>
 
@@ -364,7 +399,7 @@ export const ConfiguracionScreen = ({ navigation }) => {
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (colors, isDark) => StyleSheet.create({
   container: { flex: 1 },
   content: { padding: spacing.gutter, paddingBottom: 40, gap: spacing.md },
   headerRow: {
@@ -412,7 +447,7 @@ const styles = StyleSheet.create({
   },
   tasaCardActive: {
     borderColor: colors.primary,
-    backgroundColor: '#FFF8E1',
+    backgroundColor: colors.metricBg1,
   },
   tasaBadge: {
     position: 'absolute',
@@ -467,6 +502,34 @@ const styles = StyleSheet.create({
     height: 46,
   },
   selectText: { ...typography.bodyMd, fontSize: 14, color: colors.onSurface },
+  themeRow: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+  },
+  themeOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    height: 44,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+  },
+  themeOptionActive: {
+    borderColor: colors.primary,
+    backgroundColor: isDark ? colors.metricBg1 : '#FFF8E1',
+  },
+  themeOptionText: {
+    ...typography.labelBold,
+    color: colors.onSurfaceVariant,
+    fontSize: 13,
+  },
+  themeOptionTextActive: {
+    color: colors.primary,
+  },
   infoNoteBox: {
     flexDirection: 'row',
     alignItems: 'flex-start',

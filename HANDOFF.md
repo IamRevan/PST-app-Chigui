@@ -16,9 +16,11 @@ Sistema de gestión para repostería ("Inversiones Dulsal Johanel C.A.") con 3 a
 ```bash
 # Backend API (:3000) — PostgreSQL obligatorio
 cd PanQueo/backend
+npm run db:create-app-role # Crea/actualiza rol panqueo_app con privilegios mínimos DML
 npm run migrate            # 20 migraciones (panqueo)
 npm start                  # API :3000 (graceful shutdown SIGTERM/SIGINT)
-npm test                   # 28/28 suites, 208/208 tests (sobre panqueo_test)
+npm test                   # 28/28 suites, 208/208 tests (jest --runInBand sobre panqueo_test)
+node scripts/e2e_smoke.js  # 20/20 checks E2E contra :3000 y :5500
 
 # Web estática (:5500)
 cd PanQueo/backend/scripts && node serve_web.js
@@ -26,6 +28,7 @@ cd PanQueo/backend/scripts && node serve_web.js
 
 # App móvil (Expo SDK 58)
 cd PanQueo/app
+npm test                   # 5/5 tests tema Claro/Oscuro + AST
 npx expo start -c
 ```
 
@@ -38,6 +41,7 @@ npx expo start -c
 | `e88d5da` | Productos (costo neto + CRUD), Órdenes pendientes, Reportes Historial, precio automático |
 | Auditoría 2026-12-13 | PostgreSQL puro (sin SQLite), RBAC en todas las rutas, FIFO blindado sin lotes vencidos, multimoneda USD/Bs/EUR, Web sin XSS ni mocks, Móvil sin crashes + `Products` accesible + WCAG AA (`200/200` tests) |
 | Fase 2 + UI/UX 2026-12-14 | **20 migraciones PostgreSQL** (`20261213000002-business-operations-and-mfa-crypto.js`): `pagos_pedido` multimoneda + recibo WhatsApp, cancelación con reversión FIFO, `movimientos_inventario`, cierre de caja diario, agenda de producción, cifrado AES-256-GCM de `mfa_secret` (`28/28` suites, `208/208` tests). Rediseño integral UI/UX Web + `Cache-Control: no-store` en `serve_web.js` + paridad visual/Motion en Expo SDK 58 |
+| Hardening Ops & E2E 2026-12-14 | Rol PostgreSQL `panqueo_app` de privilegios mínimos (`npm run db:create-app-role`), `MFA_ENCRYPTION_KEY` en `.env.example`, `jest --runInBand` estable en `package.json`, especificación `docs/openapi.yaml` (60 rutas), suite `scripts/e2e_smoke.js` (20/20 checks), modo oscuro persistente (`ThemeContext`) + tests `node --test` en `PanQueo/app` (5/5) |
 
 ## Identidad visual (NO negociable)
 
@@ -59,6 +63,6 @@ npx expo start -c
 
 ## Limitaciones conocidas y siguientes pasos
 
-1. **Seguridad / Ops PostgreSQL**: crear y configurar el usuario `panqueo_app` de privilegios mínimos en PostgreSQL (sin superusuario ni DDL en runtime).
-2. **Evolución de stack**: migración dedicada a **TypeScript + Prisma** sobre esta base ya saneada.
-3. **Pruebas E2E**: ejecutar smoke tests visuales en navegador (Playwright) y Expo Go contra la API real.
+1. **Evolución de stack**: migración dedicada a **TypeScript + Prisma** sobre esta base ya saneada (con contratos OpenAPI listos en `PanQueo/backend/docs/openapi.yaml`).
+2. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
+3. **Empaquetado móvil (EAS Build) y E2E visual**: configuración de `eas.json` para APK/AAB cuando toque distribuir, más tests Playwright interactivos en navegador cuando se requiera.

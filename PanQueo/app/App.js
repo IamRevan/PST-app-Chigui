@@ -15,7 +15,23 @@ import {
 } from '@expo-google-fonts/inter';
 import { AuthProvider } from './src/auth/AuthContext';
 import { CurrencyProvider } from './src/lib/currency';
+import { ThemeProvider, useTheme } from './src/lib/theme/ThemeContext';
 import { AppNavigator } from './src/navigation/AppNavigator';
+
+function AppContent() {
+  const { isDark, colors, navigationTheme } = useTheme();
+
+  return (
+    <SafeAreaProvider style={{ flex: 1, backgroundColor: colors.background }}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <AuthProvider>
+        <CurrencyProvider>
+          <AppNavigator theme={navigationTheme} />
+        </CurrencyProvider>
+      </AuthProvider>
+    </SafeAreaProvider>
+  );
+}
 
 export default function App() {
   // Carga de fuentes de marca (Inter + Poppins) antes de renderizar.
@@ -35,14 +51,9 @@ export default function App() {
   }
 
   return (
-    <SafeAreaProvider style={{ flex: 1 }}>
-      <StatusBar style="dark" />
-      <AuthProvider>
-        <CurrencyProvider>
-          <AppNavigator />
-        </CurrencyProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <ThemeProvider>
+      <AppContent />
+    </ThemeProvider>
   );
 }
 

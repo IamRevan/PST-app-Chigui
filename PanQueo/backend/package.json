@@ -4,11 +4,12 @@
   "description": "API REST PanQueo - Gestión de inventario y producción",
   "main": "src/index.js",
   "scripts": {
-    "test": "jest",
+    "test": "jest --runInBand",
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "db:create": "npx sequelize-cli db:create",
     "db:drop": "npx sequelize-cli db:drop",
+    "db:create-app-role": "node scripts/create-app-role.js",
     "migrate": "npx sequelize-cli db:migrate",
     "migrate:undo": "npx sequelize-cli db:migrate:undo:all",
     "seed": "npx sequelize-cli db:seed:all",

@@ -11,7 +11,8 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { typography, spacing, borderRadius, shadows } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { useReduceMotion } from './Motion';
 
 const EASE_OUT = Easing.out(Easing.cubic);
@@ -19,6 +20,7 @@ const EASE_IN = Easing.in(Easing.cubic);
 
 export const SheetModal = ({ visible, onClose, title, children }) => {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
   const bottomPad = Math.max(spacing.lg, insets.bottom + spacing.md);
   const [mounted, setMounted] = useState(visible);
@@ -86,11 +88,16 @@ export const SheetModal = ({ visible, onClose, title, children }) => {
           <Animated.View
             style={[
               styles.sheet,
-              { paddingBottom: bottomPad, transform: [{ translateY: slideY }] },
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderWarm,
+                paddingBottom: bottomPad,
+                transform: [{ translateY: slideY }],
+              },
             ]}
           >
-            <View style={styles.handle} />
-            {title && <Text style={styles.title}>{title}</Text>}
+            <View style={[styles.handle, { backgroundColor: colors.outlineVariant }]} />
+            {title && <Text style={[styles.title, { color: colors.onSurface }]}>{title}</Text>}
             {children}
           </Animated.View>
         </Animated.View>
@@ -100,6 +107,7 @@ export const SheetModal = ({ visible, onClose, title, children }) => {
 };
 
 export const CenterModal = ({ visible, onClose, title, children }) => {
+  const { colors } = useTheme();
   const reduceMotion = useReduceMotion();
   const [mounted, setMounted] = useState(visible);
   const backdrop = useRef(new Animated.Value(0)).current;
@@ -166,10 +174,15 @@ export const CenterModal = ({ visible, onClose, title, children }) => {
           <Animated.View
             style={[
               styles.centerCard,
-              { opacity: backdrop, transform: [{ scale }] },
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderWarm,
+                opacity: backdrop,
+                transform: [{ scale }],
+              },
             ]}
           >
-            {title && <Text style={styles.centerTitle}>{title}</Text>}
+            {title && <Text style={[styles.centerTitle, { color: colors.onSurface }]}>{title}</Text>}
             {children}
           </Animated.View>
         </Animated.View>
@@ -191,11 +204,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   sheet: {
-    backgroundColor: colors.surface,
     borderTopLeftRadius: borderRadius.xl,
     borderTopRightRadius: borderRadius.xl,
     borderTopWidth: 1,
-    borderColor: colors.borderWarm,
     padding: spacing.gutter,
     maxHeight: '85%',
     ...shadows.lg,
@@ -203,21 +214,17 @@ const styles = StyleSheet.create({
   handle: {
     width: 36,
     height: 4,
-    backgroundColor: colors.outlineVariant,
     borderRadius: 2,
     alignSelf: 'center',
     marginBottom: spacing.md,
   },
   title: {
     ...typography.titleSm,
-    color: colors.onSurface,
     marginBottom: spacing.md,
   },
   centerCard: {
-    backgroundColor: colors.surface,
     borderRadius: borderRadius.xl,
     borderWidth: 1,
-    borderColor: colors.borderWarm,
     padding: spacing.lg,
     marginHorizontal: spacing.lg,
     maxHeight: '75%',
@@ -225,7 +232,6 @@ const styles = StyleSheet.create({
   },
   centerTitle: {
     ...typography.titleSm,
-    color: colors.onSurface,
     marginBottom: spacing.md,
     textAlign: 'center',
   },

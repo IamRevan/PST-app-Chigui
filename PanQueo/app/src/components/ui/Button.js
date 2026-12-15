@@ -1,5 +1,6 @@
 import { Text, StyleSheet } from 'react-native';
-import { colors, typography, borderRadius, spacing } from '../../lib/theme';
+import { typography, borderRadius, spacing } from '../../lib/theme';
+import { useTheme } from '../../lib/theme/ThemeContext';
 import { PressableScale } from './Motion';
 
 export const Button = ({
@@ -11,6 +12,7 @@ export const Button = ({
   style,
   icon,
 }) => {
+  const { colors } = useTheme();
   const isSecondary = variant === 'secondary';
   const isOutline = variant === 'outline';
   const bg = isSecondary

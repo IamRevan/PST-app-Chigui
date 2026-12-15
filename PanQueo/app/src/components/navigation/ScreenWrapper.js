@@ -1,6 +1,6 @@
 import { StyleSheet, Platform } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { colors } from "../../lib/theme";
+import { useTheme } from "../../lib/theme/ThemeContext";
 import { NetworkBanner } from "../ui/NetworkBanner";
 
 /**
@@ -11,12 +11,14 @@ import { NetworkBanner } from "../ui/NetworkBanner";
  */
 export const ScreenWrapper = ({ children, style, edges = ["top"] }) => {
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
   const hasTopEdge = Array.isArray(edges) && edges.includes("top");
 
   return (
     <SafeAreaView
       style={[
         styles.container,
+        { backgroundColor: colors.surface },
         // En Android, si insets.top es muy pequeño o 0, aseguramos holgura mínima cuando la pantalla gestiona el borde superior
         hasTopEdge && Platform.OS === "android" && insets.top <= 20 && { paddingTop: 8 },
         style,
@@ -32,6 +34,5 @@ export const ScreenWrapper = ({ children, style, edges = ["top"] }) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.surface,
   },
 });

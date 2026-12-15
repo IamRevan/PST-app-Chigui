@@ -71,13 +71,13 @@ const MainStack = () => (
   </MainNativeStack.Navigator>
 );
 
-export const AppNavigator = () => {
+export const AppNavigator = ({ theme }) => {
   const { isAuthenticated, loading } = useAuth();
 
   if (loading) return <Loading />;
 
   return (
-    <NavigationContainer>
+    <NavigationContainer theme={theme}>
       <RootStack.Navigator screenOptions={{ headerShown: false }}>
         {isAuthenticated ? (
           <RootStack.Screen name="Main" component={MainStack} />

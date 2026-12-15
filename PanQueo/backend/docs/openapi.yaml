@@ -1,0 +1,1477 @@
+openapi: 3.0.3
+info:
+  title: PanQueo API
+  version: 1.0.0
+  description: >-
+    API REST para la gestión operativa, inventario FEFO/FIFO, recetas, pedidos,
+    clientes, compras, finanzas bimoneda (USD/Bs BCV), reportes y administración
+    de usuarios de PanQueo.
+servers:
+  - url: http://localhost:3000/api
+    description: Servidor de desarrollo local
+
+tags:
+  - name: Health
+    description: Estado de salud del servicio y conexión a PostgreSQL
+  - name: Auth
+    description: Autenticación, sesiones revocables, perfil y MFA TOTP
+  - name: Inventario
+    description: Ingredientes, lotes FEFO/FIFO, ajustes, movimientos y alertas
+  - name: Recetas
+    description: Catálogo de recetas, simulación de costos y verificación de stock
+  - name: Pedidos
+    description: Gestión de pedidos, estados de producción, cancelación y pagos
+  - name: Clientes
+    description: Directorio de clientes e historial de pedidos
+  - name: Compras
+    description: Listas de compras e ingreso automático de lotes al completar
+  - name: Finanzas
+    description: Tasas de cambio oficiales BCV (USD/EUR a Bs) e historial
+  - name: Reportes
+    description: Producción, mermas, trazabilidad, balance, cierre de caja y agenda
+  - name: Usuarios
+    description: Administración de usuarios, roles y estados (solo admin/desarrollador)
+  - name: Proveedores
+    description: Catálogo de proveedores de insumos
+  - name: Asistente
+    description: Predicción de compra, sugerencias de precios y registro de anomalías
+
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: pq_session
+      description: >-
+        Cookie httpOnly de sesión emitida al iniciar sesión desde Web. Las
+        peticiones de escritura requieren además el encabezado X-CSRF-Token
+        coincidente con la cookie pq_csrf.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token JWT revocable en servidor para clientes móviles o API.
+
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    LimitParam:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 20
+
+  responses:
+    Unauthorized:
+      description: Sesión ausente, expirada o revocada
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Permisos insuficientes o fallo de validación CSRF/CORS
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Recurso no encontrado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    BadRequest:
+      description: Datos de entrada inválidos
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    SuccessEnvelope:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [success]
+        message:
+          type: string
+        data:
+          nullable: true
+    ErrorResponse:
+      type: object
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [error]
+        code:
+          type: string
+        message:
+          type: string
+    UsuarioAdmin:
+      type: object
+      properties:
+        id:
+          type: integer
+        nombre:
+          type: string
+        apellido:
+          type: string
+        email:
+          type: string
+          format: email
+        telefono:
+          type: string
+          nullable: true
+        rol:
+          type: string
+          enum: [admin, desarrollador, cocinero, vendedor]
+        activo:
+          type: boolean
+        email_verificado:
+          type: boolean
+        mfa_habilitado:
+          type: boolean
+        creado_at:
+          type: string
+          format: date-time
+    IngredienteInput:
+      type: object
+      required: [nombre, unidad_medida]
+      properties:
+        nombre:
+          type: string
+        unidad_medida:
+          type: string
+        stock_minimo:
+          type: number
+          minimum: 0
+        categoria:
+          type: string
+        id_proveedor_preferido:
+          type: integer
+          nullable: true
+    LoteInput:
+      type: object
+      required: [id_ingrediente, cantidad_inicial, costo_unitario]
+      properties:
+        id_ingrediente:
+          type: integer
+        cantidad_inicial:
+          type: number
+          exclusiveMinimum: 0
+        costo_unitario:
+          type: number
+          minimum: 0
+        fecha_vencimiento:
+          type: string
+          format: date
+          nullable: true
+        codigo_lote:
+          type: string
+          nullable: true
+    RecetaInput:
+      type: object
+      required: [nombre_receta, precio_venta]
+      properties:
+        nombre_receta:
+          type: string
+        descripcion:
+          type: string
+        precio_venta:
+          type: number
+          minimum: 0
+        rendimiento_porciones:
+          type: number
+          exclusiveMinimum: 0
+        ingredientes:
+          type: array
+          items:
+            type: object
+            required: [id_ingrediente, cantidad]
+            properties:
+              id_ingrediente:
+                type: integer
+              cantidad:
+                type: number
+                exclusiveMinimum: 0
+    PedidoInput:
+      type: object
+      required: [id_cliente, items]
+      properties:
+        id_cliente:
+          type: integer
+        fecha_entrega:
+          type: string
+          format: date
+        notas:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id_receta, cantidad]
+            properties:
+              id_receta:
+                type: integer
+              cantidad:
+                type: number
+                exclusiveMinimum: 0
+    PagoInput:
+      type: object
+      required: [monto_usd, metodo_pago]
+      properties:
+        monto_usd:
+          type: number
+          exclusiveMinimum: 0
+        metodo_pago:
+          type: string
+        referencia:
+          type: string
+          nullable: true
+        moneda_origen:
+          type: string
+          enum: [USD, BS]
+    ClienteInput:
+      type: object
+      required: [nombre, cedula]
+      properties:
+        nombre:
+          type: string
+        apellido:
+          type: string
+        cedula:
+          type: string
+        telefono:
+          type: string
+        direccion:
+          type: string
+    ListaCompraInput:
+      type: object
+      properties:
+        observaciones:
+          type: string
+          nullable: true
+        fecha_creacion:
+          type: string
+          format: date
+        detalles:
+          type: array
+          items:
+            type: object
+            required: [id_ingrediente, cantidad_sugerida]
+            properties:
+              id_ingrediente:
+                type: integer
+              cantidad_sugerida:
+                type: number
+                exclusiveMinimum: 0
+              cantidad_comprada:
+                type: number
+                minimum: 0
+              precio_estimado_unitario:
+                type: number
+                minimum: 0
+                nullable: true
+    TasaCambio:
+      type: object
+      properties:
+        id_tasa:
+          type: integer
+        valor_bs_por_usd:
+          type: number
+          nullable: true
+        valor_bs_por_eur:
+          type: number
+          nullable: true
+        fecha_registro:
+          type: string
+          format: date
+        fecha_valor:
+          type: string
+          format: date
+        fuente_referencia:
+          type: string
+        sincronizado_en:
+          type: string
+          format: date-time
+          nullable: true
+        automatico:
+          type: boolean
+
+paths:
+  # ==================== HEALTH ====================
+  /health:
+    get:
+      tags: [Health]
+      summary: Verifica disponibilidad de la API y PostgreSQL
+      security: []
+      responses:
+        '200':
+          description: Servicio y base de datos operativos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: PanQueo API funcionando
+                  version:
+                    type: string
+                    example: 1.0.0
+        '503':
+          description: Base de datos no disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  # ==================== AUTH ====================
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Iniciar sesión con correo y contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Sesión iniciada o desafío MFA requerido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '423':
+          description: Cuenta bloqueada temporalmente por intentos fallidos
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Registrar un nuevo usuario
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre, email, password]
+              properties:
+                nombre:
+                  type: string
+                apellido:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                  minLength: 12
+                telefono:
+                  type: string
+      responses:
+        '201':
+          description: Usuario creado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/verificar-email:
+    post:
+      tags: [Auth]
+      summary: Confirmar dirección de correo mediante token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+      responses:
+        '200':
+          description: Correo verificado
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/reenviar-verificacion:
+    post:
+      tags: [Auth]
+      summary: Reenviar token de verificación de correo
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Solicitud procesada
+
+  /auth/solicitar-recuperacion:
+    post:
+      tags: [Auth]
+      summary: Solicitar recuperación de contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Solicitud procesada sin revelar existencia de la cuenta
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Alias de solicitud de recuperación de contraseña
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: Solicitud procesada
+
+  /auth/restablecer-password:
+    post:
+      tags: [Auth]
+      summary: Restablecer contraseña con token de recuperación
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token:
+                  type: string
+                password:
+                  type: string
+                  format: password
+                  minLength: 12
+      responses:
+        '200':
+          description: Contraseña actualizada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/mfa/verificar:
+    post:
+      tags: [Auth]
+      summary: Completar inicio de sesión validando código TOTP
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_token, codigo]
+              properties:
+                mfa_token:
+                  type: string
+                codigo:
+                  type: string
+      responses:
+        '200':
+          description: MFA verificado y sesión creada
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/perfil:
+    get:
+      tags: [Auth]
+      summary: Obtener perfil del usuario autenticado
+      responses:
+        '200':
+          description: Perfil actual
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Auth]
+      summary: Actualizar datos del perfil del usuario autenticado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre:
+                  type: string
+                apellido:
+                  type: string
+                telefono:
+                  type: string
+      responses:
+        '200':
+          description: Perfil actualizado
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /auth/cambiar-password:
+    post:
+      tags: [Auth]
+      summary: Cambiar la contraseña del usuario autenticado
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password_actual, password_nueva]
+              properties:
+                password_actual:
+                  type: string
+                  format: password
+                password_nueva:
+                  type: string
+                  format: password
+                  minLength: 12
+      responses:
+        '200':
+          description: Contraseña cambiada
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /auth/cambiar-email:
+    post:
+      tags: [Auth]
+      summary: Solicitar cambio de correo electrónico
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nuevo_email, password]
+              properties:
+                nuevo_email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Cambio de correo procesado
+
+  /auth/mfa/estado:
+    get:
+      tags: [Auth]
+      summary: Consultar estado de MFA TOTP del usuario autenticado
+      responses:
+        '200':
+          description: Estado MFA
+
+  /auth/mfa/iniciar:
+    post:
+      tags: [Auth]
+      summary: Generar secreto TOTP y URI otpauth para configurar MFA
+      responses:
+        '200':
+          description: Secreto TOTP generado
+
+  /auth/mfa/activar:
+    post:
+      tags: [Auth]
+      summary: Confirmar código TOTP y activar MFA
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [codigo]
+              properties:
+                codigo:
+                  type: string
+      responses:
+        '200':
+          description: MFA activado
+
+  /auth/mfa/desactivar:
+    post:
+      tags: [Auth]
+      summary: Desactivar MFA verificando contraseña y código TOTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password, codigo]
+              properties:
+                password:
+                  type: string
+                  format: password
+                codigo:
+                  type: string
+      responses:
+        '200':
+          description: MFA desactivado
+
+  /auth/sesiones:
+    get:
+      tags: [Auth]
+      summary: Listar sesiones activas del usuario autenticado
+      responses:
+        '200':
+          description: Lista de sesiones activas
+
+  /auth/sesiones/{id}:
+    delete:
+      tags: [Auth]
+      summary: Revocar una sesión específica del usuario autenticado
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Sesión revocada
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /auth/eventos:
+    get:
+      tags: [Auth]
+      summary: Consultar historial de eventos de seguridad del usuario
+      responses:
+        '200':
+          description: Lista de eventos de auditoría
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Cerrar y revocar la sesión actual
+      responses:
+        '200':
+          description: Sesión cerrada
+
+  /auth/logout-todos:
+    post:
+      tags: [Auth]
+      summary: Revocar todas las sesiones activas del usuario
+      responses:
+        '200':
+          description: Todas las sesiones revocadas
+
+  # ==================== INVENTARIO ====================
+  /inventario/ingredientes:
+    get:
+      tags: [Inventario]
+      summary: Listar ingredientes con stock disponible
+      responses:
+        '200':
+          description: Catálogo de ingredientes
+    post:
+      tags: [Inventario]
+      summary: Crear ingrediente (admin, desarrollador, cocinero)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngredienteInput'
+      responses:
+        '201':
+          description: Ingrediente creado
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /inventario/ingredientes/{id}:
+    get:
+      tags: [Inventario]
+      summary: Obtener detalle de un ingrediente y sus lotes
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Detalle del ingrediente
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Inventario]
+      summary: Actualizar ingrediente (admin, desarrollador, cocinero)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngredienteInput'
+      responses:
+        '200':
+          description: Ingrediente actualizado
+
+  /inventario/lotes:
+    get:
+      tags: [Inventario]
+      summary: Listar lotes de ingredientes ordenados por vencimiento (FEFO)
+      responses:
+        '200':
+          description: Lista de lotes
+    post:
+      tags: [Inventario]
+      summary: Registrar ingreso de un nuevo lote (admin, desarrollador, cocinero)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoteInput'
+      responses:
+        '201':
+          description: Lote creado
+
+  /inventario/ajuste:
+    post:
+      tags: [Inventario]
+      summary: Realizar ajuste manual de inventario o merma (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id_ingrediente, cantidad, tipo_movimiento]
+              properties:
+                id_ingrediente:
+                  type: integer
+                cantidad:
+                  type: number
+                tipo_movimiento:
+                  type: string
+                  enum: [AJUSTE_POSITIVO, AJUSTE_NEGATIVO, MERMA]
+                motivo:
+                  type: string
+      responses:
+        '200':
+          description: Ajuste aplicado
+
+  /inventario/movimientos:
+    get:
+      tags: [Inventario]
+      summary: Listar movimientos históricos de inventario
+      responses:
+        '200':
+          description: Lista de movimientos
+
+  /inventario/alertas:
+    get:
+      tags: [Inventario]
+      summary: Obtener alertas de stock bajo y lotes próximos a vencer
+      responses:
+        '200':
+          description: Alertas activas de inventario
+
+  # ==================== RECETAS ====================
+  /recetas:
+    get:
+      tags: [Recetas]
+      summary: Listar recetas disponibles
+      responses:
+        '200':
+          description: Lista de recetas
+    post:
+      tags: [Recetas]
+      summary: Crear receta (admin, desarrollador, cocinero)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecetaInput'
+      responses:
+        '201':
+          description: Receta creada
+
+  /recetas/{id}:
+    get:
+      tags: [Recetas]
+      summary: Obtener detalle de una receta con sus ingredientes
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Detalle de receta
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Recetas]
+      summary: Actualizar receta (admin, desarrollador, cocinero)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecetaInput'
+      responses:
+        '200':
+          description: Receta actualizada
+    delete:
+      tags: [Recetas]
+      summary: Eliminar receta (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Receta eliminada
+
+  /recetas/{id}/simular-costo:
+    get:
+      tags: [Recetas]
+      summary: Simular costo FEFO y margen de una receta
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: cantidad
+          in: query
+          schema:
+            type: number
+            default: 1
+      responses:
+        '200':
+          description: Desglose de costo simulado
+
+  /recetas/{id}/verificar-stock:
+    get:
+      tags: [Recetas]
+      summary: Verificar disponibilidad de ingredientes para producir una receta
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+        - name: cantidad
+          in: query
+          schema:
+            type: number
+            default: 1
+      responses:
+        '200':
+          description: Resultado de disponibilidad de stock
+
+  # ==================== PEDIDOS ====================
+  /pedidos:
+    get:
+      tags: [Pedidos]
+      summary: Listar pedidos
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Lista de pedidos
+    post:
+      tags: [Pedidos]
+      summary: Crear un nuevo pedido
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PedidoInput'
+      responses:
+        '201':
+          description: Pedido creado
+
+  /pedidos/validar-stock:
+    post:
+      tags: [Pedidos]
+      summary: Validar stock agregado para una lista de ítems de pedido
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [id_receta, cantidad]
+                    properties:
+                      id_receta:
+                        type: integer
+                      cantidad:
+                        type: number
+      responses:
+        '200':
+          description: Resultado de validación de stock
+
+  /pedidos/{id}:
+    get:
+      tags: [Pedidos]
+      summary: Obtener detalle completo de un pedido
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Detalle de pedido
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /pedidos/{id}/estado:
+    patch:
+      tags: [Pedidos]
+      summary: Avanzar o cambiar el estado de producción/entrega de un pedido
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [estado_pedido]
+              properties:
+                estado_pedido:
+                  type: string
+                  enum: [Pendiente, En Preparación, Listo, Entregado, Cancelado]
+      responses:
+        '200':
+          description: Estado actualizado (descuenta stock FEFO al pasar a producción)
+
+  /pedidos/{id}/cancelar:
+    post:
+      tags: [Pedidos]
+      summary: Cancelar un pedido y revertir inventario si aplica (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Pedido cancelado
+
+  /pedidos/{id}/pagos:
+    get:
+      tags: [Pedidos]
+      summary: Listar pagos asociados a un pedido
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Lista de pagos del pedido
+    post:
+      tags: [Pedidos]
+      summary: Registrar un abono o pago total de un pedido
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PagoInput'
+      responses:
+        '201':
+          description: Pago registrado
+
+  # ==================== CLIENTES ====================
+  /clientes:
+    get:
+      tags: [Clientes]
+      summary: Listar clientes con búsqueda y paginación
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
+      responses:
+        '200':
+          description: Lista paginada de clientes
+    post:
+      tags: [Clientes]
+      summary: Crear cliente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClienteInput'
+      responses:
+        '201':
+          description: Cliente creado
+
+  /clientes/{id}:
+    get:
+      tags: [Clientes]
+      summary: Obtener un cliente por ID
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Datos del cliente
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Clientes]
+      summary: Actualizar datos de un cliente
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClienteInput'
+      responses:
+        '200':
+          description: Cliente actualizado
+    delete:
+      tags: [Clientes]
+      summary: Eliminar cliente sin pedidos asociados (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Cliente eliminado
+        '409':
+          description: Cliente tiene pedidos asociados
+
+  /clientes/{id}/historial:
+    get:
+      tags: [Clientes]
+      summary: Consultar historial de pedidos de un cliente
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Historial de pedidos del cliente
+
+  # ==================== COMPRAS ====================
+  /compras/listas:
+    get:
+      tags: [Compras]
+      summary: Listar listas de compras (admin, desarrollador, cocinero)
+      parameters:
+        - name: estado
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Listas de compras
+    post:
+      tags: [Compras]
+      summary: Crear lista de compras (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListaCompraInput'
+      responses:
+        '201':
+          description: Lista de compras creada
+
+  /compras/listas/{id}:
+    patch:
+      tags: [Compras]
+      summary: Actualizar estado, observaciones o detalles de una lista (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListaCompraInput'
+      responses:
+        '200':
+          description: Lista actualizada
+
+  /compras/listas/{id}/completar:
+    patch:
+      tags: [Compras]
+      summary: Completar lista de compras e ingresar lotes al inventario (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Lista completada y lotes registrados
+
+  # ==================== FINANZAS ====================
+  /finanzas/tasas/actual:
+    get:
+      tags: [Finanzas]
+      summary: Obtener tasa vigente USD y EUR en bolívares
+      responses:
+        '200':
+          description: Tasa vigente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    $ref: '#/components/schemas/TasaCambio'
+
+  /finanzas/tasas/sincronizar:
+    post:
+      tags: [Finanzas]
+      summary: Sincronizar tasa oficial desde el BCV (admin, desarrollador)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                forzar:
+                  type: boolean
+                sobrescribir_manual:
+                  type: boolean
+      responses:
+        '200':
+          description: Tasa sincronizada
+        '502':
+          description: Error consultando el BCV
+
+  /finanzas/tasas:
+    get:
+      tags: [Finanzas]
+      summary: Listar historial de tasas de cambio
+      responses:
+        '200':
+          description: Historial de tasas
+    post:
+      tags: [Finanzas]
+      summary: Registrar o actualizar tasa manual del día (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [valor_bs_por_usd]
+              properties:
+                valor_bs_por_usd:
+                  type: number
+                  exclusiveMinimum: 0
+                valor_bs_por_eur:
+                  type: number
+                  exclusiveMinimum: 0
+                  nullable: true
+                fuente_referencia:
+                  type: string
+      responses:
+        '200':
+          description: Tasa del día actualizada
+        '201':
+          description: Nueva tasa registrada
+
+  # ==================== REPORTES ====================
+  /reportes/produccion:
+    get:
+      tags: [Reportes]
+      summary: Reporte de producción por período (admin, desarrollador, cocinero)
+      parameters:
+        - name: desde
+          in: query
+          schema:
+            type: string
+            format: date
+        - name: hasta
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Datos de producción
+
+  /reportes/mermas:
+    get:
+      tags: [Reportes]
+      summary: Reporte de mermas e incidencias de inventario (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Datos de mermas
+
+  /reportes/trazabilidad:
+    get:
+      tags: [Reportes]
+      summary: Reporte de trazabilidad de consumo de lotes FEFO (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Datos de trazabilidad
+
+  /reportes/balance-pedidos:
+    get:
+      tags: [Reportes]
+      summary: Balance financiero y cuentas por cobrar de pedidos (admin, desarrollador)
+      responses:
+        '200':
+          description: Balance de pedidos
+
+  /reportes/cierre-caja:
+    get:
+      tags: [Reportes]
+      summary: Cierre de caja diario por método de pago y moneda (admin, desarrollador)
+      parameters:
+        - name: fecha
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Resumen de cierre de caja
+
+  /reportes/agenda-produccion:
+    get:
+      tags: [Reportes]
+      summary: Agenda de producción e insumos requeridos (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Agenda de producción
+
+  # ==================== USUARIOS (ADMIN) ====================
+  /admin/usuarios:
+    get:
+      tags: [Usuarios]
+      summary: Listar todos los usuarios del sistema (admin, desarrollador)
+      responses:
+        '200':
+          description: Lista de usuarios
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/UsuarioAdmin'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+  /admin/usuarios/{id}/rol:
+    patch:
+      tags: [Usuarios]
+      summary: Cambiar el rol de un usuario (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rol]
+              properties:
+                rol:
+                  type: string
+                  enum: [admin, desarrollador, cocinero, vendedor]
+      responses:
+        '200':
+          description: Rol actualizado
+        '409':
+          description: No se puede degradar al último administrador activo
+
+  /admin/usuarios/{id}/estado:
+    patch:
+      tags: [Usuarios]
+      summary: Activar o desactivar una cuenta de usuario (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [activo]
+              properties:
+                activo:
+                  type: boolean
+      responses:
+        '200':
+          description: Estado actualizado
+        '409':
+          description: No se puede desactivar al último administrador activo
+
+  # ==================== PROVEEDORES ====================
+  /proveedores:
+    get:
+      tags: [Proveedores]
+      summary: Listar proveedores (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Lista de proveedores
+    post:
+      tags: [Proveedores]
+      summary: Crear proveedor (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nombre]
+              properties:
+                nombre:
+                  type: string
+                telefono:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                direccion:
+                  type: string
+      responses:
+        '201':
+          description: Proveedor creado
+
+  /proveedores/{id}:
+    get:
+      tags: [Proveedores]
+      summary: Obtener proveedor por ID (admin, desarrollador, cocinero)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Detalle de proveedor
+    put:
+      tags: [Proveedores]
+      summary: Actualizar proveedor (admin, desarrollador)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                nombre:
+                  type: string
+                telefono:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                direccion:
+                  type: string
+      responses:
+        '200':
+          description: Proveedor actualizado
+
+  # ==================== ASISTENTE ====================
+  /asistente/prediccion-compra:
+    get:
+      tags: [Asistente]
+      summary: Obtener predicción de compra de insumos (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Predicción de compra
+
+  /asistente/sugerencias-precios:
+    get:
+      tags: [Asistente]
+      summary: Obtener sugerencias de precios de venta según costos FEFO (admin, desarrollador, cocinero)
+      responses:
+        '200':
+          description: Sugerencias de precios
+
+  /asistente/anomalias:
+    post:
+      tags: [Asistente]
+      summary: Registrar anomalía detectada en consumo o inventario (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id_ingrediente:
+                  type: integer
+                descripcion:
+                  type: string
+      responses:
+        '201':
+          description: Anomalía registrada
