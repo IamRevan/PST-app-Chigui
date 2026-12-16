@@ -1,17 +1,25 @@
-import { useState, useMemo, ComponentProps } from 'react';
+import { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  FileText,
+  ShieldCheck,
+  HelpCircle,
+  ArrowLeft,
+  BadgeCheck,
+  Shield,
+  ChevronRight,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { CenterModal } from '../../components/ui/Modal';
-import { Button } from '../../components/ui';
+import { Button, Icon } from '../../components/ui';
+import type { LucideIcon } from '../../components/ui';
 import { typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
 interface AcercaDeLink {
-  icon: MaterialIconName;
+  icon: LucideIcon;
   label: string;
   content: string;
 }
@@ -22,17 +30,17 @@ export interface AcercaDeScreenProps {
 
 const LINKS: AcercaDeLink[] = [
   {
-    icon: 'description',
+    icon: FileText,
     label: 'Términos y Condiciones',
     content: 'Uso interno operativo para Inversiones Dulsal Johanel C.A. Todos los movimientos de inventario, pedidos y finanzas quedan auditados con trazabilidad FEFO.',
   },
   {
-    icon: 'privacy-tip',
+    icon: ShieldCheck,
     label: 'Política de Privacidad',
     content: 'Las credenciales, sesiones activas y códigos de verificación en dos pasos (MFA) se almacenan cifrados y nunca se comparten con terceros.',
   },
   {
-    icon: 'help-outline',
+    icon: HelpCircle,
     label: 'Preguntas Frecuentes (FAQ)',
     content: 'Para sincronizar tasas BCV o cambiar entre tema Claro y Oscuro, ingresa en Perfil > Configuración y Servidor.',
   },
@@ -54,7 +62,7 @@ export const AcercaDeScreen = ({ navigation }: AcercaDeScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Acerca de PanQueo</Text>
           <View style={styles.headerSpacer} />
@@ -75,12 +83,16 @@ export const AcercaDeScreen = ({ navigation }: AcercaDeScreenProps) => {
 
         <View style={styles.badgesRow}>
           <View style={styles.badge}>
-            <MaterialIcons name="verified" size={32} color={colors.primary} style={styles.badgeIcon} />
+            <View style={styles.badgeIcon}>
+              <Icon icon={BadgeCheck} size={32} color={colors.primary} />
+            </View>
             <Text style={styles.badgeTitle}>ISO 25010</Text>
             <Text style={styles.badgeSub}>Calidad Software</Text>
           </View>
           <View style={styles.badge}>
-            <MaterialIcons name="security" size={32} color={colors.primary} style={styles.badgeIcon} />
+            <View style={styles.badgeIcon}>
+              <Icon icon={Shield} size={32} color={colors.primary} />
+            </View>
             <Text style={styles.badgeTitle}>ISO 27001</Text>
             <Text style={styles.badgeSub}>Seguridad Datos</Text>
           </View>
@@ -97,10 +109,10 @@ export const AcercaDeScreen = ({ navigation }: AcercaDeScreenProps) => {
               accessibilityLabel={item.label}
             >
               <View style={styles.linkLeft}>
-                <MaterialIcons name={item.icon} size={22} color={colors.primary} />
+                <Icon icon={item.icon} size={22} color={colors.primary} />
                 <Text style={styles.linkLabel}>{item.label}</Text>
               </View>
-              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+              <Icon icon={ChevronRight} size={20} color={colors.outline} />
             </TouchableOpacity>
           ))}
         </View>

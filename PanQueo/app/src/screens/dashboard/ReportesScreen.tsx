@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, useEffect, type ComponentProps } from "react";
+import { useState, useCallback, useMemo, useEffect } from "react";
 import {
   View,
   Text,
@@ -7,9 +7,30 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
+import {
+  ArrowLeft,
+  Factory,
+  CalendarDays,
+  Receipt,
+  AlertTriangle,
+  History,
+  Wallet,
+  ReceiptText,
+  BarChart3,
+  CakeSlice,
+  CalendarCheck2,
+  Calendar,
+  Package,
+  CheckCircle2,
+  Banknote,
+  BadgeCheck,
+  FileDown,
+} from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Badge, Icon, PressableScale, FadeInView, SkeletonBox, useToast } from "../../components/ui";
+import type { LucideIcon } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -33,7 +54,6 @@ import { useAuth } from "../../auth";
 import { hoyLocalISO } from "../../lib/utils/constants";
 
 type ThemeColors = ReturnType<typeof useTheme>["colors"];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>["name"];
 
 type ReportTabKey =
   | "produccion"
@@ -56,7 +76,7 @@ interface ScreenProps {
 interface ReportTabConfig {
   key: ReportTabKey;
   label: string;
-  icon: MaterialIconName;
+  icon: LucideIcon;
   adminOnly?: boolean;
 }
 
@@ -178,13 +198,13 @@ interface HistorialPedido {
 const toNum = (v: unknown): number => parseFloat(String(v ?? 0)) || 0;
 
 const BASE_TABS: ReportTabConfig[] = [
-  { key: "produccion", label: "Producción", icon: "precision-manufacturing" },
-  { key: "agenda", label: "Agenda", icon: "event-note" },
-  { key: "cierre", label: "Cierre Caja", icon: "point-of-sale", adminOnly: true },
-  { key: "mermas", label: "Mermas", icon: "warning-amber" },
-  { key: "trazabilidad", label: "FEFO", icon: "history" },
-  { key: "balance", label: "Balance", icon: "account-balance-wallet" },
-  { key: "historial", label: "Historial", icon: "receipt-long" },
+  { key: "produccion", label: "Producción", icon: Factory },
+  { key: "agenda", label: "Agenda", icon: CalendarDays },
+  { key: "cierre", label: "Cierre Caja", icon: Receipt, adminOnly: true },
+  { key: "mermas", label: "Mermas", icon: AlertTriangle },
+  { key: "trazabilidad", label: "FEFO", icon: History },
+  { key: "balance", label: "Balance", icon: Wallet },
+  { key: "historial", label: "Historial", icon: ReceiptText },
 ];
 
 const AGENDA_RANGOS: AgendaRango[] = [
@@ -203,11 +223,13 @@ const formatMontoMoneda = (monto: unknown, moneda: string): string => {
 export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const initialTab = route?.params?.initialTab;
   const [activeTab, setActiveTab] = useState<ReportTabKey>(initialTab || "produccion");
   const [agendaDias, setAgendaDias] = useState<number>(7);
   const [refreshing, setRefreshing] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const { user } = useAuth();
   const rolUsuario = String(user?.rol || "").toLowerCase();
@@ -243,7 +265,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
     refetch: refetchAgenda,
   } = useReportesAgendaProduccion(hoyISO, finAgendaISO);
 
-  const { formatDual } = useCurrency();
+  const { formatDual, tasaTrabajo, monedaTrabajo } = useCurrency();
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -334,6 +356,190 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
     },
   ];
 
+  const escapeHtml = (val: unknown) =>
+    String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+
+  const handleExportPdf = async () => {
+    if (exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      let reportTitle = "Reporte General";
+      let kpis: Array<{ label: string; value: string }> = [];
+      let headers: string[] = [];
+      let rows: string[][] = [];
+
+      if (activeTab === "produccion") {
+        reportTitle = "Reporte de Producción";
+        kpis = [{ label: "Unidades producidas", value: String(produccion.totalProducido ?? 0) }];
+        headers = ["Receta", "Unidades"];
+        rows = recetasProd.map(([nombre, cant]) => [nombre, String(cant)]);
+      } else if (activeTab === "agenda") {
+        reportTitle = `Agenda de Producción (${agendaDias} días)`;
+        kpis = [
+          { label: "Días", value: String(diasAgenda.length) },
+          { label: "Insumos faltantes", value: String(insumosFaltantesCount) },
+        ];
+        headers = ["Fecha", "Pedido", "Estado", "Monto"];
+        rows = diasAgenda.flatMap((d) =>
+          (Array.isArray(d.pedidos) ? d.pedidos : []).map((p) => {
+            const cli =
+              typeof p.cliente === "string"
+                ? p.cliente
+                : p.cliente
+                  ? `${p.cliente.nombre || ""} ${p.cliente.apellido || ""}`.trim()
+                  : "Cliente general";
+            return [
+              d.fecha || "",
+              `#${p.id_pedido} · ${cli}`,
+              p.estado_entrega || "—",
+              formatDual(p.costo_total || 0),
+            ];
+          }),
+        );
+      } else if (activeTab === "cierre") {
+        reportTitle = `Cierre de Caja (${hoyISO})`;
+        kpis = [
+          { label: "Total Recaudado", value: formatDual(cierre.total_usd || 0) },
+          { label: "Pagos", value: String(cierre.cantidad_pagos ?? pagosCierre.length) },
+        ];
+        headers = ["Método", "Moneda", "Pagos", "Monto Original", "Equiv. USD"];
+        rows = porMetodoCierre.map((m) => [
+          m.metodo_pago || "Método",
+          m.moneda || "USD",
+          String(m.cantidad ?? 0),
+          formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD"),
+          `$${toNum(m.total_usd).toFixed(2)}`,
+        ]);
+      } else if (activeTab === "mermas") {
+        reportTitle = "Reporte de Mermas (FEFO)";
+        kpis = [{ label: "Lotes vencidos", value: String(lotesVencidos.length) }];
+        headers = ["Ingrediente", "Lote", "Venció", "Cantidad"];
+        rows = lotesVencidos.map((l) => [
+          l.Ingrediente?.nombre_ing || `Ingrediente #${l.id_ingrediente}`,
+          `#${l.id_lote}`,
+          String(l.fecha_venc || "").slice(0, 10),
+          String(l.cantidad_actual ?? 0),
+        ]);
+      } else if (activeTab === "trazabilidad") {
+        reportTitle = "Auditoría y Trazabilidad FEFO";
+        kpis = [{ label: "Registros", value: String(registrosTraz.length) }];
+        headers = ["Ingrediente", "Lote", "Cantidad", "Pedido", "Fecha"];
+        rows = registrosTraz.map((r) => [
+          r.ingrediente || "—",
+          `#${r.lote?.id_lote ?? "?"}`,
+          String(r.cantidad_consumida ?? 0),
+          r.pedido ? `#${r.pedido.id_pedido}` : "Ajuste",
+          String(r.fecha_consumo || "").slice(0, 10),
+        ]);
+      } else if (activeTab === "balance") {
+        reportTitle = "Balance Financiero";
+        kpis = [
+          { label: "Ventas Totales", value: formatDual(totalVentasNum) },
+          { label: "Cobrado", value: formatDual(totalAbonadoNum) },
+          { label: "Por Cobrar", value: formatDual(pendienteNum) },
+        ];
+        headers = ["Concepto", "Monto"];
+        rows = balanceBars.map((b) => [b.label, formatDual(b.amount)]);
+      } else {
+        reportTitle = "Historial de Pedidos Entregados";
+        kpis = [{ label: "Entregados", value: String(historial.length) }];
+        headers = ["Pedido", "Cliente", "Entrega", "Estado Pago", "Total"];
+        rows = historial.map((p) => [
+          `#${p.id_pedido}`,
+          `${p.Cliente?.nombre || "Cliente general"} ${p.Cliente?.apellido || ""}`.trim(),
+          p.fecha_entrega ? String(p.fecha_entrega).slice(0, 10) : "—",
+          p.estado_pago || "Pendiente",
+          formatDual(p.costo_total || 0),
+        ]);
+      }
+
+      const tasaNum = parseFloat(String(tasaTrabajo ?? ""));
+      const rateLabel =
+        Number.isFinite(tasaNum) && tasaNum > 0
+          ? `Tasa BCV (${monedaTrabajo}): ${tasaNum.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`
+          : "Tasa BCV: No disponible";
+
+      const kpiHtml = kpis
+        .map(
+          (k) =>
+            `<span style="margin-right:16px;"><strong>${escapeHtml(k.label)}:</strong> ${escapeHtml(k.value)}</span>`,
+        )
+        .join("");
+
+      const thHtml = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
+      const trHtml =
+        rows.length > 0
+          ? rows
+              .map(
+                (r) =>
+                  `<tr>${r.map((c) => `<td>${escapeHtml(c)}</td>`).join("")}</tr>`,
+              )
+              .join("")
+          : `<tr><td colspan="${Math.max(1, headers.length)}" style="text-align:center;color:#666;">Sin registros para mostrar</td></tr>`;
+
+      const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body { font-family: Helvetica, Arial, sans-serif; color: #141310; margin: 0; padding: 0; }
+  .header { background: #ffc107; color: #261a00; padding: 18px 24px; display: flex; justify-content: space-between; align-items: center; }
+  .brand { font-size: 20px; font-weight: 700; margin: 0; }
+  .subtitle { font-size: 12px; margin: 4px 0 0; }
+  .meta { font-size: 10px; text-align: right; }
+  .content { padding: 20px 24px; }
+  .kpis { background: #fcf9f8; border: 1px solid #e6e0c9; border-radius: 8px; padding: 10px 14px; font-size: 11px; margin-bottom: 16px; color: #785900; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  th { background: #785900; color: #ffffff; text-align: left; padding: 8px 10px; }
+  td { border-bottom: 1px solid #e6e0c9; padding: 7px 10px; }
+  tr:nth-child(even) td { background: #fcf9f8; }
+  .footer { margin-top: 24px; font-size: 10px; color: #625f4d; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <p class="brand">PanQueo</p>
+      <p class="subtitle">${escapeHtml(reportTitle)}</p>
+    </div>
+    <div class="meta">
+      <div>Generado: ${escapeHtml(new Date().toLocaleString("es-VE"))}</div>
+      <div>${escapeHtml(rateLabel)}</div>
+    </div>
+  </div>
+  <div class="content">
+    ${kpiHtml ? `<div class="kpis">${kpiHtml}</div>` : ""}
+    <table>
+      <thead><tr>${thHtml}</tr></thead>
+      <tbody>${trHtml}</tbody>
+    </table>
+    <div class="footer">Inversiones Dulsal Johanel C.A. · Sistema Operativo PanQueo</div>
+  </div>
+</body>
+</html>`;
+
+      const { uri } = await Print.printToFileAsync({ html });
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: reportTitle,
+          UTI: "com.adobe.pdf",
+        });
+      } else {
+        showToast("PDF generado correctamente.", "success");
+      }
+    } catch (err: any) {
+      showToast(err?.message || "No se pudo exportar el PDF.", "error");
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <ScreenWrapper>
       <ScrollView
@@ -356,12 +562,23 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>Reportes y Auditoría</Text>
             <Text style={styles.subtitle}>Producción, caja, mermas y trazabilidad FEFO</Text>
           </View>
+          <TouchableOpacity
+            onPress={handleExportPdf}
+            disabled={exportingPdf}
+            style={[styles.exportBtn, exportingPdf && { opacity: 0.6 }]}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel="Exportar reporte a PDF"
+          >
+            <Icon icon={FileDown} size={18} color={colors.onPrimaryContainer} />
+            <Text style={styles.exportBtnText}>{exportingPdf ? "PDF..." : "PDF"}</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Tabs Pill */}
@@ -380,8 +597,8 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 accessibilityRole="tab"
                 accessibilityState={{ selected: active }}
               >
-                <MaterialIcons
-                  name={t.icon}
+                <Icon
+                  icon={t.icon}
                   size={16}
                   color={active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
                 />
@@ -403,7 +620,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 <Text style={styles.kpiSub}>En cocina · Listo · Entregado</Text>
               </View>
               <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg1 }]}>
-                <MaterialIcons name="bar-chart" size={22} color={colors.metricText1} />
+                <Icon icon={BarChart3} size={22} color={colors.metricText1} />
               </View>
             </View>
 
@@ -417,7 +634,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 </View>
               ) : recetasProd.length === 0 ? (
                 <View style={styles.emptyBox}>
-                  <MaterialIcons name="cake" size={32} color={colors.outline} />
+                  <Icon icon={CakeSlice} size={32} color={colors.outline} />
                   <Text style={styles.emptyText}>Aún no hay producción registrada.</Text>
                 </View>
               ) : (
@@ -506,7 +723,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : diasAgenda.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="event-available" size={34} color={colors.outline} />
+                <Icon icon={CalendarCheck2} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>
                   No hay pedidos programados en este rango de fechas.
                 </Text>
@@ -517,7 +734,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 return (
                   <View key={dia.fecha} style={styles.surfaceCard}>
                     <View style={styles.agendaDayHeader}>
-                      <MaterialIcons name="calendar-today" size={15} color={colors.primary} />
+                      <Icon icon={Calendar} size={15} color={colors.primary} />
                       <Text style={styles.agendaDayTitle}>{dia.fecha}</Text>
                       <Badge label={`${pedidosDia.length}`} variant="default" />
                     </View>
@@ -565,7 +782,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : insumosAgenda.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="inventory-2" size={34} color={colors.outline} />
+                <Icon icon={Package} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Sin insumos consolidados para el período.</Text>
               </View>
             ) : (
@@ -586,8 +803,8 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                   >
                     <View style={styles.insumoTop}>
                       <View style={styles.insumoNameRow}>
-                        <MaterialIcons
-                          name={falta ? "warning-amber" : "check-circle"}
+                        <Icon
+                          icon={falta ? AlertTriangle : CheckCircle2}
                           size={16}
                           color={falta ? colors.error : colors.tertiary}
                         />
@@ -642,7 +859,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 ) : null}
               </View>
               <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg4 }]}>
-                <MaterialIcons name="point-of-sale" size={22} color={colors.metricText4} />
+                <Icon icon={Receipt} size={22} color={colors.metricText4} />
               </View>
             </View>
 
@@ -669,7 +886,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : porMetodoCierre.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="point-of-sale" size={34} color={colors.outline} />
+                <Icon icon={Receipt} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>No se han registrado pagos el día de hoy.</Text>
               </View>
             ) : (
@@ -718,7 +935,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : pagosCierre.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="payments" size={34} color={colors.outline} />
+                <Icon icon={Banknote} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Sin movimientos de caja registrados hoy.</Text>
               </View>
             ) : (
@@ -787,7 +1004,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : lotesVencidos.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="verified" size={34} color={colors.tertiary} />
+                <Icon icon={BadgeCheck} size={34} color={colors.tertiary} />
                 <Text style={styles.emptyText}>
                   Sin mermas: ningún lote vencido tiene stock disponible.
                 </Text>
@@ -855,7 +1072,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : registrosTraz.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="history" size={34} color={colors.outline} />
+                <Icon icon={History} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>
                   Los consumos FEFO se registran al pasar un pedido a "En Cocina".
                 </Text>
@@ -868,7 +1085,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                     <View style={styles.trazQtyRow}>
                       <Text style={styles.trazItemQty}>{r.cantidad_consumida}</Text>
                       {!r.fefo && (
-                        <MaterialIcons name="warning-amber" size={14} color={colors.error} />
+                        <Icon icon={AlertTriangle} size={14} color={colors.error} />
                       )}
                     </View>
                   </View>
@@ -917,8 +1134,8 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                     </Text>
                   </View>
                   <View style={[styles.kpiIconBox, { backgroundColor: colors.metricBg1 }]}>
-                    <MaterialIcons
-                      name="account-balance-wallet"
+                    <Icon
+                      icon={Wallet}
                       size={22}
                       color={colors.metricText1}
                     />
@@ -1012,7 +1229,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </View>
             ) : historial.length === 0 ? (
               <View style={styles.emptyCard}>
-                <MaterialIcons name="receipt-long" size={34} color={colors.outline} />
+                <Icon icon={ReceiptText} size={34} color={colors.outline} />
                 <Text style={styles.emptyText}>Aún no hay pedidos entregados.</Text>
               </View>
             ) : (
@@ -1063,6 +1280,20 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       height: 44,
       justifyContent: "center",
       alignItems: "flex-start",
+    },
+    exportBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.primaryContainer,
+    },
+    exportBtnText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 13,
     },
     title: { ...typography.headlineMd, fontSize: 20, color: colors.onSurface },
     subtitle: { ...typography.metadata, color: colors.onSurfaceVariant, fontSize: 12 },

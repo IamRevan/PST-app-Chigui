@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
 import { Text, StyleSheet, TouchableOpacity } from "react-native";
 import { useNavigation, useIsFocused } from "@react-navigation/native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { WifiOff, CloudOff } from "lucide-react-native";
 import NetInfo from "@react-native-community/netinfo";
 import type { NetInfoSubscription } from "@react-native-community/netinfo";
 import { typography, spacing } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
+import { Icon } from "./Icon";
 import apiClient from "../../lib/api/client";
 import { ENDPOINTS } from "../../lib/api/endpoints";
 
@@ -116,8 +117,8 @@ export const NetworkBanner = () => {
       accessibilityRole="button"
       accessibilityLabel={bannerText}
     >
-      <MaterialIcons
-        name={netState.isOffline ? "wifi-off" : "cloud-off"}
+      <Icon
+        icon={netState.isOffline ? WifiOff : CloudOff}
         size={15}
         color={fgColor}
       />

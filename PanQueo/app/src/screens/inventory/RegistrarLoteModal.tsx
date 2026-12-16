@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { Button, Input, ErrorMessage } from "../../components/ui";
-import { SheetModal } from "../../components/ui/Modal";
+import { useForm, type Resolver } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { loteCreateSchema, type LoteCreateInput } from "@panqueo/shared";
+import { ArrowLeft, CheckCircle2, Boxes, ChevronDown } from "lucide-react-native";
+import { Button, Input, ErrorMessage, FormInput, Icon, Sheet, useToast } from "../../components/ui";
 import { fonts, typography, spacing, borderRadius, tabularNums } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
 import { useRegistrarLoteMutation } from "../../lib/hooks/useInventario";
@@ -47,29 +49,50 @@ export const RegistrarLoteModal = ({
 }: RegistrarLoteModalProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
-  const [ingredienteId, setIngredienteId] = useState<number | string>(initialIngredienteId);
   const [ingSearch, setIngSearch] = useState<string>("");
   const [showSelector, setShowSelector] = useState<boolean>(false);
-  const [moneda, setMoneda] = useState<MonedaCompra>("USD");
-  const [form, setForm] = useState({
-    cantidad_actual: "",
-    fecha_venc: "",
-    precio_compra: "",
-  });
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<boolean>(false);
   const registrarLoteMutation = useRegistrarLoteMutation();
+
+  const {
+    control,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<LoteCreateInput>({
+    resolver: zodResolver(loteCreateSchema) as Resolver<LoteCreateInput>,
+    defaultValues: {
+      id_ingrediente: Number(initialIngredienteId) || 0,
+      cantidad_actual: undefined as unknown as number,
+      fecha_ingreso: hoyLocalISO(),
+      fecha_venc: "",
+      precio_compra_unitario: null,
+      moneda: "USD",
+    },
+  });
+
+  const ingredienteId = watch("id_ingrediente");
+  const moneda = (watch("moneda") || "USD") as MonedaCompra;
 
   useEffect(() => {
     if (visible) {
-      setIngredienteId(initialIngredienteId || "");
+      reset({
+        id_ingrediente: Number(initialIngredienteId) || 0,
+        cantidad_actual: undefined as unknown as number,
+        fecha_ingreso: hoyLocalISO(),
+        fecha_venc: "",
+        precio_compra_unitario: null,
+        moneda: "USD",
+      });
       setShowSelector(false);
       setIngSearch("");
-      setMoneda("USD");
       setError(null);
     }
-  }, [visible, initialIngredienteId]);
+  }, [visible, initialIngredienteId, reset]);
 
   const ingredienteActual = ingredientes.find(
     (i) => String(i.id_ingrediente) === String(ingredienteId),
@@ -80,32 +103,10 @@ export const RegistrarLoteModal = ({
     return (i.nombre_ing || "").toLowerCase().includes(ingSearch.toLowerCase());
   });
 
-  const handleSubmit = async () => {
-    if (!ingredienteId) {
-      setError("Selecciona un ingrediente para el lote.");
-      return;
-    }
-    const cantNum = parseFloat(form.cantidad_actual);
-    if (!Number.isFinite(cantNum) || cantNum <= 0) {
-      setError("Ingresa una cantidad válida mayor a 0.");
-      return;
-    }
-    const fechaVenc = form.fecha_venc.trim();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaVenc)) {
-      setError("Ingresa la fecha de vencimiento en formato YYYY-MM-DD.");
-      return;
-    }
-    if (form.precio_compra.trim()) {
-      const precioNum = parseFloat(form.precio_compra);
-      if (!Number.isFinite(precioNum) || precioNum < 0) {
-        setError("Ingresa un precio de compra válido.");
-        return;
-      }
-    }
-
-    setSaving(true);
+  const onSubmit = handleSubmit(async (data) => {
     setError(null);
     try {
+      const cantNum = Number(data.cantidad_actual);
       const payload: {
         id_ingrediente: number;
         cantidad_actual: number;
@@ -115,36 +116,35 @@ export const RegistrarLoteModal = ({
         moneda: MonedaCompra;
         precio_compra_unitario?: number;
       } = {
-        id_ingrediente: Number(ingredienteId),
+        id_ingrediente: Number(data.id_ingrediente),
         cantidad_actual: cantNum,
         cantidad_inicial: cantNum,
-        fecha_ingreso: hoyLocalISO(),
-        fecha_venc: fechaVenc,
-        moneda,
+        fecha_ingreso: data.fecha_ingreso || hoyLocalISO(),
+        fecha_venc: data.fecha_venc.trim(),
+        moneda: (data.moneda as MonedaCompra) || "USD",
       };
-      if (form.precio_compra.trim()) {
-        payload.precio_compra_unitario = parseFloat(form.precio_compra);
+      if (data.precio_compra_unitario != null && Number.isFinite(Number(data.precio_compra_unitario))) {
+        payload.precio_compra_unitario = Number(data.precio_compra_unitario);
       }
       await registrarLoteMutation.mutateAsync(payload);
+      showToast("Lote registrado con éxito.", "success");
       onSuccess?.({
         nombre: ingredienteActual?.nombre_ing || "Ingrediente",
         unidad: ingredienteActual?.unidad_medida || "",
         cantidad: cantNum,
         tipo: "entrada",
       });
-      setForm({ cantidad_actual: "", fecha_venc: "", precio_compra: "" });
-      setIngredienteId(initialIngredienteId || "");
-      setMoneda("USD");
+      reset();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Error al guardar el lote");
-    } finally {
-      setSaving(false);
+      const msg = err?.message || "Error al guardar el lote";
+      setError(msg);
+      showToast(msg, "error");
     }
-  };
+  });
 
   return (
-    <SheetModal
+    <Sheet
       visible={visible}
       onClose={() => {
         if (showSelector) {
@@ -154,6 +154,7 @@ export const RegistrarLoteModal = ({
         }
       }}
       title={showSelector ? "Seleccionar Ingrediente" : "Registrar Nuevo Lote"}
+      scrollable={!showSelector}
     >
       {showSelector ? (
         <View style={styles.selectorView}>
@@ -163,7 +164,7 @@ export const RegistrarLoteModal = ({
             accessibilityRole="button"
             accessibilityLabel="Volver al formulario de lote"
           >
-            <MaterialIcons name="arrow-back" size={18} color={colors.primary} />
+            <Icon icon={ArrowLeft} size={18} color={colors.primary} />
             <Text style={styles.selectorBackText}>Volver al formulario</Text>
           </TouchableOpacity>
           <Input
@@ -187,7 +188,7 @@ export const RegistrarLoteModal = ({
                     selected && styles.selectorItemActive,
                   ]}
                   onPress={() => {
-                    setIngredienteId(i.id_ingrediente);
+                    setValue("id_ingrediente", i.id_ingrediente, { shouldValidate: true });
                     setShowSelector(false);
                     setIngSearch("");
                     setError(null);
@@ -212,7 +213,7 @@ export const RegistrarLoteModal = ({
                     </Text>
                   </View>
                   {selected && (
-                    <MaterialIcons name="check-circle" size={20} color={colors.onPrimaryContainer} />
+                    <Icon icon={CheckCircle2} size={20} color={colors.onPrimaryContainer} />
                   )}
                 </TouchableOpacity>
               );
@@ -220,11 +221,7 @@ export const RegistrarLoteModal = ({
           </ScrollView>
         </View>
       ) : (
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={styles.content}
-        >
+        <View style={styles.content}>
           <ErrorMessage message={error} />
 
           <Text style={styles.fieldLabel}>Ingrediente</Text>
@@ -236,7 +233,7 @@ export const RegistrarLoteModal = ({
             accessibilityLabel="Seleccionar ingrediente"
           >
             <View style={styles.selectorBtnLeft}>
-              <MaterialIcons name="inventory" size={18} color={colors.onSurfaceVariant} />
+              <Icon icon={Boxes} size={18} color={colors.onSurfaceVariant} />
               <Text
                 style={[
                   styles.selectorBtnText,
@@ -248,30 +245,24 @@ export const RegistrarLoteModal = ({
                   : "Seleccionar ingrediente"}
               </Text>
             </View>
-            <MaterialIcons name="expand-more" size={20} color={colors.onSurfaceVariant} />
+            <Icon icon={ChevronDown} size={20} color={colors.onSurfaceVariant} />
           </TouchableOpacity>
 
           <View style={styles.row}>
             <View style={styles.half}>
-              <Input
+              <FormInput
+                control={control}
+                name="cantidad_actual"
                 label="Cantidad"
-                value={form.cantidad_actual}
-                onChangeText={(v: string) => {
-                  setForm({ ...form, cantidad_actual: v });
-                  setError(null);
-                }}
                 placeholder="Ej: 10"
                 keyboardType="decimal-pad"
               />
             </View>
             <View style={styles.half}>
-              <Input
+              <FormInput
+                control={control}
+                name="fecha_venc"
                 label="Vencimiento"
-                value={form.fecha_venc}
-                onChangeText={(v: string) => {
-                  setForm({ ...form, fecha_venc: v });
-                  setError(null);
-                }}
                 placeholder="YYYY-MM-DD"
               />
             </View>
@@ -285,7 +276,7 @@ export const RegistrarLoteModal = ({
                 <TouchableOpacity
                   key={m.key}
                   style={[styles.currencyChip, active && styles.currencyChipActive]}
-                  onPress={() => setMoneda(m.key)}
+                  onPress={() => setValue("moneda", m.key)}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
@@ -298,13 +289,10 @@ export const RegistrarLoteModal = ({
             })}
           </View>
 
-          <Input
+          <FormInput
+            control={control}
+            name="precio_compra_unitario"
             label={`Precio de compra (${moneda}, opcional)`}
-            value={form.precio_compra}
-            onChangeText={(v: string) => {
-              setForm({ ...form, precio_compra: v });
-              setError(null);
-            }}
             placeholder="0.00"
             keyboardType="decimal-pad"
           />
@@ -314,15 +302,16 @@ export const RegistrarLoteModal = ({
           </Text>
 
           <Button
-            title={saving ? "Guardando Lote..." : "Confirmar y Guardar Lote"}
+            title={isSubmitting ? "Guardando Lote..." : "Confirmar y Guardar Lote"}
             variant="primary"
-            onPress={handleSubmit}
-            disabled={saving}
+            onPress={onSubmit}
+            loading={isSubmitting}
+            disabled={isSubmitting}
             style={styles.confirmBtn}
           />
-        </ScrollView>
+        </View>
       )}
-    </SheetModal>
+    </Sheet>
   );
 };
 

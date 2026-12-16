@@ -1,9 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  formatBsFromUsd,
+  formatMoney,
+  formatRate,
+  parsePositiveNumber,
+  type CurrencyMode,
+  type TasaBase,
+} from '@panqueo/shared';
 import { apiFetch } from '../lib/api';
 import type { TasaCambio } from '../lib/types';
 
-export type CurrencyMode = 'dual' | 'usd' | 'bs';
-export type TasaBase = 'usd' | 'eur';
+export type { CurrencyMode, TasaBase };
 
 export interface TasaMeta {
   fuente: string | null;
@@ -35,11 +42,7 @@ const CurrencyContext = createContext<CurrencyContextValue | null>(null);
 
 const MODE_ORDER: CurrencyMode[] = ['dual', 'usd', 'bs'];
 
-function parseNum(val: string | number | null | undefined): number | null {
-  if (val === null || val === undefined || val === '') return null;
-  const n = typeof val === 'number' ? val : parseFloat(val);
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
+const parseNum = parsePositiveNumber;
 
 export function CurrencyProvider({
   children,
@@ -184,35 +187,17 @@ export function CurrencyProvider({
   const tasaTrabajo = tasaBase === 'eur' ? (rateEur ?? rateUsd) : (rateUsd ?? rateEur);
   const monedaTrabajo: 'USD' | 'EUR' = tasaBase === 'eur' && rateEur ? 'EUR' : 'USD';
 
-  const fmtRate = useCallback((val: number | string | null | undefined) => {
-    const n = parseNum(val);
-    if (n === null) return '—';
-    return n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }, []);
+  const fmtRate = useCallback((val: number | string | null | undefined) => formatRate(val), []);
 
   const fmtBs = useCallback(
-    (usd: number | string | null | undefined) => {
-      const n = typeof usd === 'number' ? usd : parseFloat(String(usd ?? 0));
-      const safe = Number.isFinite(n) ? n : 0;
-      if (!tasaTrabajo || tasaTrabajo <= 0) {
-        return `$ ${safe.toFixed(2)} (sin tasa)`;
-      }
-      const bs = safe * tasaTrabajo;
-      return `${bs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`;
-    },
+    (usd: number | string | null | undefined) => formatBsFromUsd(usd, tasaTrabajo),
     [tasaTrabajo],
   );
 
   const fmtMoney = useCallback(
-    (usd: number | string | null | undefined) => {
-      const n = typeof usd === 'number' ? usd : parseFloat(String(usd ?? 0));
-      const safe = Number.isFinite(n) ? n : 0;
-      if (mode === 'bs') {
-        return tasaTrabajo ? fmtBs(safe) : `$ ${safe.toFixed(2)} (sin tasa)`;
-      }
-      return `$ ${safe.toFixed(2)}`;
-    },
-    [mode, tasaTrabajo, fmtBs],
+    (usd: number | string | null | undefined) =>
+      formatMoney(usd, tasaTrabajo, mode === 'bs' ? 'bs' : 'usd'),
+    [mode, tasaTrabajo],
   );
 
   return (

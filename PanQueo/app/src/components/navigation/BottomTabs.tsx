@@ -15,8 +15,27 @@ import {
   Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MaterialIcons } from '@expo/vector-icons';
-import { SheetModal } from '../ui/Modal';
+import {
+  ArrowLeftRight,
+  Bell,
+  Boxes,
+  Check,
+  CheckCircle2,
+  Circle,
+  ClipboardList,
+  ExternalLink,
+  Info,
+  LayoutDashboard,
+  LayoutGrid,
+  Moon,
+  RefreshCw,
+  Sun,
+  UserCog,
+  Users,
+} from 'lucide-react-native';
+import { Icon } from '../ui/Icon';
+import type { LucideIcon } from '../ui/Icon';
+import { Sheet } from '../ui/Sheet';
 import { PressableScale } from '../ui/Motion';
 import { fonts, typography, borderRadius, spacing, tabularNums } from '../../lib/theme';
 import type { ThemeColors } from '../../lib/theme';
@@ -33,13 +52,13 @@ export interface TabScreenConfig {
   options?: BottomTabNavigationOptions;
 }
 
-// Iconografía oficial MVP: Material Icons (homologada con Material Symbols / Lucide de web)
-const TAB_ICONS: Record<string, keyof typeof MaterialIcons.glyphMap> = {
-  Dashboard: 'dashboard',
-  Inventario: 'inventory-2',
-  Pedidos: 'receipt-long',
-  Clientes: 'people-alt',
-  Perfil: 'account-circle',
+// Iconografía oficial MVP: Lucide (homologada con PanQueo Web)
+const TAB_ICONS: Record<string, LucideIcon> = {
+  Dashboard: LayoutDashboard,
+  Inventario: Boxes,
+  Pedidos: ClipboardList,
+  Clientes: Users,
+  Perfil: UserCog,
 };
 
 interface TabIconProps {
@@ -51,8 +70,8 @@ interface TabIconProps {
 
 const TabIcon = ({ label, focused, colors, styles }: TabIconProps) => (
   <View style={[styles.tabIconWrap, focused && styles.tabIconWrapActive]}>
-    <MaterialIcons
-      name={TAB_ICONS[label] || 'apps'}
+    <Icon
+      icon={TAB_ICONS[label] || LayoutGrid}
       size={21}
       color={focused ? colors.accentText : colors.onSurfaceVariant}
     />
@@ -215,7 +234,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
               accessibilityRole="button"
               accessibilityLabel={`Tasas BCV, actual ${getPillLabel()}`}
             >
-              <MaterialIcons name="currency-exchange" size={12} color={colors.accentText} />
+              <Icon icon={ArrowLeftRight} size={12} color={colors.accentText} />
               <Text style={styles.currencyPill} numberOfLines={1}>
                 {getPillLabel()}
               </Text>
@@ -228,8 +247,8 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
               accessibilityRole="button"
               accessibilityLabel={isDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'}
             >
-              <MaterialIcons
-                name={isDark ? 'light-mode' : 'dark-mode'}
+              <Icon
+                icon={isDark ? Sun : Moon}
                 size={19}
                 color={colors.accentText}
               />
@@ -246,7 +265,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
                   : 'Centro de alertas: sin alertas'
               }
             >
-              <MaterialIcons name="notifications-none" size={20} color={colors.onSurface} />
+              <Icon icon={Bell} size={20} color={colors.onSurface} />
               {alertCount > 0 && (
                 <View style={styles.alertBadge}>
                   <Text style={styles.alertBadgeText}>{alertLabel}</Text>
@@ -267,7 +286,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
         </View>
       </View>
 
-      <SheetModal visible={showCurrency} onClose={() => setShowCurrency(false)} title="Tasas oficiales BCV">
+      <Sheet visible={showCurrency} onClose={() => setShowCurrency(false)} title="Tasas oficiales BCV">
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetContent}>
           <Text style={styles.sheetSub}>
             Dólar y euro oficiales sincronizados desde bcv.org.ve. Elige la tasa con la que quieres
@@ -282,7 +301,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             >
               {tasaBase === 'usd' && (
                 <View style={styles.rateInUse}>
-                  <MaterialIcons name="check" size={9} color={colors.onPrimary} />
+                  <Icon icon={Check} size={9} color={colors.onPrimary} />
                   <Text style={styles.rateInUseText}>EN USO</Text>
                 </View>
               )}
@@ -298,7 +317,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             >
               {tasaBase === 'eur' && (
                 <View style={styles.rateInUse}>
-                  <MaterialIcons name="check" size={9} color={colors.onPrimary} />
+                  <Icon icon={Check} size={9} color={colors.onPrimary} />
                   <Text style={styles.rateInUseText}>EN USO</Text>
                 </View>
               )}
@@ -318,8 +337,8 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
           </Text>
 
           <View style={styles.tasaStatusBox}>
-            <MaterialIcons
-              name={tasaMeta?.sincronizadoEn ? 'verified' : 'info-outline'}
+            <Icon
+              icon={tasaMeta?.sincronizadoEn ? CheckCircle2 : Info}
               size={15}
               color={tasaMeta?.sincronizadoEn ? colors.accentText : colors.onSurfaceVariant}
             />
@@ -332,7 +351,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             disabled={sincronizando}
             activeOpacity={0.8}
           >
-            <MaterialIcons name="sync" size={18} color={colors.onPrimary} />
+            <Icon icon={RefreshCw} size={18} color={colors.onPrimary} />
             <Text style={styles.syncBtnText}>
               {sincronizando ? 'Sincronizando…' : 'Sincronizar ahora con el BCV'}
             </Text>
@@ -343,7 +362,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             activeOpacity={0.7}
             style={styles.tasaLinkBtn}
           >
-            <MaterialIcons name="open-in-new" size={13} color={colors.onSurfaceVariant} />
+            <Icon icon={ExternalLink} size={13} color={colors.onSurfaceVariant} />
             <Text style={styles.tasaLink}>Ver tasas en bcv.org.ve</Text>
           </TouchableOpacity>
 
@@ -360,8 +379,8 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
                 }}
                 activeOpacity={0.7}
               >
-                <MaterialIcons
-                  name={isSelected ? 'radio-button-checked' : 'radio-button-unchecked'}
+                <Icon
+                  icon={isSelected ? CheckCircle2 : Circle}
                   size={20}
                   color={isSelected ? colors.accentText : colors.onSurfaceVariant}
                 />
@@ -409,7 +428,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             </TouchableOpacity>
           </View>
         </ScrollView>
-      </SheetModal>
+      </Sheet>
     </>
   );
 };

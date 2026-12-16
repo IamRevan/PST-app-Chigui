@@ -8,10 +8,24 @@ import {
   TextInput,
   RefreshControl,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import {
+  Plus,
+  Search,
+  X,
+  AlertTriangle,
+  UtensilsCrossed,
+  BellRing,
+  CakeSlice,
+  ChevronRight,
+  AlarmClock,
+  ShoppingCart,
+  Package,
+  Eye,
+  PlusSquare,
+} from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -209,14 +223,14 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Agregar nuevo ingrediente"
           >
-            <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+            <Icon icon={Plus} size={18} color={colors.onPrimaryContainer} />
             <Text style={styles.nuevoIngText}>Ingrediente</Text>
           </PressableScale>
         </View>
 
         {/* Buscador de insumos */}
         <View style={styles.inputRow}>
-          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
+          <Icon icon={Search} size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
             placeholder="Buscar ingrediente..."
@@ -232,7 +246,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
+              <Icon icon={X} size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -241,7 +255,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
         {criticalItem && (
           <View style={styles.alertBanner}>
             <View style={styles.alertIcon}>
-              <MaterialIcons name="warning-amber" size={22} color={colors.error} />
+              <Icon icon={AlertTriangle} size={22} color={colors.error} />
             </View>
             <View style={styles.alertText}>
               <Text style={styles.alertTitle}>Stock Crítico</Text>
@@ -267,14 +281,14 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
         {/* Resumen de Insumos y Alertas */}
         <View style={styles.summaryGrid}>
           <View style={[styles.summaryCard, { backgroundColor: colors.metricBg1, borderColor: colors.metricBorder1 }]}>
-            <MaterialIcons name="kitchen" size={20} color={colors.metricText1} />
+            <Icon icon={UtensilsCrossed} size={20} color={colors.metricText1} />
             <Text style={styles.summaryLabel}>Total Insumos</Text>
             <Text style={[styles.summaryValue, { color: colors.metricText1 }]}>
               {ingredientes?.length || 0}
             </Text>
           </View>
           <View style={[styles.summaryCard, { backgroundColor: colors.metricBg2, borderColor: colors.metricBorder2 }]}>
-            <MaterialIcons name="notification-important" size={20} color={colors.metricText2} />
+            <Icon icon={BellRing} size={20} color={colors.metricText2} />
             <Text style={styles.summaryLabel}>Alertas de Stock</Text>
             <Text style={[styles.summaryValue, { color: colors.metricText2 }]}>
               {stockBajoCount}
@@ -291,10 +305,10 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
             accessibilityLabel="Productos y Recetas"
           >
             <View style={styles.linkLeft}>
-              <MaterialIcons name="cake" size={20} color={colors.primary} />
+              <Icon icon={CakeSlice} size={20} color={colors.primary} />
               <Text style={styles.linkLabel}>Productos y Recetas</Text>
             </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            <Icon icon={ChevronRight} size={20} color={colors.outline} />
           </PressableScale>
 
           <PressableScale
@@ -304,7 +318,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
             accessibilityLabel="Alertas de Vencimiento"
           >
             <View style={styles.linkLeft}>
-              <MaterialIcons name="alarm" size={20} color={colors.primary} />
+              <Icon icon={AlarmClock} size={20} color={colors.primary} />
               <Text style={styles.linkLabel}>Alertas de Vencimiento</Text>
             </View>
             <View style={styles.linkRight}>
@@ -313,7 +327,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
                   <Text style={styles.countBadgeText}>{proximosVencer.length}</Text>
                 </View>
               )}
-              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+              <Icon icon={ChevronRight} size={20} color={colors.outline} />
             </View>
           </PressableScale>
 
@@ -324,10 +338,10 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
             accessibilityLabel="Lista de Compras"
           >
             <View style={styles.linkLeft}>
-              <MaterialIcons name="shopping-cart" size={20} color={colors.primary} />
+              <Icon icon={ShoppingCart} size={20} color={colors.primary} />
               <Text style={styles.linkLabel}>Lista de Compras</Text>
             </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            <Icon icon={ChevronRight} size={20} color={colors.outline} />
           </PressableScale>
         </View>
 
@@ -369,7 +383,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
 
         {!loading && filtered.length === 0 && (
           <FadeInView style={styles.emptyCard}>
-            <MaterialIcons name="inventory-2" size={40} color={colors.outline} />
+            <Icon icon={Package} size={40} color={colors.outline} />
             <Text style={styles.emptyTitle}>
               {activeFilter === "Por Vencer" ? "Sin vencimientos próximos" : "Sin ingredientes encontrados"}
             </Text>
@@ -423,7 +437,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
                   <View style={styles.itemTop}>
                     <View style={styles.itemInfo}>
                       <View style={styles.itemIcon}>
-                        <MaterialIcons name="inventory-2" size={22} color={colors.primary} />
+                        <Icon icon={Package} size={22} color={colors.primary} />
                       </View>
                       <View style={styles.itemTextWrap}>
                         <Text style={styles.itemName} numberOfLines={1}>
@@ -473,7 +487,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
                       accessibilityRole="button"
                       accessibilityLabel={`Ver lotes de ${ing.nombre_ing || "ingrediente"}`}
                     >
-                      <MaterialIcons name="visibility" size={16} color={colors.onSurface} />
+                      <Icon icon={Eye} size={16} color={colors.onSurface} />
                       <Text style={styles.actionBtnText}>Ver lotes</Text>
                     </TouchableOpacity>
                     <TouchableOpacity
@@ -486,7 +500,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
                       accessibilityRole="button"
                       accessibilityLabel={`Registrar lote de ${ing.nombre_ing || "ingrediente"}`}
                     >
-                      <MaterialIcons name="add-box" size={16} color={colors.onPrimaryContainer} />
+                      <Icon icon={PlusSquare} size={16} color={colors.onPrimaryContainer} />
                       <Text style={[styles.actionBtnText, styles.actionBtnTextPrimary]}>
                         Nuevo Lote
                       </Text>
@@ -508,7 +522,7 @@ export const InventoryScreen = ({ navigation }: InventoryScreenProps) => {
         accessibilityRole="button"
         accessibilityLabel="Registrar nuevo lote"
       >
-        <MaterialIcons name="add" size={28} color={colors.onPrimaryContainer} />
+        <Icon icon={Plus} size={28} color={colors.onPrimaryContainer} />
       </PressableScale>
 
       <NuevoIngredienteModal

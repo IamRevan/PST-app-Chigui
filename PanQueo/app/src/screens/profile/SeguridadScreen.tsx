@@ -11,9 +11,26 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { cambiarPasswordSchema, type CambiarPasswordInput } from '@panqueo/shared';
+import {
+  AlertCircle,
+  CheckCircle2,
+  X,
+  ShieldCheck,
+  ShieldOff,
+  KeyRound,
+  LockKeyhole,
+  MonitorSmartphone,
+  Smartphone,
+  Laptop,
+  LogOut,
+  History,
+  ArrowLeft,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Card, Input } from '../../components/ui';
+import { Button, Card, Input, FormInput, Icon } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
@@ -182,9 +199,21 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
   const [bajaPassword, setBajaPassword] = useState<string>('');
   const [bajaCodigo, setBajaCodigo] = useState<string>('');
 
-  const [passActual, setPassActual] = useState<string>('');
-  const [passNueva, setPassNueva] = useState<string>('');
-  const [passConfirmar, setPassConfirmar] = useState<string>('');
+  type PasswordFormValues = CambiarPasswordInput & { confirmar_password: string };
+
+  const {
+    control: passwordControl,
+    handleSubmit: handlePasswordSubmit,
+    setError: setPasswordFieldError,
+    reset: resetPasswordForm,
+  } = useForm<PasswordFormValues>({
+    resolver: zodResolver(cambiarPasswordSchema) as unknown as Resolver<PasswordFormValues>,
+    defaultValues: {
+      password_actual: '',
+      password_nueva: '',
+      confirmar_password: '',
+    },
+  });
 
   const [sesiones, setSesiones] = useState<SesionActivaItem[]>([]);
   const [eventos, setEventos] = useState<EventoSeguridadItem[]>([]);
@@ -321,38 +350,39 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
     }
   };
 
-  const cambiarPassword = async () => {
-    if (!passActual || !passNueva) {
-      avisar('error', 'Completa tu contraseña actual y la nueva.');
+  const cambiarPassword = handlePasswordSubmit(async (data) => {
+    if (data.password_nueva.length < 12) {
+      setPasswordFieldError('password_nueva', {
+        message: 'La nueva contraseña debe tener al menos 12 caracteres.',
+      });
       return;
     }
-    if (passNueva.length < 12) {
-      avisar('error', 'La nueva contraseña debe tener al menos 12 caracteres.');
+    if (data.password_nueva.length > 72) {
+      setPasswordFieldError('password_nueva', {
+        message: 'La nueva contraseña no puede superar los 72 caracteres.',
+      });
       return;
     }
-    if (passNueva.length > 72) {
-      avisar('error', 'La nueva contraseña no puede superar los 72 caracteres.');
+    if (data.password_nueva !== data.confirmar_password) {
+      setPasswordFieldError('confirmar_password', {
+        message: 'Las contraseñas nuevas no coinciden.',
+      });
       return;
     }
-    if (passNueva !== passConfirmar) {
-      avisar('error', 'Las contraseñas nuevas no coinciden.');
+    if (data.password_nueva === data.password_actual) {
+      setPasswordFieldError('password_nueva', {
+        message: 'La nueva contraseña debe ser diferente a la actual.',
+      });
       return;
     }
-    if (passNueva === passActual) {
-      avisar('error', 'La nueva contraseña debe ser diferente a la actual.');
-      return;
-    }
-
     setOcupado('password');
     setAviso(null);
     try {
       const res = await apiClient.post(ENDPOINTS.CAMBIAR_PASSWORD, {
-        password_actual: passActual,
-        password_nueva: passNueva,
+        password_actual: data.password_actual,
+        password_nueva: data.password_nueva,
       });
-      setPassActual('');
-      setPassNueva('');
-      setPassConfirmar('');
+      resetPasswordForm();
       await cargarSesiones();
       await cargarEventos();
       avisar('ok', res.data?.message || 'Contraseña actualizada. Cerramos las demás sesiones por seguridad.');
@@ -361,7 +391,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
     } finally {
       setOcupado(null);
     }
-  };
+  });
 
   const revocarSesion = async (sesion: SesionActivaItem) => {
     const actual = Boolean(sesion.actual);
@@ -421,8 +451,8 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
     const esError = aviso.tipo === 'error';
     return (
       <View style={[styles.aviso, esError ? styles.avisoError : styles.avisoOk]}>
-        <MaterialIcons
-          name={esError ? 'error-outline' : 'check-circle-outline'}
+        <Icon
+          icon={esError ? AlertCircle : CheckCircle2}
           size={18}
           color={esError ? colors.metricText2 : colors.metricText4}
         />
@@ -437,8 +467,8 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
           style={styles.avisoCloseBtn}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
         >
-          <MaterialIcons
-            name="close"
+          <Icon
+            icon={X}
             size={18}
             color={esError ? colors.metricText2 : colors.metricText4}
           />
@@ -450,7 +480,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
   const renderMfa = () => (
     <Card style={styles.section}>
       <View style={styles.sectionHeader}>
-        <MaterialIcons name="verified-user" size={22} color={colors.primary} />
+        <Icon icon={ShieldCheck} size={22} color={colors.primary} />
         <Text style={styles.sectionTitle}>Verificación en dos pasos</Text>
       </View>
 
@@ -575,7 +605,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
                 disabled={Boolean(ocupado)}
                 activeOpacity={0.85}
               >
-                <MaterialIcons name="gpp-bad" size={18} color={colors.error} />
+                <Icon icon={ShieldOff} size={18} color={colors.error} />
                 <Text style={styles.dangerBtnText}>
                   {ocupado === 'mfa-desactivar' ? 'Desactivando…' : 'Desactivar'}
                 </Text>
@@ -592,7 +622,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
     return (
       <Card style={[styles.section, styles.recoveryCard]}>
         <View style={styles.sectionHeader}>
-          <MaterialIcons name="key" size={22} color={colors.primary} />
+          <Icon icon={KeyRound} size={22} color={colors.primary} />
           <Text style={styles.sectionTitle}>Códigos de recuperación</Text>
         </View>
         <Text style={styles.helpText}>
@@ -615,26 +645,26 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
   const renderPassword = () => (
     <Card style={styles.section}>
       <View style={styles.sectionHeader}>
-        <MaterialIcons name="lock-reset" size={22} color={colors.primary} />
+        <Icon icon={LockKeyhole} size={22} color={colors.primary} />
         <Text style={styles.sectionTitle}>Cambiar contraseña</Text>
       </View>
       <Text style={styles.helpText}>
         Usa al menos 12 caracteres. No necesitas mayúsculas, números ni símbolos obligatorios.
       </Text>
-      <Input
+      <FormInput
+        control={passwordControl}
+        name="password_actual"
         label="Contraseña actual"
-        value={passActual}
-        onChangeText={setPassActual}
         placeholder="••••••••"
         secureTextEntry
         autoComplete="current-password"
         textContentType="password"
         style={styles.inputSinMargen}
       />
-      <Input
+      <FormInput
+        control={passwordControl}
+        name="password_nueva"
         label="Nueva contraseña"
-        value={passNueva}
-        onChangeText={setPassNueva}
         placeholder="Mínimo 12 caracteres"
         secureTextEntry
         autoComplete="new-password"
@@ -642,10 +672,10 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
         maxLength={72}
         style={styles.inputSinMargen}
       />
-      <Input
+      <FormInput
+        control={passwordControl}
+        name="confirmar_password"
         label="Confirmar nueva contraseña"
-        value={passConfirmar}
-        onChangeText={setPassConfirmar}
         placeholder="Repite la nueva contraseña"
         secureTextEntry
         autoComplete="new-password"
@@ -669,7 +699,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
     <Card style={styles.section}>
       <View style={styles.sectionHeaderRow}>
         <View style={styles.sectionHeader}>
-          <MaterialIcons name="devices" size={22} color={colors.primary} />
+          <Icon icon={MonitorSmartphone} size={22} color={colors.primary} />
           <Text style={styles.sectionTitle}>Sesiones activas</Text>
         </View>
         <Text style={styles.countText}>{sesiones.length}</Text>
@@ -685,8 +715,8 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
             return (
               <View key={sesion.id} style={styles.sessionItem}>
                 <View style={styles.sessionIcon}>
-                  <MaterialIcons
-                    name={esAppMovil(sesion.user_agent) ? 'smartphone' : 'computer'}
+                  <Icon
+                    icon={esAppMovil(sesion.user_agent) ? Smartphone : Laptop}
                     size={22}
                     color={colors.metricText1}
                   />
@@ -726,7 +756,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
         disabled={Boolean(ocupado)}
         activeOpacity={0.85}
       >
-        <MaterialIcons name="logout" size={18} color={colors.error} />
+        <Icon icon={LogOut} size={18} color={colors.error} />
         <Text style={styles.dangerBtnText}>
           {ocupado === 'logout-todos' ? 'Cerrando sesiones…' : 'Cerrar todas las sesiones'}
         </Text>
@@ -738,7 +768,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
   const renderEventos = () => (
     <Card style={styles.section}>
       <View style={styles.sectionHeader}>
-        <MaterialIcons name="history" size={22} color={colors.primary} />
+        <Icon icon={History} size={22} color={colors.primary} />
         <Text style={styles.sectionTitle}>Actividad reciente</Text>
       </View>
 
@@ -784,7 +814,7 @@ export const SeguridadScreen = ({ navigation }: SeguridadScreenProps) => {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Seguridad y Acceso</Text>
           <View style={styles.headerSpacer} />

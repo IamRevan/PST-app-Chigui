@@ -21,9 +21,12 @@ import {
 import { apiFetch, fechaLocalYMD } from '../lib/api';
 import type { LoteIngrediente, Pedido } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
 import { useTheme } from '../context/ThemeContext';
+import { ExportButtons } from '../components/ui/ExportButtons';
 import { formatOriginalCurrency, MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
+import { formatDualAmount, type ExportTablePayload } from '../lib/export';
 
 type ReportTab =
   | 'produccion'
@@ -121,6 +124,7 @@ interface AgendaReport {
 
 export function ReportsPage() {
   const { esAdminODev } = useAuth();
+  const { tasaTrabajo, monedaTrabajo } = useCurrency();
   const { isDark } = useTheme();
   const [tab, setTab] = useState<ReportTab>('produccion');
   const [cierreFecha, setCierreFecha] = useState(fechaLocalYMD());
@@ -210,28 +214,239 @@ export function ReportsPage() {
     { id: 'balance', label: 'Balance', adminOnly: true },
   ];
 
+  const buildExportPayload = (): ExportTablePayload => {
+    const base = {
+      tasaBcv: tasaTrabajo,
+      monedaBase: monedaTrabajo,
+    };
+
+    switch (tab) {
+      case 'produccion':
+        return {
+          ...base,
+          title: 'Reporte de Producción',
+          filename: `panqueo-produccion-${fechaLocalYMD()}`,
+          kpis: [{ label: 'Unidades producidas', value: String(produccionQuery.data?.totalProducido ?? 0) }],
+          columns: [
+            { header: 'Receta / Producto', key: 'nombre', align: 'left' },
+            { header: 'Unidades Producidas', key: 'cantidad', align: 'right' },
+          ],
+          rows: produccionChartData,
+        };
+
+      case 'agenda': {
+        const dias = agendaQuery.data?.dias ?? [];
+        const rows = dias.flatMap((dia) =>
+          (dia.pedidos ?? []).map((p) => {
+            const cli =
+              typeof p.cliente === 'string'
+                ? p.cliente
+                : p.cliente
+                  ? `${p.cliente.nombre || ''} ${p.cliente.apellido || ''}`.trim()
+                  : 'Cliente';
+            const { usdText, bsText } = formatDualAmount(p.costo_total, tasaTrabajo);
+            return {
+              fecha: dia.fecha || '',
+              pedido: `#${p.id_pedido}`,
+              cliente: cli,
+              estado: p.estado_entrega || '',
+              totalUsd: usdText,
+              totalBs: bsText,
+            };
+          }),
+        );
+        return {
+          ...base,
+          title: `Agenda de Producción (${agendaDias === 1 ? 'Hoy' : `${agendaDias} días`})`,
+          subtitle: agendaQuery.data?.fecha_inicio
+            ? `${agendaQuery.data.fecha_inicio} → ${agendaQuery.data.fecha_fin}`
+            : undefined,
+          filename: `panqueo-agenda-${fechaLocalYMD()}`,
+          kpis: [
+            { label: 'Pedidos programados', value: String(agendaQuery.data?.total_pedidos ?? 0) },
+          ],
+          columns: [
+            { header: 'Fecha', key: 'fecha', align: 'left' },
+            { header: 'Pedido', key: 'pedido', align: 'left' },
+            { header: 'Cliente', key: 'cliente', align: 'left' },
+            { header: 'Estado', key: 'estado', align: 'left' },
+            { header: 'Total USD', key: 'totalUsd', align: 'right' },
+            { header: 'Total Bs.', key: 'totalBs', align: 'right' },
+          ],
+          rows,
+        };
+      }
+
+      case 'cierre-caja': {
+        const data = cierreQuery.data;
+        const totalUsd = formatDualAmount(data?.total_usd ?? 0, tasaTrabajo);
+        const totalBsEst = parseFloat(String(data?.total_bs_estimado || 0)).toLocaleString('es-VE', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+        return {
+          ...base,
+          title: 'Cierre de Caja',
+          subtitle: `Fecha de cierre: ${cierreFecha}`,
+          filename: `panqueo-cierre-caja-${cierreFecha}`,
+          kpis: [
+            { label: 'Recaudado USD', value: totalUsd.usdText },
+            { label: 'Estimado Bs.', value: `${totalBsEst} Bs.` },
+            { label: 'Pagos', value: String(data?.cantidad_pagos ?? 0) },
+          ],
+          columns: [
+            { header: 'Método de Pago', key: 'metodo', align: 'left' },
+            { header: 'Moneda', key: 'moneda', align: 'center' },
+            { header: 'Cantidad', key: 'cantidad', align: 'right' },
+            { header: 'Total Original', key: 'original', align: 'right' },
+            { header: 'Equiv. USD', key: 'usd', align: 'right' },
+            { header: 'Equiv. Bs.', key: 'bs', align: 'right' },
+          ],
+          rows: (data?.por_metodo ?? []).map((m) => {
+            const { usdText, bsText } = formatDualAmount(m.total_usd ?? 0, tasaTrabajo);
+            return {
+              metodo: m.metodo_pago || '',
+              moneda: m.moneda || 'USD',
+              cantidad: m.cantidad ?? 0,
+              original: formatOriginalCurrency(m.total_original, m.moneda || 'USD'),
+              usd: usdText,
+              bs: bsText,
+            };
+          }),
+        };
+      }
+
+      case 'mermas': {
+        const val = formatDualAmount(mermasQuery.data?.mermaValorEstimado ?? 0, tasaTrabajo);
+        return {
+          ...base,
+          title: 'Reporte de Mermas FEFO',
+          filename: `panqueo-mermas-${fechaLocalYMD()}`,
+          kpis: [
+            { label: 'Lotes vencidos', value: String(mermasQuery.data?.totalLotesVencidos ?? 0) },
+            { label: 'Cantidad perdida', value: String(mermasQuery.data?.mermaTotal ?? 0) },
+            { label: 'Valor en riesgo', value: `${val.usdText} (${val.bsText})` },
+          ],
+          columns: [
+            { header: 'Ingrediente', key: 'ingrediente', align: 'left' },
+            { header: 'Lote', key: 'lote', align: 'left' },
+            { header: 'Vencimiento', key: 'vencimiento', align: 'left' },
+            { header: 'Stock Perdido', key: 'cantidad', align: 'right' },
+          ],
+          rows: (mermasQuery.data?.lotes ?? []).map((l) => ({
+            ingrediente: l.Ingrediente?.nombre_ing || `Ingrediente #${l.id_ingrediente}`,
+            lote: `#${l.id_lote}`,
+            vencimiento: String(l.fecha_venc || '').slice(0, 10),
+            cantidad: `${parseFloat(String(l.cantidad_actual || 0))} ${l.Ingrediente?.unidad_medida || ''}`.trim(),
+          })),
+        };
+      }
+
+      case 'trazabilidad':
+        return {
+          ...base,
+          title: 'Trazabilidad FEFO',
+          filename: `panqueo-trazabilidad-${fechaLocalYMD()}`,
+          kpis: [
+            { label: 'Consumos FIFO', value: String(trazQuery.data?.totalRegistros ?? 0) },
+            { label: 'Total consumido', value: String(trazQuery.data?.totalConsumido ?? 0) },
+            { label: 'Violaciones FEFO', value: String(trazQuery.data?.violacionesFEFO ?? 0) },
+          ],
+          columns: [
+            { header: 'Ingrediente', key: 'ingrediente', align: 'left' },
+            { header: 'Lote', key: 'lote', align: 'left' },
+            { header: 'Origen', key: 'origen', align: 'left' },
+            { header: 'Fecha', key: 'fecha', align: 'left' },
+            { header: 'Cantidad', key: 'cantidad', align: 'right' },
+            { header: 'FEFO', key: 'fefo', align: 'center' },
+          ],
+          rows: (trazQuery.data?.registros ?? []).map((r) => ({
+            ingrediente: r.ingrediente || 'Ingrediente',
+            lote: `#${r.lote?.id_lote ?? '?'}`,
+            origen: r.pedido ? `Pedido #${r.pedido.id_pedido}` : 'Ajuste manual',
+            fecha: String(r.fecha_consumo || '').slice(0, 16).replace('T', ' '),
+            cantidad: parseFloat(String(r.cantidad_consumida || 0)),
+            fefo: r.fefo ? 'OK' : 'Alerta',
+          })),
+        };
+
+      case 'historial':
+        return {
+          ...base,
+          title: 'Historial de Pedidos Entregados',
+          filename: `panqueo-entregados-${fechaLocalYMD()}`,
+          kpis: [{ label: 'Total entregados', value: String((historialQuery.data ?? []).length) }],
+          columns: [
+            { header: 'Pedido', key: 'pedido', align: 'left' },
+            { header: 'Cliente', key: 'cliente', align: 'left' },
+            { header: 'Fecha Entrega', key: 'fecha', align: 'left' },
+            { header: 'Pago', key: 'pago', align: 'left' },
+            { header: 'Total USD', key: 'usd', align: 'right' },
+            { header: 'Total Bs.', key: 'bs', align: 'right' },
+          ],
+          rows: (historialQuery.data ?? []).map((p) => {
+            const { usdText, bsText } = formatDualAmount(p.costo_total, tasaTrabajo);
+            return {
+              pedido: `#${p.id_pedido}`,
+              cliente: p.Cliente
+                ? `${p.Cliente.nombre || ''} ${p.Cliente.apellido || ''}`.trim()
+                : 'Cliente',
+              fecha: String(p.fecha_entrega || p.createdAt || '').slice(0, 10),
+              pago: p.estado_pago || '',
+              usd: usdText,
+              bs: bsText,
+            };
+          }),
+        };
+
+      case 'balance': {
+        const b = balanceQuery.data;
+        return {
+          ...base,
+          title: 'Balance Financiero',
+          filename: `panqueo-balance-${fechaLocalYMD()}`,
+          kpis: [
+            { label: 'Total pedidos', value: String(b?.totalPedidos ?? 0) },
+          ],
+          columns: [
+            { header: 'Categoría', key: 'categoria', align: 'left' },
+            { header: 'Monto USD', key: 'usd', align: 'right' },
+            { header: 'Monto Bs.', key: 'bs', align: 'right' },
+          ],
+          rows: balanceChartData.map((row) => {
+            const { usdText, bsText } = formatDualAmount(row.monto, tasaTrabajo);
+            return { categoria: row.categoria, usd: usdText, bs: bsText };
+          }),
+        };
+      }
+    }
+  };
+
   return (
     <div className="space-y-5 pq-enter">
-      {/* Sub-tabs */}
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Tipos de reporte">
-        {tabs
-          .filter((t) => !t.adminOnly || esAdminODev)
-          .map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
-              className={`h-9 px-3.5 rounded-full text-xs font-bold border transition ${
-                tab === t.id
-                  ? 'bg-[#ffc107] text-[#261a00] border-[#ffc107]'
-                  : 'bg-[var(--pq-surface)] text-[var(--pq-on-surface-muted)] border-[var(--pq-border)] hover:border-[var(--pq-border-strong)]'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+      {/* Sub-tabs + Export */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Tipos de reporte">
+          {tabs
+            .filter((t) => !t.adminOnly || esAdminODev)
+            .map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === t.id}
+                onClick={() => setTab(t.id)}
+                className={`h-9 px-3.5 rounded-full text-xs font-bold border transition ${
+                  tab === t.id
+                    ? 'bg-[#ffc107] text-[#261a00] border-[#ffc107]'
+                    : 'bg-[var(--pq-surface)] text-[var(--pq-on-surface-muted)] border-[var(--pq-border)] hover:border-[var(--pq-border-strong)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+        </div>
+        <ExportButtons buildPayload={buildExportPayload} />
       </div>
 
       {/* PRODUCCION */}

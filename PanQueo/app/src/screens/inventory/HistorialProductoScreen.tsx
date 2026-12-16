@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { ArrowLeft, ArrowUp, ArrowDown } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Loading, ErrorMessage } from '../../components/ui';
+import { Card, Loading, ErrorMessage, Icon } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import { useIngredienteById, useMovimientosInventario } from '../../lib/hooks/useInventario';
@@ -62,7 +62,7 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
           <View style={styles.headerSpacer} />
@@ -91,7 +91,7 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
           <View style={styles.headerSpacer} />
@@ -137,7 +137,7 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Historial y Lotes</Text>
           <View style={styles.headerSpacer} />
@@ -206,8 +206,8 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
               <Card key={m.id_movimiento || idx} variant="border" style={styles.movCard}>
                 <View style={styles.movHeader}>
                   <View style={styles.bitTipoRow}>
-                    <MaterialIcons
-                      name={esPositivo ? 'arrow-upward' : 'arrow-downward'}
+                    <Icon
+                      icon={esPositivo ? ArrowUp : ArrowDown}
                       size={16}
                       color={esPositivo ? colors.tertiary : colors.error}
                     />

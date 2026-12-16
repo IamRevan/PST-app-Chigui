@@ -5,12 +5,10 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { ArrowLeft, Plus, ShoppingCart, Check } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button, Input } from "../../components/ui";
-import { SheetModal } from "../../components/ui/Modal";
+import { Button, Input, Icon, Sheet, useToast } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -53,6 +51,7 @@ export interface ListaComprasScreenProps {
 export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const { data: listas, loading, refetch } = useListasCompras("Borrador");
   const { format } = useCurrency();
@@ -106,10 +105,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
 
   const addItem = () => {
     if (!selectedIng || !newQty.trim()) {
-      Alert.alert(
-        "Campos requeridos",
-        "Ingrediente y cantidad son obligatorios",
-      );
+      showToast("Ingrediente y cantidad son obligatorios.", "error");
       return;
     }
     const newItem: DetalleListaCompraItem = {
@@ -181,9 +177,9 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
     setSaving(true);
     try {
       await guardarEnBackend();
-      Alert.alert("Éxito", "Lista de compras guardada como borrador");
+      showToast("Lista de compras guardada como borrador.", "success");
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo guardar la lista");
+      showToast(err?.message || "No se pudo guardar la lista", "error");
     } finally {
       setSaving(false);
     }
@@ -194,7 +190,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
       (i) => i.status === "Comprado",
     ).length;
     if (compradosCount === 0) {
-      Alert.alert("Aviso", "No has marcado ningún ítem como comprado.");
+      showToast("No has marcado ningún ítem como comprado.", "info");
       return;
     }
 
@@ -203,18 +199,15 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
       const data = await guardarEnBackend();
       const idLista = listaActiva?.id_lista || data?.id_lista || data?.id;
       if (!idLista) {
-        Alert.alert("Error", "No se pudo guardar la lista antes de completarla.");
+        showToast("No se pudo guardar la lista antes de completarla.", "error");
         return;
       }
       await apiClient.patch(ENDPOINTS.LISTA_COMPRA_COMPLETAR(idLista));
       await invalidatePanQueoQueries(["compras", "inventario", "reportes"]);
-      Alert.alert(
-        "Éxito",
-        "Lista convertida en adquisición. Se han creado los lotes de inventario.",
-        [{ text: "OK", onPress: () => navigation.navigate("Tabs", { screen: "Inventario" }) }],
-      );
+      showToast("Lista convertida en adquisición. Se han creado los lotes.", "success");
+      navigation.navigate("Tabs", { screen: "Inventario" });
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "No se pudo procesar la adquisición");
+      showToast(err?.message || "No se pudo procesar la adquisición", "error");
     } finally {
       setCompleting(false);
     }
@@ -246,7 +239,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={styles.headerTextWrap}>
             <Text style={styles.title}>Lista de Compras</Text>
@@ -259,7 +252,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Agregar ítem a la lista de compras"
           >
-            <MaterialIcons name="add" size={22} color={colors.onPrimaryContainer} />
+            <Icon icon={Plus} size={22} color={colors.onPrimaryContainer} />
           </TouchableOpacity>
         </View>
 
@@ -288,7 +281,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
 
         {!loading && localItems.length === 0 && (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="shopping-cart" size={40} color={colors.outline} />
+            <Icon icon={ShoppingCart} size={40} color={colors.outline} />
             <Text style={styles.emptyTitle}>Sin ítems en la lista</Text>
             <Text style={styles.emptyText}>
               Agrega insumos para planificar tu próxima compra de inventario.
@@ -318,8 +311,8 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
                   <View style={styles.checkboxTouch}>
                     <View style={[styles.checkbox, done && styles.checkboxDone]}>
                       {done && (
-                        <MaterialIcons
-                          name="check"
+                        <Icon
+                          icon={Check}
                           size={16}
                           color={colors.onTertiaryContainer}
                         />
@@ -367,12 +360,13 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
         )}
       </ScrollView>
 
-      <SheetModal
+      <Sheet
         visible={showAdd}
         onClose={() => setShowAdd(false)}
         title="Nuevo ítem de compra"
+        scrollable
       >
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
+        <View style={styles.modalContent}>
           <Text style={styles.modalLabel}>Ingrediente</Text>
           <ScrollView
             style={styles.ingScroll}
@@ -414,8 +408,8 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
             onPress={addItem}
             style={styles.modalSubmit}
           />
-        </ScrollView>
-      </SheetModal>
+        </View>
+      </Sheet>
     </ScreenWrapper>
   );
 };

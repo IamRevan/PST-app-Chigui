@@ -1,4 +1,11 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  recetaCreateSchema,
+  recetaIngredienteItemSchema,
+  type RecetaCreateInput,
+} from '@panqueo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CakeSlice,
@@ -15,6 +22,7 @@ import type { Ingrediente, Receta } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Drawer } from '../components/ui/Drawer';
+import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
@@ -39,14 +47,21 @@ export function ProductsPage() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
-  const [nombre, setNombre] = useState('');
-  const [instrucciones, setInstrucciones] = useState('');
-  const [rendimiento, setRendimiento] = useState('1');
-  const [precio, setPrecio] = useState('');
   const [draftIngs, setDraftIngs] = useState<RecipeIngDraft[]>([]);
   const [pickIngId, setPickIngId] = useState('');
   const [pickQty, setPickQty] = useState('');
+  const [ingPickErr, setIngPickErr] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+
+  const recipeForm = useForm<RecetaCreateInput>({
+    resolver: zodResolver(recetaCreateSchema) as Resolver<RecetaCreateInput>,
+    defaultValues: {
+      nombre_receta: '',
+      instrucciones: '',
+      rendimiento: '1',
+      precio_sugerido: null,
+    },
+  });
 
   const recetasQuery = useQuery({
     queryKey: ['recetas'],
@@ -81,12 +96,12 @@ export function ProductsPage() {
   });
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (data: RecetaCreateInput) => {
       const payload = {
-        nombre_receta: nombre.trim(),
-        instrucciones: instrucciones.trim(),
-        rendimiento: rendimiento.trim() || '1',
-        precio_sugerido: precio.trim() && Number.isFinite(parseFloat(precio)) ? parseFloat(precio) : null,
+        nombre_receta: data.nombre_receta.trim(),
+        instrucciones: (data.instrucciones || '').trim(),
+        rendimiento: (data.rendimiento || '').trim() || '1',
+        precio_sugerido: data.precio_sugerido ?? null,
         ingredientes: draftIngs.map((i) => ({
           id_ingrediente: i.id_ingrediente,
           cantidad_requerida: i.cantidad_requerida,
@@ -130,14 +145,20 @@ export function ProductsPage() {
     setEditingId(recetaId);
     setPickIngId('');
     setPickQty('');
+    setIngPickErr(null);
     if (recetaId) {
       try {
         const res = await apiFetch<Receta>(`/recetas/${recetaId}`);
         const r = res.data;
-        setNombre(r?.nombre_receta || '');
-        setInstrucciones(r?.instrucciones || '');
-        setRendimiento(String(r?.rendimiento || '1'));
-        setPrecio(r?.precio_sugerido != null ? String(r.precio_sugerido) : '');
+        recipeForm.reset({
+          nombre_receta: r?.nombre_receta || '',
+          instrucciones: r?.instrucciones || '',
+          rendimiento: String(r?.rendimiento || '1'),
+          precio_sugerido:
+            r?.precio_sugerido != null
+              ? Number(r.precio_sugerido)
+              : ('' as unknown as number | null),
+        });
         const rawIngs = r?.RecetaIngredientes ?? r?.Ingredientes ?? [];
         setDraftIngs(
           rawIngs.map((ri) => ({
@@ -155,25 +176,36 @@ export function ProductsPage() {
         return;
       }
     } else {
-      setNombre('');
-      setInstrucciones('');
-      setRendimiento('1');
-      setPrecio('');
+      recipeForm.reset({
+        nombre_receta: '',
+        instrucciones: '',
+        rendimiento: '1',
+        precio_sugerido: '' as unknown as number | null,
+      });
       setDraftIngs([]);
     }
     setEditorOpen(true);
   };
 
   const addDraftIng = () => {
-    const id = Number(pickIngId);
-    const qty = parseFloat(pickQty);
-    if (!id) return showToast('Selecciona un ingrediente', 'error');
-    if (!qty || qty <= 0) return showToast('Ingresa una cantidad mayor a 0', 'error');
+    const parsed = recetaIngredienteItemSchema.safeParse({
+      id_ingrediente: pickIngId,
+      cantidad_requerida: pickQty,
+    });
+    if (!parsed.success) {
+      const msg = parsed.error.issues[0]?.message || 'Ingrediente o cantidad inválida';
+      setIngPickErr(msg);
+      return showToast(msg, 'error');
+    }
+    const { id_ingrediente: id, cantidad_requerida: qty } = parsed.data;
     if (draftIngs.some((i) => i.id_ingrediente === id)) {
-      return showToast('Ese ingrediente ya está en la receta', 'error');
+      const msg = 'Ese ingrediente ya está en la receta';
+      setIngPickErr(msg);
+      return showToast(msg, 'error');
     }
     const found = (ingredientesQuery.data ?? []).find((i) => i.id_ingrediente === id);
     if (!found) return;
+    setIngPickErr(null);
     setDraftIngs((prev) => [
       ...prev,
       {
@@ -187,12 +219,14 @@ export function ProductsPage() {
     setPickQty('');
   };
 
-  const handleSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombre.trim()) return showToast('El nombre es obligatorio', 'error');
-    if (draftIngs.length === 0) return showToast('Agrega al menos un ingrediente', 'error');
-    saveMutation.mutate();
-  };
+  const onSave = recipeForm.handleSubmit((data) => {
+    if (draftIngs.length === 0) {
+      setIngPickErr('Agrega al menos un ingrediente');
+      return showToast('Agrega al menos un ingrediente', 'error');
+    }
+    setIngPickErr(null);
+    saveMutation.mutate(data);
+  });
 
   const runTool = async (id: number, type: 'stock' | 'costo') => {
     try {
@@ -463,7 +497,7 @@ export function ProductsPage() {
         subtitle="Define receta, rendimiento y lista de ingredientes."
         maxWidthClass="max-w-xl"
       >
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={onSave} noValidate className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="rec-nombre">
               Nombre del producto *
@@ -471,11 +505,12 @@ export function ProductsPage() {
             <input
               id="rec-nombre"
               type="text"
-              required
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
+              aria-invalid={Boolean(recipeForm.formState.errors.nombre_receta)}
+              aria-describedby={recipeForm.formState.errors.nombre_receta ? 'rec-nombre-err' : undefined}
+              {...recipeForm.register('nombre_receta')}
               className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />
+            <FieldError id="rec-nombre-err" message={recipeForm.formState.errors.nombre_receta?.message} />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -488,10 +523,12 @@ export function ProductsPage() {
                 type="number"
                 step="1"
                 min="1"
-                value={rendimiento}
-                onChange={(e) => setRendimiento(e.target.value)}
+                aria-invalid={Boolean(recipeForm.formState.errors.rendimiento)}
+                aria-describedby={recipeForm.formState.errors.rendimiento ? 'rec-rend-err' : undefined}
+                {...recipeForm.register('rendimiento')}
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="rec-rend-err" message={recipeForm.formState.errors.rendimiento?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="rec-precio">
@@ -502,11 +539,13 @@ export function ProductsPage() {
                 type="number"
                 step="0.01"
                 min="0"
-                value={precio}
-                onChange={(e) => setPrecio(e.target.value)}
+                aria-invalid={Boolean(recipeForm.formState.errors.precio_sugerido)}
+                aria-describedby={recipeForm.formState.errors.precio_sugerido ? 'rec-precio-err' : undefined}
+                {...recipeForm.register('precio_sugerido')}
                 placeholder="0.00"
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="rec-precio-err" message={recipeForm.formState.errors.precio_sugerido?.message} />
             </div>
           </div>
 
@@ -517,10 +556,12 @@ export function ProductsPage() {
             <textarea
               id="rec-inst"
               rows={2}
-              value={instrucciones}
-              onChange={(e) => setInstrucciones(e.target.value)}
+              aria-invalid={Boolean(recipeForm.formState.errors.instrucciones)}
+              aria-describedby={recipeForm.formState.errors.instrucciones ? 'rec-inst-err' : undefined}
+              {...recipeForm.register('instrucciones')}
               className="w-full rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] p-3 text-sm"
             />
+            <FieldError id="rec-inst-err" message={recipeForm.formState.errors.instrucciones?.message} />
           </div>
 
           <div className="space-y-2 pt-2 border-t border-[var(--pq-border)]">
@@ -532,6 +573,8 @@ export function ProductsPage() {
                 value={pickIngId}
                 onChange={(e) => setPickIngId(e.target.value)}
                 aria-label="Seleccionar ingrediente"
+                aria-invalid={Boolean(ingPickErr)}
+                aria-describedby={ingPickErr ? 'rec-ing-pick-err' : undefined}
                 className="flex-1 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
               >
                 <option value="">Selecciona ingrediente...</option>
@@ -549,6 +592,8 @@ export function ProductsPage() {
                 onChange={(e) => setPickQty(e.target.value)}
                 placeholder="Cant."
                 aria-label="Cantidad requerida"
+                aria-invalid={Boolean(ingPickErr)}
+                aria-describedby={ingPickErr ? 'rec-ing-pick-err' : undefined}
                 className="pq-num w-24 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
               />
               <button
@@ -559,6 +604,7 @@ export function ProductsPage() {
                 Añadir
               </button>
             </div>
+            <FieldError id="rec-ing-pick-err" message={ingPickErr ?? undefined} />
 
             {draftIngs.length === 0 ? (
               <p className="text-xs text-[var(--pq-on-surface-muted)]">

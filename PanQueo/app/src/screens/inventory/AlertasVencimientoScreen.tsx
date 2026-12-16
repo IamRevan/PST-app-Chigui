@@ -1,8 +1,8 @@
 import { useMemo } from "react";
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { ArrowLeft, BadgeCheck, AlarmClock } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Card } from "../../components/ui";
+import { Card, Icon } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -93,7 +93,7 @@ export const AlertasVencimientoScreen = ({ navigation }: AlertasVencimientoScree
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={styles.headerTextWrap}>
             <Text style={styles.title}>Alertas de Vencimiento</Text>
@@ -130,7 +130,7 @@ export const AlertasVencimientoScreen = ({ navigation }: AlertasVencimientoScree
 
         {!loading && alertas.length === 0 && (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="verified" size={40} color={colors.tertiary} />
+            <Icon icon={BadgeCheck} size={40} color={colors.tertiary} />
             <Text style={styles.emptyTitle}>¡Todo en orden!</Text>
             <Text style={styles.emptyDesc}>
               No hay materias primas próximas a vencer en los próximos 7 días.
@@ -158,7 +158,7 @@ export const AlertasVencimientoScreen = ({ navigation }: AlertasVencimientoScree
                 <View style={styles.alertHeader}>
                   <View style={styles.alertInfo}>
                     <View style={styles.alertTitleRow}>
-                      <MaterialIcons name="alarm" size={20} color={crit.color} />
+                      <Icon icon={AlarmClock} size={20} color={crit.color} />
                       <Text style={styles.alertName} numberOfLines={1}>
                         {nombre}
                       </Text>

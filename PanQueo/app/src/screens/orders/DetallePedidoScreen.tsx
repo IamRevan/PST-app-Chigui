@@ -1,17 +1,45 @@
-import { useState, useMemo, type ComponentProps } from 'react';
+import { useState, useMemo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
   Linking,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  pagoPedidoSchema,
+  cancelarPedidoSchema,
+  type PagoPedidoInput,
+  type CancelarPedidoInput,
+} from '@panqueo/shared';
+import {
+  ReceiptText,
+  ChefHat,
+  Package,
+  Truck,
+  ArrowLeft,
+  XCircle,
+  Check,
+  RefreshCw,
+  CheckCheck,
+  CheckCircle2,
+  MessageCircle,
+  User,
+  Phone,
+  Banknote,
+  Plus,
+  Wheat,
+  AlertTriangle,
+  CheckSquare,
+  Square,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Badge, Button, Input, Loading, ErrorMessage } from '../../components/ui';
-import { CenterModal, SheetModal } from '../../components/ui/Modal';
+import { Card, Badge, Button, Loading, ErrorMessage, FormInput, Icon, Sheet, useToast } from '../../components/ui';
+import type { LucideIcon } from '../../components/ui';
+import { CenterModal } from '../../components/ui/Modal';
 import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import {
@@ -25,7 +53,6 @@ import { useCurrency } from '../../lib/currency';
 import { useAuth } from '../../auth';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
 type MonedaPago = 'USD' | 'Bs' | 'EUR';
 
@@ -99,11 +126,11 @@ const getErrorMessage = (err: unknown, fallback: string): string =>
   (err as { message?: string } | null)?.message || fallback;
 
 const SEGUIMIENTO_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'] as const;
-const STEP_ICONS: Record<string, MaterialIconName> = {
-  'Por Preparar': 'receipt-long',
-  'En Cocina': 'soup-kitchen',
-  Listo: 'inventory',
-  Entregado: 'local-shipping',
+const STEP_ICONS: Record<string, LucideIcon> = {
+  'Por Preparar': ReceiptText,
+  'En Cocina': ChefHat,
+  Listo: Package,
+  Entregado: Truck,
 };
 const MONEDAS: MonedaPago[] = ['USD', 'Bs', 'EUR'];
 const METODOS_PAGO = [
@@ -134,6 +161,7 @@ const formatMontoMoneda = (monto: unknown, moneda: string): string => {
 export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const pedidoId = route?.params?.pedidoId;
   const { data: rawPedido, loading, error, refetch } = usePedidoById(pedidoId);
@@ -148,15 +176,28 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
   const [stockError, setStockError] = useState<StockErrorInfo | null>(null);
 
   const [showAbonoModal, setShowAbonoModal] = useState(false);
-  const [abonoMonto, setAbonoMonto] = useState('');
-  const [abonoMoneda, setAbonoMoneda] = useState<MonedaPago>('USD');
-  const [abonoMetodo, setAbonoMetodo] = useState<string>('Pago Movil');
-  const [abonoReferencia, setAbonoReferencia] = useState('');
-  const [abonoObs, setAbonoObs] = useState('');
+  const abonoForm = useForm<PagoPedidoInput>({
+    resolver: zodResolver(pagoPedidoSchema) as Resolver<PagoPedidoInput>,
+    defaultValues: {
+      monto: 0,
+      moneda: 'USD',
+      metodo_pago: 'Pago Movil',
+      referencia: '',
+      observaciones: '',
+    },
+  });
+  const abonoMoneda = (abonoForm.watch('moneda') || 'USD') as MonedaPago;
+  const abonoMetodo = abonoForm.watch('metodo_pago') || 'Pago Movil';
 
   const [showCancelarModal, setShowCancelarModal] = useState(false);
-  const [cancelMotivo, setCancelMotivo] = useState('');
-  const [reintegrarInv, setReintegrarInv] = useState(true);
+  const cancelForm = useForm<CancelarPedidoInput>({
+    resolver: zodResolver(cancelarPedidoSchema) as Resolver<CancelarPedidoInput>,
+    defaultValues: {
+      motivo: '',
+      reintegrar_inventario: true,
+    },
+  });
+  const reintegrarInv = Boolean(cancelForm.watch('reintegrar_inventario'));
 
   const pedido = rawPedido as PedidoDetalle | null;
   const pagosData = (rawPagosData || {}) as PagosPedidoResponse;
@@ -172,7 +213,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.orderId}>Detalle de Pedido</Text>
         </View>
@@ -200,7 +241,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.orderId}>Detalle de Pedido</Text>
         </View>
@@ -278,18 +319,18 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         payload: { estado_entrega: targetEstado },
       });
       await refetch();
-      Alert.alert(
-        'Pedido Actualizado',
+      showToast(
         targetEstado === 'En Cocina'
-          ? 'Pedido en cocina. El inventario se descontó automáticamente con FIFO/FEFO.'
-          : `El pedido avanzó a estado "${targetEstado}".`,
+          ? 'Pedido en cocina. Inventario descontado con FIFO/FEFO.'
+          : `Pedido avanzado a "${targetEstado}".`,
+        'success',
       );
     } catch (err) {
       const message = getErrorMessage(err, 'Error al actualizar el estado');
       if (message.includes('Stock insuficiente')) {
         setStockError(parseStockError(message));
       } else {
-        Alert.alert('No se pudo actualizar', message);
+        showToast(message, 'error');
       }
     } finally {
       setSaving(false);
@@ -307,53 +348,52 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         },
       });
       await Promise.all([refetch(), refetchPagos()]);
-      Alert.alert('Cobro Registrado', 'El pedido ha sido marcado como totalmente Pagado.');
+      showToast('Pedido marcado como totalmente Pagado.', 'success');
     } catch (err) {
-      Alert.alert('Error', getErrorMessage(err, 'No se pudo actualizar el pago'));
+      showToast(getErrorMessage(err, 'No se pudo actualizar el pago'), 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const abrirModalAbono = () => {
-    setAbonoMonto(balance > 0 ? balance.toFixed(2) : '');
-    setAbonoMoneda('USD');
-    setAbonoMetodo('Pago Movil');
-    setAbonoReferencia('');
-    setAbonoObs('');
+    abonoForm.reset({
+      monto: balance > 0 ? Number(balance.toFixed(2)) : 0,
+      moneda: 'USD',
+      metodo_pago: 'Pago Movil',
+      referencia: '',
+      observaciones: '',
+    });
     setShowAbonoModal(true);
   };
 
-  const handleRegistrarAbono = async () => {
-    const montoNum = parseFloat(String(abonoMonto).replace(',', '.'));
-    if (!Number.isFinite(montoNum) || montoNum <= 0) {
-      Alert.alert('Monto inválido', 'Ingresa un monto mayor a 0.');
-      return;
-    }
+  const handleRegistrarAbono = abonoForm.handleSubmit(async (data) => {
     setSaving(true);
     try {
+      const montoNum = Number(data.monto);
+      const monedaPago = (data.moneda as MonedaPago) || 'USD';
       await registrarPagoMutation.mutateAsync({
         pedidoId,
         payload: {
           monto: montoNum,
-          moneda: abonoMoneda,
-          metodo_pago: abonoMetodo,
-          referencia: abonoReferencia.trim() || undefined,
-          observaciones: abonoObs.trim() || undefined,
+          moneda: monedaPago,
+          metodo_pago: data.metodo_pago,
+          referencia: data.referencia?.trim() || undefined,
+          observaciones: data.observaciones?.trim() || undefined,
         },
       });
       setShowAbonoModal(false);
       await Promise.all([refetch(), refetchPagos()]);
-      Alert.alert(
-        'Abono Registrado',
-        `Se registró ${formatMontoMoneda(montoNum, abonoMoneda)} (${abonoMetodo}).`,
+      showToast(
+        `Abono registrado: ${formatMontoMoneda(montoNum, monedaPago)} (${data.metodo_pago}).`,
+        'success',
       );
     } catch (err) {
-      Alert.alert('No se pudo registrar el abono', getErrorMessage(err, 'Error al guardar el pago'));
+      showToast(getErrorMessage(err, 'Error al guardar el pago'), 'error');
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   const handleReciboWhatsApp = async () => {
     const clienteNombre = `${pedido.Cliente?.nombre || 'Cliente General'} ${pedido.Cliente?.apellido || ''}`.trim();
@@ -396,20 +436,22 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
     try {
       await Linking.openURL(url);
     } catch {
-      Alert.alert('WhatsApp no disponible', 'No se pudo abrir WhatsApp en este dispositivo.');
+      showToast('No se pudo abrir WhatsApp en este dispositivo.', 'error');
     }
   };
 
   const abrirModalCancelar = () => {
-    setCancelMotivo('');
-    setReintegrarInv(puedeReintegrar);
+    cancelForm.reset({
+      motivo: '',
+      reintegrar_inventario: puedeReintegrar,
+    });
     setShowCancelarModal(true);
   };
 
-  const handleCancelarPedido = async () => {
-    const motivoLimpio = cancelMotivo.trim();
+  const handleCancelarPedido = cancelForm.handleSubmit(async (data) => {
+    const motivoLimpio = (data.motivo || '').trim();
     if (!motivoLimpio) {
-      Alert.alert('Motivo requerido', 'Indica el motivo de la cancelación.');
+      showToast('Indica el motivo de la cancelación.', 'error');
       return;
     }
     setSaving(true);
@@ -417,7 +459,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
       const res = await cancelarPedidoMutation.mutateAsync({
         pedidoId,
         payload: {
-          reintegrar_inventario: puedeReintegrar ? reintegrarInv : false,
+          reintegrar_inventario: puedeReintegrar ? Boolean(data.reintegrar_inventario) : false,
           motivo: motivoLimpio,
         },
       });
@@ -427,18 +469,18 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
       };
       setShowCancelarModal(false);
       await Promise.all([refetch(), refetchPagos()]);
-      Alert.alert(
-        'Pedido Cancelado',
+      showToast(
         payload.reintegrado
           ? `Pedido cancelado y stock reintegrado (${payload.lotes_afectados ?? 0} lotes).`
           : 'El pedido ha sido cancelado correctamente.',
+        'success',
       );
     } catch (err) {
-      Alert.alert('No se pudo cancelar', getErrorMessage(err, 'Error al cancelar el pedido'));
+      showToast(getErrorMessage(err, 'Error al cancelar el pedido'), 'error');
     } finally {
       setSaving(false);
     }
-  };
+  });
 
   return (
     <ScreenWrapper>
@@ -452,7 +494,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.orderId}>Pedido #{pedido.id_pedido}</Text>
@@ -480,7 +522,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         {/* Stepper 4 pasos o banner Cancelado */}
         {esCancelado ? (
           <View style={styles.cancelledBanner}>
-            <MaterialIcons name="cancel" size={22} color={colors.onErrorContainer} />
+            <Icon icon={XCircle} size={22} color={colors.onErrorContainer} />
             <View style={{ flex: 1 }}>
               <Text style={styles.cancelledTitle}>Pedido Cancelado</Text>
               <Text style={styles.cancelledSub}>
@@ -524,8 +566,8 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
                           !isReached && styles.stepCircleIdle,
                         ]}
                       >
-                        <MaterialIcons
-                          name={isDone ? 'check' : STEP_ICONS[step]}
+                        <Icon
+                          icon={isDone ? Check : STEP_ICONS[step]}
                           size={15}
                           color={
                             isDone
@@ -573,7 +615,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
               disabled={saving}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="sync-alt" size={18} color={colors.onPrimaryContainer} />
+              <Icon icon={RefreshCw} size={18} color={colors.onPrimaryContainer} />
               <Text style={styles.quickActionNextText}>Pasar a {nextEstado}</Text>
             </TouchableOpacity>
           ) : null}
@@ -585,12 +627,12 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
               disabled={saving}
               activeOpacity={0.7}
             >
-              <MaterialIcons name="done-all" size={18} color={colors.onTertiary} />
+              <Icon icon={CheckCheck} size={18} color={colors.onTertiary} />
               <Text style={styles.quickActionPayText}>Marcar Pagado</Text>
             </TouchableOpacity>
           ) : !esCancelado && esPagado ? (
             <View style={styles.paidBadgeBox}>
-              <MaterialIcons name="check-circle" size={17} color={colors.tertiary} />
+              <Icon icon={CheckCircle2} size={17} color={colors.tertiary} />
               <Text style={styles.paidBadgeText}>Totalmente Pagado</Text>
             </View>
           ) : null}
@@ -602,7 +644,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Enviar recibo por WhatsApp"
           >
-            <MaterialIcons name="chat" size={18} color={colors.tertiary} />
+            <Icon icon={MessageCircle} size={18} color={colors.tertiary} />
             <Text style={styles.quickActionWaText}>Recibo WhatsApp</Text>
           </TouchableOpacity>
 
@@ -615,7 +657,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
               accessibilityRole="button"
               accessibilityLabel="Cancelar Pedido"
             >
-              <MaterialIcons name="cancel" size={18} color={colors.onErrorContainer} />
+              <Icon icon={XCircle} size={18} color={colors.onErrorContainer} />
               <Text style={styles.quickActionCancelText}>Cancelar Pedido</Text>
             </TouchableOpacity>
           ) : null}
@@ -624,7 +666,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         {/* Tarjeta de Cliente */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="person" size={18} color={colors.primary} />
+            <Icon icon={User} size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Información del Cliente</Text>
           </View>
           <View style={styles.clientDetailRow}>
@@ -636,13 +678,13 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             ) : null}
             {pedido.Cliente?.telefono ? (
               <View style={styles.phoneRow}>
-                <MaterialIcons name="phone" size={14} color={colors.primary} />
+                <Icon icon={Phone} size={14} color={colors.primary} />
                 <Text style={styles.clientMeta}>{pedido.Cliente.telefono}</Text>
               </View>
             ) : null}
             {pedido.es_delivery ? (
               <View style={styles.deliveryBadge}>
-                <MaterialIcons name="delivery-dining" size={16} color={colors.primary} />
+                <Icon icon={Truck} size={16} color={colors.primary} />
                 <Text style={styles.deliveryText}>
                   Delivery: {pedido.direccion_delivery || 'Dirección indicada al cliente'}
                 </Text>
@@ -654,7 +696,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         {/* Balance de Pago */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="payments" size={18} color={colors.primary} />
+            <Icon icon={Banknote} size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Balance de Pago</Text>
           </View>
           <View style={styles.paymentGrid}>
@@ -724,7 +766,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         <Card style={styles.card}>
           <View style={styles.abonosHeader}>
             <View style={styles.abonosTitleRow}>
-              <MaterialIcons name="receipt-long" size={18} color={colors.primary} />
+              <Icon icon={ReceiptText} size={18} color={colors.primary} />
               <Text style={styles.cardTitle}>Historial de Abonos ({pagos.length})</Text>
             </View>
             {!esPagado && !esCancelado && puedeCobrarPedido ? (
@@ -736,7 +778,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
                 accessibilityRole="button"
                 accessibilityLabel="Registrar Abono"
               >
-                <MaterialIcons name="add" size={16} color={colors.onPrimaryContainer} />
+                <Icon icon={Plus} size={16} color={colors.onPrimaryContainer} />
                 <Text style={styles.addAbonoBtnText}>Registrar Abono</Text>
               </TouchableOpacity>
             ) : null}
@@ -783,7 +825,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         {/* Recetas del Pedido */}
         <Card style={styles.card}>
           <View style={styles.cardHeader}>
-            <MaterialIcons name="bakery-dining" size={18} color={colors.primary} />
+            <Icon icon={Wheat} size={18} color={colors.primary} />
             <Text style={styles.cardTitle}>Recetas Solicitadas ({detalles.length})</Text>
           </View>
 
@@ -827,7 +869,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         title="Stock Insuficiente (FIFO)"
       >
         <View style={styles.stockErrorRow}>
-          <MaterialIcons name="warning-amber" size={24} color={colors.error} />
+          <Icon icon={AlertTriangle} size={24} color={colors.error} />
           <Text style={styles.stockErrorDesc}>
             {stockError?.nombre
               ? `No es posible pasar a "En Cocina" porque falta stock del ingrediente:\n\n• ${stockError.nombre}\nRequerido: ${stockError.requerido}\nDisponible: ${stockError.disponible}`
@@ -842,17 +884,18 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         />
       </CenterModal>
 
-      {/* SheetModal: Registrar Abono Multi-moneda */}
-      <SheetModal
+      {/* Sheet: Registrar Abono Multi-moneda */}
+      <Sheet
         visible={showAbonoModal}
         onClose={() => !saving && setShowAbonoModal(false)}
         title="Registrar Abono"
+        scrollable
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <Input
+        <View>
+          <FormInput
+            control={abonoForm.control}
+            name="monto"
             label={`Monto (${abonoMoneda})`}
-            value={abonoMonto}
-            onChangeText={setAbonoMonto}
             placeholder="0.00"
             keyboardType="decimal-pad"
           />
@@ -865,7 +908,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
                 <TouchableOpacity
                   key={m}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setAbonoMoneda(m)}
+                  onPress={() => abonoForm.setValue('moneda', m)}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
@@ -884,7 +927,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
                 <TouchableOpacity
                   key={met}
                   style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setAbonoMetodo(met)}
+                  onPress={() => abonoForm.setValue('metodo_pago', met)}
                   activeOpacity={0.7}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
@@ -895,17 +938,17 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
             })}
           </View>
 
-          <Input
+          <FormInput
+            control={abonoForm.control}
+            name="referencia"
             label="Referencia (opcional)"
-            value={abonoReferencia}
-            onChangeText={setAbonoReferencia}
             placeholder="Ej. 00123456"
           />
 
-          <Input
+          <FormInput
+            control={abonoForm.control}
+            name="observaciones"
             label="Observaciones (opcional)"
-            value={abonoObs}
-            onChangeText={setAbonoObs}
             placeholder="Nota del pago..."
           />
 
@@ -922,23 +965,25 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
               variant="primary"
               onPress={handleRegistrarAbono}
               loading={saving}
+              disabled={saving}
               style={{ flex: 1 }}
             />
           </View>
-        </ScrollView>
-      </SheetModal>
+        </View>
+      </Sheet>
 
-      {/* SheetModal: Cancelar Pedido */}
-      <SheetModal
+      {/* Sheet: Cancelar Pedido */}
+      <Sheet
         visible={showCancelarModal}
         onClose={() => !saving && setShowCancelarModal(false)}
         title={`Cancelar Pedido #${pedido.id_pedido}`}
+        scrollable
       >
-        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-          <Input
+        <View>
+          <FormInput
+            control={cancelForm.control}
+            name="motivo"
             label="Motivo de cancelación"
-            value={cancelMotivo}
-            onChangeText={setCancelMotivo}
             placeholder="Ej. Cliente reprogramó entrega..."
             multiline
             autoCapitalize="sentences"
@@ -947,13 +992,13 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
           {puedeReintegrar ? (
             <TouchableOpacity
               style={styles.checkRow}
-              onPress={() => setReintegrarInv((prev) => !prev)}
+              onPress={() => cancelForm.setValue('reintegrar_inventario', !reintegrarInv)}
               activeOpacity={0.7}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: reintegrarInv }}
             >
-              <MaterialIcons
-                name={reintegrarInv ? 'check-box' : 'check-box-outline-blank'}
+              <Icon
+                icon={reintegrarInv ? CheckSquare : Square}
                 size={24}
                 color={reintegrarInv ? colors.primary : colors.outline}
               />
@@ -987,8 +1032,8 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
               </Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-      </SheetModal>
+        </View>
+      </Sheet>
     </ScreenWrapper>
   );
 };

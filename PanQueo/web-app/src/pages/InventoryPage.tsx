@@ -1,4 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  ingredienteCreateSchema,
+  ingredienteUpdateSchema,
+  loteCreateSchema,
+  type IngredienteCreateInput,
+  type IngredienteUpdateInput,
+  type LoteCreateInput,
+} from '@panqueo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
@@ -12,11 +22,15 @@ import {
 import { apiFetch, ApiError, fechaLocalYMD } from '../lib/api';
 import type { AlertasResponse, Ingrediente, MovimientoInventario } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
+import { useCurrency } from '../context/CurrencyContext';
 import { useToast } from '../context/ToastContext';
 import { Drawer } from '../components/ui/Drawer';
+import { ExportButtons } from '../components/ui/ExportButtons';
+import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { formatOriginalCurrency } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge, type BadgeTone } from '../components/ui/StateViews';
+import { type ExportTablePayload } from '../lib/export';
 
 type InventoryFilter = 'all' | 'low' | 'out' | 'expiring';
 
@@ -30,6 +44,7 @@ const MOV_META: Record<string, { label: string; tone: BadgeTone }> = {
 
 export function InventoryPage() {
   const { esAdminODev, puedeGestionarCatalogo } = useAuth();
+  const { tasaTrabajo, monedaTrabajo } = useCurrency();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
@@ -42,26 +57,35 @@ export function InventoryPage() {
   const [lotModalOpen, setLotModalOpen] = useState(false);
   const [ingModalOpen, setIngModalOpen] = useState(false);
 
-  // Lot Form
-  const [lotIngId, setLotIngId] = useState('');
-  const [lotQty, setLotQty] = useState('');
-  const [lotEntry, setLotEntry] = useState(fechaLocalYMD());
-  const [lotExpiry, setLotExpiry] = useState('');
-  const [lotPrice, setLotPrice] = useState('');
-  const [lotCoin, setLotCoin] = useState<'USD' | 'Bs'>('USD');
-
   // Edit Ingredient inside Drawer
   const [editIngOpen, setEditIngOpen] = useState(false);
-  const [editIngName, setEditIngName] = useState('');
-  const [editIngUnit, setEditIngUnit] = useState('');
-  const [editIngMin, setEditIngMin] = useState('');
-  const [editIngCategory, setEditIngCategory] = useState('');
 
-  // New Ingredient Form
-  const [ingName, setIngName] = useState('');
-  const [ingUnit, setIngUnit] = useState('');
-  const [ingMin, setIngMin] = useState('');
-  const [ingCategory, setIngCategory] = useState('');
+  const lotForm = useForm<LoteCreateInput>({
+    resolver: zodResolver(loteCreateSchema) as Resolver<LoteCreateInput>,
+    defaultValues: {
+      id_ingrediente: 0,
+      cantidad_actual: '' as unknown as number,
+      fecha_ingreso: fechaLocalYMD(),
+      fecha_venc: '',
+      precio_compra_unitario: '' as unknown as number | null,
+      moneda: 'USD',
+    },
+  });
+
+  const editIngForm = useForm<IngredienteUpdateInput>({
+    resolver: zodResolver(ingredienteUpdateSchema) as Resolver<IngredienteUpdateInput>,
+    defaultValues: { nombre_ing: '', unidad_medida: '', stock_minimo: 0, categoria: '' },
+  });
+
+  const ingForm = useForm<IngredienteCreateInput>({
+    resolver: zodResolver(ingredienteCreateSchema) as Resolver<IngredienteCreateInput>,
+    defaultValues: {
+      nombre_ing: '',
+      unidad_medida: '',
+      stock_minimo: '' as unknown as number,
+      categoria: '',
+    },
+  });
 
   const ingredientesQuery = useQuery({
     queryKey: ['ingredientes'],
@@ -128,28 +152,30 @@ export function InventoryPage() {
   });
 
   const createLotMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (data: LoteCreateInput) => {
       return apiFetch('/inventario/lotes', {
         method: 'POST',
         body: JSON.stringify({
-          id_ingrediente: Number(lotIngId),
-          cantidad_actual: parseFloat(lotQty),
-          fecha_ingreso: lotEntry,
-          fecha_venc: lotExpiry,
-          precio_compra_unitario:
-            lotPrice.trim() !== '' && Number.isFinite(parseFloat(lotPrice)) && parseFloat(lotPrice) >= 0
-              ? parseFloat(lotPrice)
-              : null,
-          moneda: lotCoin,
+          id_ingrediente: data.id_ingrediente,
+          cantidad_actual: data.cantidad_actual,
+          fecha_ingreso: data.fecha_ingreso,
+          fecha_venc: data.fecha_venc,
+          precio_compra_unitario: data.precio_compra_unitario ?? null,
+          moneda: data.moneda ?? 'USD',
         }),
       });
     },
     onSuccess: () => {
       showToast('Lote registrado (trazabilidad FEFO)', 'success');
       setLotModalOpen(false);
-      setLotQty('');
-      setLotExpiry('');
-      setLotPrice('');
+      lotForm.reset({
+        id_ingrediente: 0,
+        cantidad_actual: '' as unknown as number,
+        fecha_ingreso: fechaLocalYMD(),
+        fecha_venc: '',
+        precio_compra_unitario: '' as unknown as number | null,
+        moneda: 'USD',
+      });
       void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       void queryClient.invalidateQueries({ queryKey: ['alertas'] });
       if (selectedIngId) {
@@ -162,14 +188,14 @@ export function InventoryPage() {
   });
 
   const updateIngMutation = useMutation({
-    mutationFn: async (id: number) => {
+    mutationFn: async ({ id, data }: { id: number; data: IngredienteUpdateInput }) => {
       return apiFetch(`/inventario/ingredientes/${id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          nombre_ing: editIngName.trim(),
-          unidad_medida: editIngUnit.trim(),
-          stock_minimo: parseFloat(editIngMin) || 0,
-          categoria: editIngCategory.trim() || null,
+          nombre_ing: data.nombre_ing?.trim(),
+          unidad_medida: data.unidad_medida?.trim(),
+          stock_minimo: data.stock_minimo ?? 0,
+          categoria: data.categoria?.trim() || null,
         }),
       });
     },
@@ -186,24 +212,21 @@ export function InventoryPage() {
   });
 
   const createIngMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (data: IngredienteCreateInput) => {
       return apiFetch('/inventario/ingredientes', {
         method: 'POST',
         body: JSON.stringify({
-          nombre_ing: ingName.trim(),
-          unidad_medida: ingUnit.trim(),
-          stock_minimo: parseFloat(ingMin) || 0,
-          categoria: ingCategory.trim() || null,
+          nombre_ing: data.nombre_ing.trim(),
+          unidad_medida: data.unidad_medida.trim(),
+          stock_minimo: data.stock_minimo ?? 0,
+          categoria: data.categoria?.trim() || null,
         }),
       });
     },
     onSuccess: () => {
       showToast('Ingrediente creado correctamente', 'success');
       setIngModalOpen(false);
-      setIngName('');
-      setIngUnit('');
-      setIngMin('');
-      setIngCategory('');
+      ingForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       void queryClient.invalidateQueries({ queryKey: ['alertas'] });
     },
@@ -254,32 +277,31 @@ export function InventoryPage() {
   }, [ingredientesQuery.data, alertasQuery.data, search, filter]);
 
   const openLotModal = () => {
-    const firstId = ingredientesQuery.data?.[0]?.id_ingrediente;
-    if (!lotIngId && firstId) setLotIngId(String(firstId));
-    setLotEntry(fechaLocalYMD());
-    setLotCoin('USD');
+    const firstId = ingredientesQuery.data?.[0]?.id_ingrediente ?? 0;
+    lotForm.reset({
+      id_ingrediente: firstId,
+      cantidad_actual: '' as unknown as number,
+      fecha_ingreso: fechaLocalYMD(),
+      fecha_venc: '',
+      precio_compra_unitario: '' as unknown as number | null,
+      moneda: 'USD',
+    });
     setLotModalOpen(true);
   };
 
-  const handleLotSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const qty = parseFloat(lotQty);
-    if (!lotIngId) return showToast('Selecciona un ingrediente', 'error');
-    if (!qty || qty <= 0) return showToast('Ingresa una cantidad válida', 'error');
-    if (!lotEntry || !lotExpiry) return showToast('Indica fechas de ingreso y vencimiento', 'error');
-    if (lotExpiry < lotEntry) {
-      return showToast('La fecha de vencimiento no puede ser anterior al ingreso', 'error');
+  const handleLotSubmit = lotForm.handleSubmit((data) => {
+    if (data.fecha_venc < data.fecha_ingreso) {
+      lotForm.setError('fecha_venc', {
+        message: 'La fecha de vencimiento no puede ser anterior al ingreso',
+      });
+      return;
     }
-    createLotMutation.mutate();
-  };
+    createLotMutation.mutate(data);
+  });
 
-  const handleIngSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!ingName.trim() || !ingUnit.trim()) {
-      return showToast('El nombre y la unidad de medida son obligatorios', 'error');
-    }
-    createIngMutation.mutate();
-  };
+  const handleIngSubmit = ingForm.handleSubmit((data) => {
+    createIngMutation.mutate(data);
+  });
 
   const filterChips: { id: InventoryFilter; label: string }[] = [
     { id: 'all', label: 'Todos' },
@@ -291,6 +313,37 @@ export function InventoryPage() {
   const detailIng = detailQuery.data?.ingrediente;
   const detailLotes = detailIng?.LoteIngredientes ?? [];
   const detailMovs = detailQuery.data?.movimientos ?? [];
+
+  const buildInventoryExportPayload = (): ExportTablePayload => ({
+    title: 'Inventario de Ingredientes',
+    subtitle: `Filtro: ${filter} · ${filteredItems.length} ingrediente(s)`,
+    filename: `panqueo-inventario-${fechaLocalYMD()}`,
+    tasaBcv: tasaTrabajo,
+    monedaBase: monedaTrabajo,
+    columns: [
+      { header: 'ID', key: 'id', align: 'left' },
+      { header: 'Ingrediente', key: 'nombre', align: 'left' },
+      { header: 'Categoría', key: 'categoria', align: 'left' },
+      { header: 'Unidad', key: 'unidad', align: 'center' },
+      { header: 'Stock Actual', key: 'stock', align: 'right' },
+      { header: 'Stock Mínimo', key: 'minimo', align: 'right' },
+      { header: 'Estado', key: 'estado', align: 'left' },
+    ],
+    rows: filteredItems.map((i) => {
+      const stock = parseFloat(String(i.stock_actual ?? 0));
+      const min = parseFloat(String(i.stock_minimo ?? 0));
+      const estado = stock <= 0 ? 'Sin stock' : min > 0 && stock <= min ? 'Stock bajo' : 'OK';
+      return {
+        id: `#${i.id_ingrediente}`,
+        nombre: i.nombre_ing,
+        categoria: i.categoria || '—',
+        unidad: i.unidad_medida,
+        stock,
+        minimo: min,
+        estado,
+      };
+    }),
+  });
 
   return (
     <div className="space-y-4 pq-enter">
@@ -329,26 +382,29 @@ export function InventoryPage() {
           </div>
         </div>
 
-        {puedeGestionarCatalogo && (
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setIngModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] text-xs font-bold hover:border-[var(--pq-border-strong)] transition"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              Nuevo Ingrediente
-            </button>
-            <button
-              type="button"
-              onClick={openLotModal}
-              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] text-xs font-bold shadow-sm hover:brightness-95 transition"
-            >
-              <PackagePlus className="w-4 h-4" aria-hidden="true" />
-              Registrar Lote
-            </button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <ExportButtons buildPayload={buildInventoryExportPayload} disabled={filteredItems.length === 0} />
+          {puedeGestionarCatalogo && (
+            <>
+              <button
+                type="button"
+                onClick={() => setIngModalOpen(true)}
+                className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] text-xs font-bold hover:border-[var(--pq-border-strong)] transition"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                Nuevo Ingrediente
+              </button>
+              <button
+                type="button"
+                onClick={openLotModal}
+                className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] text-xs font-bold shadow-sm hover:brightness-95 transition"
+              >
+                <PackagePlus className="w-4 h-4" aria-hidden="true" />
+                Registrar Lote
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Cards */}
@@ -488,10 +544,12 @@ export function InventoryPage() {
                     type="button"
                     onClick={() => {
                       if (!editIngOpen) {
-                        setEditIngName(detailIng.nombre_ing || '');
-                        setEditIngUnit(detailIng.unidad_medida || '');
-                        setEditIngMin(String(parseFloat(String(detailIng.stock_minimo ?? 0))));
-                        setEditIngCategory(detailIng.categoria || '');
+                        editIngForm.reset({
+                          nombre_ing: detailIng.nombre_ing || '',
+                          unidad_medida: detailIng.unidad_medida || '',
+                          stock_minimo: parseFloat(String(detailIng.stock_minimo ?? 0)),
+                          categoria: detailIng.categoria || '',
+                        });
                       }
                       setEditIngOpen((v) => !v);
                     }}
@@ -503,54 +561,62 @@ export function InventoryPage() {
 
                 {editIngOpen && (
                   <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!editIngName.trim() || !editIngUnit.trim()) {
-                        return showToast('Nombre y unidad son obligatorios', 'error');
-                      }
-                      updateIngMutation.mutate(detailIng.id_ingrediente);
-                    }}
+                    onSubmit={editIngForm.handleSubmit((data) => {
+                      updateIngMutation.mutate({ id: detailIng.id_ingrediente, data });
+                    })}
+                    noValidate
                     className="space-y-2.5 pt-2 border-t border-[var(--pq-border)]"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="text"
-                        required
-                        value={editIngName}
-                        onChange={(e) => setEditIngName(e.target.value)}
-                        placeholder="Nombre"
-                        aria-label="Nombre del ingrediente"
-                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        required
-                        value={editIngUnit}
-                        onChange={(e) => setEditIngUnit(e.target.value)}
-                        placeholder="Unidad"
-                        aria-label="Unidad de medida"
-                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Nombre"
+                          aria-label="Nombre del ingrediente"
+                          aria-invalid={Boolean(editIngForm.formState.errors.nombre_ing)}
+                          aria-describedby={editIngForm.formState.errors.nombre_ing ? 'edit-ing-name-err' : undefined}
+                          {...editIngForm.register('nombre_ing')}
+                          className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                        />
+                        <FieldError id="edit-ing-name-err" message={editIngForm.formState.errors.nombre_ing?.message} />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Unidad"
+                          aria-label="Unidad de medida"
+                          aria-invalid={Boolean(editIngForm.formState.errors.unidad_medida)}
+                          aria-describedby={editIngForm.formState.errors.unidad_medida ? 'edit-ing-unit-err' : undefined}
+                          {...editIngForm.register('unidad_medida')}
+                          className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                        />
+                        <FieldError id="edit-ing-unit-err" message={editIngForm.formState.errors.unidad_medida?.message} />
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={editIngMin}
-                        onChange={(e) => setEditIngMin(e.target.value)}
-                        placeholder="Stock mínimo"
-                        aria-label="Stock mínimo"
-                        className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
-                      />
-                      <input
-                        type="text"
-                        value={editIngCategory}
-                        onChange={(e) => setEditIngCategory(e.target.value)}
-                        placeholder="Categoría (opcional)"
-                        aria-label="Categoría"
-                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
-                      />
+                      <div>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          placeholder="Stock mínimo"
+                          aria-label="Stock mínimo"
+                          aria-invalid={Boolean(editIngForm.formState.errors.stock_minimo)}
+                          aria-describedby={editIngForm.formState.errors.stock_minimo ? 'edit-ing-min-err' : undefined}
+                          {...editIngForm.register('stock_minimo')}
+                          className="pq-num w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                        />
+                        <FieldError id="edit-ing-min-err" message={editIngForm.formState.errors.stock_minimo?.message} />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          placeholder="Categoría (opcional)"
+                          aria-label="Categoría"
+                          {...editIngForm.register('categoria')}
+                          className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs"
+                        />
+                      </div>
                     </div>
                     <button
                       type="submit"
@@ -713,24 +779,26 @@ export function InventoryPage() {
         title="Registrar Lote"
         subtitle="Ingresa un nuevo lote con fecha de vencimiento para trazabilidad FEFO."
       >
-        <form onSubmit={handleLotSubmit} className="space-y-3.5">
+        <form onSubmit={handleLotSubmit} noValidate className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="lot-ing">
               Ingrediente *
             </label>
             <select
               id="lot-ing"
-              value={lotIngId}
-              onChange={(e) => setLotIngId(e.target.value)}
+              aria-invalid={Boolean(lotForm.formState.errors.id_ingrediente)}
+              aria-describedby={lotForm.formState.errors.id_ingrediente ? 'lot-ing-err' : undefined}
+              {...lotForm.register('id_ingrediente')}
               className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             >
-              <option value="">Selecciona un ingrediente...</option>
+              <option value="0">Selecciona un ingrediente...</option>
               {(ingredientesQuery.data ?? []).map((ing) => (
                 <option key={ing.id_ingrediente} value={ing.id_ingrediente}>
                   {ing.nombre_ing} ({ing.unidad_medida})
                 </option>
               ))}
             </select>
+            <FieldError id="lot-ing-err" message={lotForm.formState.errors.id_ingrediente?.message} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -742,11 +810,12 @@ export function InventoryPage() {
                 type="number"
                 step="0.01"
                 min="0.01"
-                required
-                value={lotQty}
-                onChange={(e) => setLotQty(e.target.value)}
+                aria-invalid={Boolean(lotForm.formState.errors.cantidad_actual)}
+                aria-describedby={lotForm.formState.errors.cantidad_actual ? 'lot-qty-err' : undefined}
+                {...lotForm.register('cantidad_actual')}
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="lot-qty-err" message={lotForm.formState.errors.cantidad_actual?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="lot-coin">
@@ -754,8 +823,7 @@ export function InventoryPage() {
               </label>
               <select
                 id="lot-coin"
-                value={lotCoin}
-                onChange={(e) => setLotCoin(e.target.value as 'USD' | 'Bs')}
+                {...lotForm.register('moneda')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               >
                 <option value="USD">USD ($)</option>
@@ -771,11 +839,12 @@ export function InventoryPage() {
               <input
                 id="lot-entry"
                 type="date"
-                required
-                value={lotEntry}
-                onChange={(e) => setLotEntry(e.target.value)}
+                aria-invalid={Boolean(lotForm.formState.errors.fecha_ingreso)}
+                aria-describedby={lotForm.formState.errors.fecha_ingreso ? 'lot-entry-err' : undefined}
+                {...lotForm.register('fecha_ingreso')}
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="lot-entry-err" message={lotForm.formState.errors.fecha_ingreso?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="lot-expiry">
@@ -784,11 +853,12 @@ export function InventoryPage() {
               <input
                 id="lot-expiry"
                 type="date"
-                required
-                value={lotExpiry}
-                onChange={(e) => setLotExpiry(e.target.value)}
+                aria-invalid={Boolean(lotForm.formState.errors.fecha_venc)}
+                aria-describedby={lotForm.formState.errors.fecha_venc ? 'lot-expiry-err' : undefined}
+                {...lotForm.register('fecha_venc')}
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="lot-expiry-err" message={lotForm.formState.errors.fecha_venc?.message} />
             </div>
           </div>
           <div>
@@ -800,11 +870,13 @@ export function InventoryPage() {
               type="number"
               step="0.01"
               min="0"
-              value={lotPrice}
-              onChange={(e) => setLotPrice(e.target.value)}
+              aria-invalid={Boolean(lotForm.formState.errors.precio_compra_unitario)}
+              aria-describedby={lotForm.formState.errors.precio_compra_unitario ? 'lot-price-err' : undefined}
+              {...lotForm.register('precio_compra_unitario')}
               placeholder="0.00"
               className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />
+            <FieldError id="lot-price-err" message={lotForm.formState.errors.precio_compra_unitario?.message} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -832,7 +904,7 @@ export function InventoryPage() {
         title="Nuevo Ingrediente"
         subtitle="Agrega un insumo al catálogo de inventario."
       >
-        <form onSubmit={handleIngSubmit} className="space-y-3.5">
+        <form onSubmit={handleIngSubmit} noValidate className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="ni-nombre">
               Nombre del ingrediente *
@@ -840,12 +912,13 @@ export function InventoryPage() {
             <input
               id="ni-nombre"
               type="text"
-              required
-              value={ingName}
-              onChange={(e) => setIngName(e.target.value)}
+              aria-invalid={Boolean(ingForm.formState.errors.nombre_ing)}
+              aria-describedby={ingForm.formState.errors.nombre_ing ? 'ni-nombre-err' : undefined}
+              {...ingForm.register('nombre_ing')}
               placeholder="Ej: Harina de trigo"
               className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />
+            <FieldError id="ni-nombre-err" message={ingForm.formState.errors.nombre_ing?.message} />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -855,12 +928,13 @@ export function InventoryPage() {
               <input
                 id="ni-unidad"
                 type="text"
-                required
-                value={ingUnit}
-                onChange={(e) => setIngUnit(e.target.value)}
+                aria-invalid={Boolean(ingForm.formState.errors.unidad_medida)}
+                aria-describedby={ingForm.formState.errors.unidad_medida ? 'ni-unidad-err' : undefined}
+                {...ingForm.register('unidad_medida')}
                 placeholder="kg, g, ml, unidad"
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="ni-unidad-err" message={ingForm.formState.errors.unidad_medida?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="ni-minimo">
@@ -871,11 +945,13 @@ export function InventoryPage() {
                 type="number"
                 step="0.01"
                 min="0"
-                value={ingMin}
-                onChange={(e) => setIngMin(e.target.value)}
+                aria-invalid={Boolean(ingForm.formState.errors.stock_minimo)}
+                aria-describedby={ingForm.formState.errors.stock_minimo ? 'ni-minimo-err' : undefined}
+                {...ingForm.register('stock_minimo')}
                 placeholder="0"
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="ni-minimo-err" message={ingForm.formState.errors.stock_minimo?.message} />
             </div>
           </div>
           <div>
@@ -885,8 +961,7 @@ export function InventoryPage() {
             <input
               id="ni-cat"
               type="text"
-              value={ingCategory}
-              onChange={(e) => setIngCategory(e.target.value)}
+              {...ingForm.register('categoria')}
               placeholder="Secos, Lácteos, Empaque..."
               className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />

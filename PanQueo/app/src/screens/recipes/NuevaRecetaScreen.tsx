@@ -5,13 +5,15 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { useForm, type Resolver } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { recetaCreateSchema, type RecetaCreateInput } from "@panqueo/shared";
+import { ArrowLeft, X } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button, Input, Card } from "../../components/ui";
+import { Button, Input, Card, FormInput, Icon, useToast } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -61,6 +63,7 @@ export interface NuevaRecetaScreenProps {
 export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const recetaEditar: RecetaEditable | null = route?.params?.receta || null;
   const esEdicion = Boolean(recetaEditar?.id_receta);
@@ -70,24 +73,36 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
     ? rawIngredientes
     : rawIngredientes?.ingredientes || [];
   const { tasa } = useCurrency();
-  const [name, setName] = useState<string>("");
-  const [description, setDescription] = useState<string>("");
-  const [portions, setPortions] = useState<string>("");
-  const [precio, setPrecio] = useState<string>("");
+  const {
+    control,
+    handleSubmit,
+    getValues,
+    setValue,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<RecetaCreateInput>({
+    resolver: zodResolver(recetaCreateSchema) as Resolver<RecetaCreateInput>,
+    defaultValues: {
+      nombre_receta: "",
+      instrucciones: "",
+      rendimiento: "",
+      precio_sugerido: null,
+    },
+  });
   const [ingredients, setIngredients] = useState<RecetaIngredienteFormItem[]>([]);
   const [selectedIngredient, setSelectedIngredient] = useState<IngredienteRecetaPick | null>(null);
   const [quantity, setQuantity] = useState<string>("");
   const [showIngredientPicker, setShowIngredientPicker] = useState<boolean>(false);
-  const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
     if (recetaEditar) {
-      setName(recetaEditar.nombre_receta || "");
-      setDescription(recetaEditar.instrucciones || "");
-      setPortions(String(recetaEditar.rendimiento || ""));
-      setPrecio(
-        recetaEditar.precio_sugerido != null ? String(recetaEditar.precio_sugerido) : ""
-      );
+      reset({
+        nombre_receta: recetaEditar.nombre_receta || "",
+        instrucciones: recetaEditar.instrucciones || "",
+        rendimiento: String(recetaEditar.rendimiento || ""),
+        precio_sugerido:
+          recetaEditar.precio_sugerido != null ? Number(recetaEditar.precio_sugerido) : null,
+      });
       const ings: RecetaIngredienteFormItem[] = (recetaEditar.RecetaIngredientes || []).map((ri) => ({
         id_ingrediente: ri.id_ingrediente,
         nombre_ing: ri.Ingrediente?.nombre_ing || `Ingrediente #${ri.id_ingrediente}`,
@@ -96,12 +111,12 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
       }));
       setIngredients(ings);
     }
-  }, [recetaEditar]);
+  }, [recetaEditar, reset]);
 
   const addIngredient = () => {
     const qtyNum = parseFloat(quantity);
     if (!selectedIngredient || !Number.isFinite(qtyNum) || qtyNum <= 0) {
-      Alert.alert("Cantidad inválida", "Selecciona un ingrediente e ingresa una cantidad mayor a 0.");
+      showToast("Selecciona un ingrediente e ingresa una cantidad mayor a 0.", "error");
       return;
     }
     setIngredients([
@@ -157,43 +172,33 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
         }
       }
 
-      setPrecio(costo > 0 ? costo.toFixed(2) : "");
+      setValue("precio_sugerido", costo > 0 ? Number(costo.toFixed(2)) : null);
       if (faltaTasaParaBs) {
-        Alert.alert(
-          "Tasa BCV requerida",
-          "Hay lotes registrados en Bolívares. Sincroniza la tasa BCV para convertirlos a USD."
-        );
+        showToast("Hay lotes en Bolívares. Sincroniza la tasa BCV para convertirlos a USD.", "info");
       } else if (sinPrecio) {
-        Alert.alert(
-          "Costo calculado parcialmente",
-          "Se calcularon los ingredientes con precio (normalizados a USD). Registra precios de compra en los lotes para el resto."
-        );
+        showToast("Costo calculado parcialmente. Faltan precios de compra en algunos lotes.", "info");
       } else if (costo > 0) {
-        Alert.alert("Costo calculado", "El costo neto en USD se calculó desde los lotes recientes.");
+        showToast("Costo neto en USD calculado desde los lotes recientes.", "success");
       } else {
-        Alert.alert("Sin datos", "Registra precios de compra en los lotes para calcular el costo.");
+        showToast("Registra precios de compra en los lotes para calcular el costo.", "info");
       }
     } catch {
-      Alert.alert("Error", "No se pudo calcular el costo.");
+      showToast("No se pudo calcular el costo.", "error");
     }
   };
 
-  const handleSave = async () => {
-    if (!name.trim() || ingredients.length === 0) {
-      Alert.alert(
-        "Campos requeridos",
-        "Debes agregar un nombre y al menos un ingrediente",
-      );
+  const handleSave = handleSubmit(async (data) => {
+    if (ingredients.length === 0) {
+      showToast("Debes agregar al menos un ingrediente.", "error");
       return;
     }
 
-    setSaving(true);
     try {
       const payload = {
-        nombre_receta: name.trim(),
-        instrucciones: description.trim(),
-        rendimiento: portions || "1",
-        precio_sugerido: parseFloat(precio) || null,
+        nombre_receta: data.nombre_receta.trim(),
+        instrucciones: data.instrucciones?.trim() || "",
+        rendimiento: data.rendimiento || "1",
+        precio_sugerido: data.precio_sugerido != null ? Number(data.precio_sugerido) : null,
         ingredientes: ingredients.map((i) => ({
           id_ingrediente: i.id_ingrediente,
           cantidad_requerida: i.quantity,
@@ -206,17 +211,12 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
         await apiClient.post(ENDPOINTS.RECETAS, payload);
       }
 
-      Alert.alert(
-        esEdicion ? "Producto actualizado" : "Producto guardado",
-        `"${name}" se ${esEdicion ? "actualizó" : "creó"} exitosamente`,
-        [{ text: "OK", onPress: () => navigation.goBack() }],
-      );
+      showToast(`"${getValues("nombre_receta").trim()}" ${esEdicion ? "actualizado" : "creado"} exitosamente.`, "success");
+      navigation.goBack();
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "Hubo un error al guardar el producto");
-    } finally {
-      setSaving(false);
+      showToast(err?.message || "Hubo un error al guardar el producto", "error");
     }
-  };
+  });
 
   return (
     <ScreenWrapper>
@@ -237,22 +237,22 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
               accessibilityRole="button"
               accessibilityLabel="Volver"
             >
-              <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+              <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
             </TouchableOpacity>
             <Text style={styles.title}>{esEdicion ? "Editar Producto" : "Nuevo Producto"}</Text>
             <View style={styles.headerSpacer} />
           </View>
 
-          <Input
+          <FormInput
+            control={control}
+            name="nombre_receta"
             label="Nombre del producto"
-            value={name}
-            onChangeText={setName}
             placeholder="Ej: Pan de Jamón Tradicional"
           />
-          <Input
+          <FormInput
+            control={control}
+            name="instrucciones"
             label="Descripción / Procedimiento"
-            value={description}
-            onChangeText={setDescription}
             placeholder="Opcional: notas de horneado o preparación"
             multiline
           />
@@ -278,7 +278,7 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
                   accessibilityRole="button"
                   accessibilityLabel={`Quitar ${ing.nombre_ing}`}
                 >
-                  <MaterialIcons name="close" size={20} color={colors.error} />
+                  <Icon icon={X} size={20} color={colors.error} />
                 </TouchableOpacity>
               </View>
             </Card>
@@ -358,10 +358,10 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
           )}
 
           <Text style={styles.sectionTitle}>Rendimiento base</Text>
-          <Input
+          <FormInput
+            control={control}
+            name="rendimiento"
             label="Porciones estimadas por tanda"
-            value={portions}
-            onChangeText={setPortions}
             placeholder="Ej: 12"
             keyboardType="numeric"
           />
@@ -369,10 +369,10 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
           <Text style={styles.sectionTitle}>Costo neto del producto ($)</Text>
           <View style={styles.precioRow}>
             <View style={styles.precioInputWrap}>
-              <Input
+              <FormInput
+                control={control}
+                name="precio_sugerido"
                 label="Costo / precio USD"
-                value={precio}
-                onChangeText={setPrecio}
                 placeholder="0.00"
                 keyboardType="decimal-pad"
               />
@@ -393,14 +393,15 @@ export const NuevaRecetaScreen = ({ navigation, route }: NuevaRecetaScreenProps)
               title="Cancelar"
               variant="outline"
               onPress={() => navigation.goBack()}
-              disabled={saving}
+              disabled={isSubmitting}
               style={styles.flexBtn}
             />
             <Button
-              title={saving ? "Guardando..." : "Guardar Producto"}
+              title={isSubmitting ? "Guardando..." : "Guardar Producto"}
               variant="primary"
               onPress={handleSave}
-              disabled={saving}
+              loading={isSubmitting}
+              disabled={isSubmitting}
               style={styles.flexBtn}
             />
           </View>

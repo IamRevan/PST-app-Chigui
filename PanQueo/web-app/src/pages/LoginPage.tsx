@@ -1,38 +1,41 @@
 import React, { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { loginSchema, type LoginInput } from '@panqueo/shared';
 import { Eye, EyeOff, Lock, Mail, ShieldCheck, ArrowLeft, AlertCircle } from 'lucide-react';
+import { FieldError } from '../components/ui/FieldError';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
 
 export function LoginPage() {
   const { login, verifyMfa, cancelMfa, pendingMfaToken, authNotice, clearAuthNotice } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const [mfaSubmitting, setMfaSubmitting] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<LoginInput>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
+
+  const onLogin = handleSubmit(async (data) => {
     clearAuthNotice();
-    if (!email.trim() || !password) {
-      setError('Ingresa tu correo y contraseña.');
-      return;
-    }
     setError(null);
-    setSubmitting(true);
     try {
-      await login(email, password);
+      await login(data.email, data.password);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
       } else {
         setError('Error al iniciar sesión. Verifica tus credenciales.');
       }
-    } finally {
-      setSubmitting(false);
     }
-  };
+  });
 
   const handleMfa = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -41,7 +44,7 @@ export function LoginPage() {
       return;
     }
     setError(null);
-    setSubmitting(true);
+    setMfaSubmitting(true);
     try {
       await verifyMfa(mfaCode);
     } catch (err) {
@@ -54,7 +57,7 @@ export function LoginPage() {
         setError('No se pudo verificar el código.');
       }
     } finally {
-      setSubmitting(false);
+      setMfaSubmitting(false);
     }
   };
 
@@ -101,7 +104,7 @@ export function LoginPage() {
         )}
 
         {!pendingMfaToken ? (
-          <form onSubmit={handleLogin} className="space-y-4">
+          <form onSubmit={onLogin} noValidate className="space-y-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="login-email">
                 Correo electrónico
@@ -115,13 +118,14 @@ export function LoginPage() {
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? 'login-email-err' : undefined}
+                  {...register('email')}
                   placeholder="admin@panqueo.com"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
                 />
               </div>
+              <FieldError id="login-email-err" message={errors.email?.message} />
             </div>
 
             <div>
@@ -137,9 +141,9 @@ export function LoginPage() {
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={errors.password ? 'login-password-err' : undefined}
+                  {...register('password')}
                   placeholder="••••••••"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-10 text-sm text-[var(--pq-on-surface)]"
                 />
@@ -156,14 +160,15 @@ export function LoginPage() {
                   )}
                 </button>
               </div>
+              <FieldError id="login-password-err" message={errors.password?.message} />
             </div>
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={isSubmitting}
               className="w-full h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm shadow-sm hover:brightness-95 active:scale-[0.99] disabled:opacity-60 transition"
             >
-              {submitting ? 'Iniciando sesión...' : 'Iniciar sesión'}
+              {isSubmitting ? 'Iniciando sesión...' : 'Iniciar sesión'}
             </button>
           </form>
         ) : (
@@ -205,10 +210,10 @@ export function LoginPage() {
               </button>
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={mfaSubmitting}
                 className="flex-1 h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm hover:brightness-95 disabled:opacity-60 transition"
               >
-                {submitting ? 'Verificando...' : 'Verificar código'}
+                {mfaSubmitting ? 'Verificando...' : 'Verificar código'}
               </button>
             </div>
           </form>

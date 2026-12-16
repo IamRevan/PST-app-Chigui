@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, ComponentProps } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -6,14 +6,29 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
-  Alert,
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  Sun,
+  Moon,
+  ArrowLeft,
+  SlidersHorizontal,
+  Server,
+  CheckCircle2,
+  AlertCircle,
+  Wifi,
+  Banknote,
+  ChevronDown,
+  Check,
+  RefreshCw,
+  BellRing,
+  CircleDot,
+  Circle,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Card } from '../../components/ui';
-import { CenterModal, SheetModal } from '../../components/ui/Modal';
+import { Button, Card, Icon, Sheet, useToast } from '../../components/ui';
+import type { LucideIcon } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import { useCurrency } from '../../lib/currency';
@@ -23,7 +38,6 @@ import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 type ConnectionStatus = 'ok' | 'error' | null;
 type TasaBase = 'usd' | 'eur';
 type CurrencyMode = 'dual' | 'usd' | 'bs';
@@ -33,15 +47,15 @@ export interface ConfiguracionScreenProps {
   navigation: any;
 }
 
-const THEME_OPTIONS: Array<{ key: ThemeMode; label: string; icon: MaterialIconName }> = [
-  { key: 'light', label: 'Claro', icon: 'light-mode' },
-  { key: 'dark', label: 'Oscuro', icon: 'dark-mode' },
+const THEME_OPTIONS: Array<{ key: ThemeMode; label: string; icon: LucideIcon }> = [
+  { key: 'light', label: 'Claro', icon: Sun },
+  { key: 'dark', label: 'Oscuro', icon: Moon },
 ];
 
 export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) => {
   const { mode, isDark, colors, setMode } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
-  const [showSuccess, setShowSuccess] = useState<boolean>(false);
+  const { showToast } = useToast();
   const [apiUrl, setApiUrl] = useState<string>('');
   const [testingConnection, setTestingConnection] = useState<boolean>(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(null);
@@ -74,12 +88,12 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
     setSyncingTasa(true);
     try {
       const res = await sincronizarTasa();
-      Alert.alert(
-        'Tasas BCV actualizadas',
-        `USD: ${fmtTasa(res.usd)} Bs.\nEUR: ${fmtTasa(res.eur)} Bs.`,
+      showToast(
+        `Tasas BCV: USD ${fmtTasa(res.usd)} Bs. · EUR ${fmtTasa(res.eur)} Bs.`,
+        'success',
       );
     } catch (err: any) {
-      Alert.alert('No se pudo sincronizar', err?.message || 'Revisa la conexión con el BCV');
+      showToast(err?.message || 'Revisa la conexión con el BCV', 'error');
     } finally {
       setSyncingTasa(false);
     }
@@ -89,7 +103,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
     try {
       await setTasaBase(base);
     } catch (err: any) {
-      Alert.alert('Tasa no disponible', err?.message || 'Tasa no disponible');
+      showToast(err?.message || 'Tasa no disponible', 'error');
     }
   };
 
@@ -112,17 +126,14 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
       } as any);
       if (res.data?.status === 'success' || res.status === 200) {
         setConnectionStatus('ok');
-        Alert.alert('¡Conexión Exitosa!', `Servidor PanQueo respondiendo en: ${cleanUrl}`);
+        showToast(`Servidor PanQueo respondiendo en ${cleanUrl}`, 'success');
       } else {
         setConnectionStatus('error');
-        Alert.alert('Aviso', 'El servidor respondió pero con código inesperado.');
+        showToast('El servidor respondió con código inesperado.', 'info');
       }
     } catch (err: any) {
       setConnectionStatus('error');
-      Alert.alert(
-        'Fallo de Conexión',
-        `No se pudo conectar a ${apiUrl}.\nDetalle: ${err?.message || 'Sin respuesta'}`,
-      );
+      showToast(err?.message || `No se pudo conectar a ${apiUrl}`, 'error');
     } finally {
       setTestingConnection(false);
     }
@@ -140,9 +151,9 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
           tasaEurInput.trim() || null,
         );
       }
-      setShowSuccess(true);
+      showToast('Configuración guardada con éxito.', 'success');
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'No se pudo guardar la configuración');
+      showToast(err?.message || 'No se pudo guardar la configuración', 'error');
     }
   };
 
@@ -177,7 +188,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
               accessibilityRole="button"
               accessibilityLabel="Volver"
             >
-              <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+              <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
             </TouchableOpacity>
             <View style={styles.headerTextWrap}>
               <Text style={styles.title}>Configuración</Text>
@@ -188,7 +199,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
           <Card style={styles.card}>
             {/* Apariencia y Tema */}
             <View style={styles.sectionHeader}>
-              <MaterialIcons name="tune" size={20} color={colors.primary} />
+              <Icon icon={SlidersHorizontal} size={20} color={colors.primary} />
               <Text style={styles.sectionTitle}>Apariencia y Tema</Text>
             </View>
 
@@ -207,8 +218,8 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                       accessibilityLabel={`Tema ${opt.label}`}
                       accessibilityState={{ selected: active }}
                     >
-                      <MaterialIcons
-                        name={opt.icon}
+                      <Icon
+                        icon={opt.icon}
                         size={18}
                         color={active ? colors.metricText1 : colors.onSurfaceVariant}
                       />
@@ -223,7 +234,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
 
             {/* Servidor API Backend */}
             <View style={[styles.sectionHeader, { marginTop: spacing.sm }]}>
-              <MaterialIcons name="dns" size={20} color={colors.primary} />
+              <Icon icon={Server} size={20} color={colors.primary} />
               <Text style={styles.sectionTitle}>Conexión con el Servidor API</Text>
             </View>
 
@@ -249,13 +260,13 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                   onPress={handleTestConnection}
                   disabled={testingConnection}
                 >
-                  <MaterialIcons
-                    name={
+                  <Icon
+                    icon={
                       connectionStatus === 'ok'
-                        ? 'check-circle'
+                        ? CheckCircle2
                         : connectionStatus === 'error'
-                          ? 'error'
-                          : 'wifi'
+                          ? AlertCircle
+                          : Wifi
                     }
                     size={18}
                     color={
@@ -275,7 +286,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
 
             {/* Moneda y Tasa */}
             <View style={[styles.sectionHeader, { marginTop: spacing.sm }]}>
-              <MaterialIcons name="payments" size={20} color={colors.primary} />
+              <Icon icon={Banknote} size={20} color={colors.primary} />
               <Text style={styles.sectionTitle}>Bimoneda y Finanzas</Text>
             </View>
 
@@ -283,7 +294,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
               <Text style={styles.label}>Modo de Moneda Activo</Text>
               <TouchableOpacity style={styles.select} onPress={() => setShowCurrencyModal(true)}>
                 <Text style={styles.selectText}>{getCurrencyLabel()}</Text>
-                <MaterialIcons name="expand-more" size={20} color={colors.outline} />
+                <Icon icon={ChevronDown} size={20} color={colors.outline} />
               </TouchableOpacity>
             </View>
 
@@ -300,7 +311,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                 >
                   {tasaBase === 'usd' && (
                     <View style={styles.tasaBadge}>
-                      <MaterialIcons name="check" size={10} color={colors.onPrimary} />
+                      <Icon icon={Check} size={10} color={colors.onPrimary} />
                       <Text style={styles.tasaBadgeText}>EN USO</Text>
                     </View>
                   )}
@@ -315,7 +326,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                 >
                   {tasaBase === 'eur' && (
                     <View style={styles.tasaBadge}>
-                      <MaterialIcons name="check" size={10} color={colors.onPrimary} />
+                      <Icon icon={Check} size={10} color={colors.onPrimary} />
                       <Text style={styles.tasaBadgeText}>EN USO</Text>
                     </View>
                   )}
@@ -338,7 +349,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                 onPress={handleSincronizarTasa}
                 disabled={syncingTasa}
               >
-                <MaterialIcons name="sync" size={18} color={colors.onPrimary} />
+                <Icon icon={RefreshCw} size={18} color={colors.onPrimary} />
                 <Text style={styles.syncTasaBtnText}>
                   {syncingTasa ? 'Consultando BCV...' : 'Sincronizar ahora con el BCV'}
                 </Text>
@@ -373,7 +384,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
             </View>
 
             <View style={styles.infoNoteBox}>
-              <MaterialIcons name="notifications-active" size={18} color={colors.primary} />
+              <Icon icon={BellRing} size={18} color={colors.primary} />
               <Text style={styles.infoNoteText}>
                 Las alertas de stock bajo y vencimientos están disponibles en Notificaciones y en Inventario.
               </Text>
@@ -391,7 +402,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      <SheetModal
+      <Sheet
         visible={showCurrencyModal}
         onClose={() => setShowCurrencyModal(false)}
         title="Seleccionar Moneda"
@@ -407,8 +418,8 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
                 setShowCurrencyModal(false);
               }}
             >
-              <MaterialIcons
-                name={active ? 'radio-button-checked' : 'radio-button-unchecked'}
+              <Icon
+                icon={active ? CircleDot : Circle}
                 size={20}
                 color={active ? colors.primary : colors.outline}
               />
@@ -421,24 +432,7 @@ export const ConfiguracionScreen = ({ navigation }: ConfiguracionScreenProps) =>
             </TouchableOpacity>
           );
         })}
-      </SheetModal>
-
-      <CenterModal
-        visible={showSuccess}
-        onClose={() => setShowSuccess(false)}
-        title="Configuración Aplicada"
-      >
-        <View style={styles.successRow}>
-          <MaterialIcons name="check-circle" size={24} color={colors.tertiary} />
-          <Text style={styles.successDesc}>Tus parámetros de red y tasas se han guardado con éxito.</Text>
-        </View>
-        <Button
-          title="Entendido"
-          variant="primary"
-          onPress={() => setShowSuccess(false)}
-          style={styles.modalOkBtn}
-        />
-      </CenterModal>
+      </Sheet>
     </ScreenWrapper>
   );
 };

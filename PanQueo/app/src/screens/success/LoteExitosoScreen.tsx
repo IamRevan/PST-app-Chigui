@@ -1,8 +1,15 @@
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  CheckCircle2,
+  Package,
+  PlusSquare,
+  Edit3,
+  PlusCircle,
+  FileText,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button } from '../../components/ui';
+import { Button, Icon } from '../../components/ui';
 import { typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 
@@ -42,7 +49,7 @@ export const LoteExitosoScreen = ({ navigation, route }: LoteExitosoScreenProps)
         <View style={styles.card}>
           <View style={styles.successIcon}>
             <View style={styles.iconCircle}>
-              <MaterialIcons name="check-circle" size={50} color={colors.metricText4} />
+              <Icon icon={CheckCircle2} size={50} color={colors.metricText4} />
             </View>
           </View>
 
@@ -58,8 +65,8 @@ export const LoteExitosoScreen = ({ navigation, route }: LoteExitosoScreenProps)
           <View style={styles.summaryBox}>
             <View style={styles.productRow}>
               <View style={styles.productIcon}>
-                <MaterialIcons
-                  name={esAjuste ? 'inventory-2' : 'add-box'}
+                <Icon
+                  icon={esAjuste ? Package : PlusSquare}
                   size={28}
                   color={colors.metricText1}
                 />
@@ -76,8 +83,8 @@ export const LoteExitosoScreen = ({ navigation, route }: LoteExitosoScreenProps)
               <View style={styles.detailCol}>
                 <Text style={styles.detailLabel}>Tipo</Text>
                 <View style={styles.detailChip}>
-                  <MaterialIcons
-                    name={esAjuste ? 'edit' : 'add-circle-outline'}
+                  <Icon
+                    icon={esAjuste ? Edit3 : PlusCircle}
                     size={16}
                     color={colors.tertiary}
                   />
@@ -97,7 +104,7 @@ export const LoteExitosoScreen = ({ navigation, route }: LoteExitosoScreenProps)
             </View>
             {motivo ? (
               <View style={styles.logNotice}>
-                <MaterialIcons name="notes" size={16} color={colors.onSurfaceVariant} />
+                <Icon icon={FileText} size={16} color={colors.onSurfaceVariant} />
                 <Text style={styles.logText}>{motivo}</Text>
               </View>
             ) : null}

@@ -7,9 +7,16 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
-import { SheetModal } from '../../components/ui/Modal';
-import { Button } from '../../components/ui';
+import {
+  CakeSlice,
+  ChevronUp,
+  ChevronDown,
+  Check,
+  Minus,
+  Plus,
+  Info,
+} from 'lucide-react-native';
+import { Button, Icon, Sheet } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
@@ -116,14 +123,14 @@ export const CalculadoraModal = ({
   const gananciaPorcion = precioU - costoU;
 
   return (
-    <SheetModal visible={visible} onClose={onClose} title="Calculadora de Precios">
+    <Sheet visible={visible} onClose={onClose} title="Calculadora de Precios" scrollable>
       {loadingRecetas ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={colors.primary} />
           <Text style={styles.loadingText}>Cargando catálogo...</Text>
         </View>
       ) : (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <View style={styles.content}>
           <Text style={styles.fieldLabel}>Producto / Receta</Text>
           <TouchableOpacity
             style={styles.recetaSelector}
@@ -132,13 +139,13 @@ export const CalculadoraModal = ({
             accessibilityRole="button"
           >
             <View style={styles.recetaSelectorLeft}>
-              <MaterialIcons name="cake" size={20} color={colors.primary} />
+              <Icon icon={CakeSlice} size={20} color={colors.primary} />
               <Text style={styles.recetaSelectorText} numberOfLines={1}>
                 {selectedReceta?.nombre_receta || 'Selecciona una receta'}
               </Text>
             </View>
-            <MaterialIcons
-              name={showSelector ? 'expand-less' : 'expand-more'}
+            <Icon
+              icon={showSelector ? ChevronUp : ChevronDown}
               size={22}
               color={colors.outline}
             />
@@ -170,7 +177,7 @@ export const CalculadoraModal = ({
                       {r.nombre_receta}
                     </Text>
                     {active && (
-                      <MaterialIcons name="check" size={18} color={colors.primary} />
+                      <Icon icon={Check} size={18} color={colors.primary} />
                     )}
                   </TouchableOpacity>
                 );
@@ -191,7 +198,7 @@ export const CalculadoraModal = ({
                 accessibilityRole="button"
                 accessibilityLabel="Disminuir cantidad"
               >
-                <MaterialIcons name="remove" size={20} color={colors.onSurface} />
+                <Icon icon={Minus} size={20} color={colors.onSurface} />
               </TouchableOpacity>
               <Text style={styles.stepperValue}>{qty}</Text>
               <TouchableOpacity
@@ -200,7 +207,7 @@ export const CalculadoraModal = ({
                 accessibilityRole="button"
                 accessibilityLabel="Aumentar cantidad"
               >
-                <MaterialIcons name="add" size={20} color={colors.onPrimaryContainer} />
+                <Icon icon={Plus} size={20} color={colors.onPrimaryContainer} />
               </TouchableOpacity>
             </View>
           </View>
@@ -216,7 +223,7 @@ export const CalculadoraModal = ({
                   accessibilityRole="button"
                   accessibilityLabel="Reducir margen 5 por ciento"
                 >
-                  <MaterialIcons name="remove" size={16} color={colors.onSurface} />
+                  <Icon icon={Minus} size={16} color={colors.onSurface} />
                 </TouchableOpacity>
                 <View style={styles.marginActiveBadge}>
                   <Text style={styles.marginActiveText}>{margin}%</Text>
@@ -227,7 +234,7 @@ export const CalculadoraModal = ({
                   accessibilityRole="button"
                   accessibilityLabel="Aumentar margen 5 por ciento"
                 >
-                  <MaterialIcons name="add" size={16} color={colors.onSurface} />
+                  <Icon icon={Plus} size={16} color={colors.onSurface} />
                 </TouchableOpacity>
               </View>
             </View>
@@ -267,7 +274,7 @@ export const CalculadoraModal = ({
             </View>
           ) : !costoData?.costoProduccion ? (
             <View style={styles.emptyBox}>
-              <MaterialIcons name="info" size={24} color={colors.outline} />
+              <Icon icon={Info} size={24} color={colors.outline} />
               <Text style={styles.emptyBoxText}>
                 Esta receta no tiene lotes con precio de compra todavía. Registra lotes en Inventario para simular el costo.
               </Text>
@@ -330,9 +337,9 @@ export const CalculadoraModal = ({
             onPress={onClose}
             style={styles.closeBtn}
           />
-        </ScrollView>
+        </View>
       )}
-    </SheetModal>
+    </Sheet>
   );
 };
 

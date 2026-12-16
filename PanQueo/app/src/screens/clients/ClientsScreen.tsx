@@ -8,10 +8,10 @@ import {
   TextInput,
   RefreshControl,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { Search, X, Phone, ChevronRight, ArrowRight, Users } from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Button, Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -110,7 +110,7 @@ export const ClientsScreen = ({ navigation }: ClientsScreenProps) => {
         </View>
 
         <View style={styles.searchRow}>
-          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
+          <Icon icon={Search} size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
             placeholder="Buscar cliente por nombre, cédula o teléfono..."
@@ -126,7 +126,7 @@ export const ClientsScreen = ({ navigation }: ClientsScreenProps) => {
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
+              <Icon icon={X} size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -161,13 +161,13 @@ export const ClientsScreen = ({ navigation }: ClientsScreenProps) => {
                         {fullName}
                       </Text>
                       <View style={styles.phoneRow}>
-                        <MaterialIcons name="phone" size={14} color={colors.primary} />
+                        <Icon icon={Phone} size={14} color={colors.primary} />
                         <Text style={styles.clientPhone}>
                           {c.telefono || "Sin teléfono"}
                         </Text>
                       </View>
                     </View>
-                    <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
+                    <Icon icon={ChevronRight} size={22} color={colors.outline} />
                   </View>
 
                   <View style={styles.cardFooter}>
@@ -185,7 +185,7 @@ export const ClientsScreen = ({ navigation }: ClientsScreenProps) => {
                       </Text>
                       <View style={styles.historyLink}>
                         <Text style={styles.historyLinkText}>Historial</Text>
-                        <MaterialIcons name="arrow-forward" size={14} color={colors.primary} />
+                        <Icon icon={ArrowRight} size={14} color={colors.primary} />
                       </View>
                     </View>
                   </View>
@@ -196,7 +196,7 @@ export const ClientsScreen = ({ navigation }: ClientsScreenProps) => {
 
         {!loading && filtered.length === 0 && (
           <FadeInView style={styles.emptyCard}>
-            <MaterialIcons name="people-outline" size={40} color={colors.outline} />
+            <Icon icon={Users} size={40} color={colors.outline} />
             <Text style={styles.emptyTitle}>Sin clientes encontrados</Text>
             <Text style={styles.emptyText}>
               {search

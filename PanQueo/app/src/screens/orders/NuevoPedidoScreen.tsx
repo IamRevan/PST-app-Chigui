@@ -7,9 +7,18 @@ import {
   TouchableOpacity,
   TextInput,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import {
+  ArrowLeft,
+  Search,
+  X,
+  Wheat,
+  CakeSlice,
+  AlertTriangle,
+  Minus,
+  Plus,
+} from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button, ErrorMessage, SkeletonBox } from "../../components/ui";
+import { Button, ErrorMessage, Icon, SkeletonBox } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -136,7 +145,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>Nuevo Pedido</Text>
@@ -147,7 +156,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
         <ErrorMessage message={error} />
 
         <View style={styles.searchBox}>
-          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
+          <Icon icon={Search} size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
             placeholder="Buscar recetas en catálogo..."
@@ -163,7 +172,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
+              <Icon icon={X} size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -178,7 +187,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
 
         {!loading && filtered.length === 0 && (
           <View style={styles.emptyCard}>
-            <MaterialIcons name="bakery-dining" size={36} color={colors.outline} />
+            <Icon icon={Wheat} size={36} color={colors.outline} />
             <Text style={styles.emptyTitle}>Sin recetas disponibles</Text>
             <Text style={styles.emptyDesc}>
               {search.trim()
@@ -214,8 +223,8 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
                       Boolean(isSelected) && styles.productIconSelected,
                     ]}
                   >
-                    <MaterialIcons
-                      name="cake"
+                    <Icon
+                      icon={CakeSlice}
                       size={22}
                       color={isSelected ? colors.onPrimaryContainer : colors.primary}
                     />
@@ -225,7 +234,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
                     <View style={styles.metaBadgeRow}>
                       <View style={styles.metaBadgeChip}>
                         {numIngs === 0 && (
-                          <MaterialIcons name="warning-amber" size={12} color={colors.error} />
+                          <Icon icon={AlertTriangle} size={12} color={colors.error} />
                         )}
                         <Text
                           style={[
@@ -255,7 +264,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
                         accessibilityRole="button"
                         accessibilityLabel={`Disminuir cantidad de ${receta.nombre_receta}`}
                       >
-                        <MaterialIcons name="remove" size={18} color={colors.onSurface} />
+                        <Icon icon={Minus} size={18} color={colors.onSurface} />
                       </TouchableOpacity>
                       <Text style={styles.stepperValue}>{isSelected.cantidad}</Text>
                       <TouchableOpacity
@@ -264,7 +273,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
                         accessibilityRole="button"
                         accessibilityLabel={`Aumentar cantidad de ${receta.nombre_receta}`}
                       >
-                        <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+                        <Icon icon={Plus} size={18} color={colors.onPrimaryContainer} />
                       </TouchableOpacity>
                     </View>
                   </View>
@@ -275,7 +284,7 @@ export const NuevoPedidoScreen = ({ navigation, route }: ScreenProps) => {
                     accessibilityRole="button"
                     accessibilityLabel={`Agregar ${receta.nombre_receta} al pedido`}
                   >
-                    <MaterialIcons name="add" size={22} color={colors.primary} />
+                    <Icon icon={Plus} size={22} color={colors.primary} />
                   </TouchableOpacity>
                 )}
               </View>

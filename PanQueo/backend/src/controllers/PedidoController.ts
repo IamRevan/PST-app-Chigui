@@ -11,6 +11,13 @@ import {
   verificarStockMultiReceta,
 } from '../services/FIFOService';
 import { obtenerTasaVigente } from '../services/TasaCambioService';
+import {
+  ESTADOS_ENTREGA,
+  ESTADOS_PAGO,
+  MONEDAS_PAGO_SET as MONEDAS_PAGO,
+  ROLES_SET as ROLES_VALIDOS,
+  TRANSICIONES_ENTREGA_VALIDAS,
+} from '@panqueo/shared';
 import { AuthenticatedRequest } from '../types/api';
 
 type RequestWithUser = AuthenticatedRequest & {
@@ -18,15 +25,7 @@ type RequestWithUser = AuthenticatedRequest & {
 };
 
 const MAX_PG_INT = 2147483647;
-const ESTADOS_ENTREGA = ['Por Preparar', 'En Cocina', 'Listo', 'Entregado'] as const;
-const ESTADOS_PAGO = ['Pendiente', 'Abonado', 'Pagado'] as const;
-const MONEDAS_PAGO = new Set(['USD', 'Bs', 'EUR']);
-const TRANSICIONES_VALIDAS: Record<string, string> = {
-  'Por Preparar': 'En Cocina',
-  'En Cocina': 'Listo',
-  Listo: 'Entregado',
-};
-const ROLES_VALIDOS = new Set(['admin', 'desarrollador', 'cocinero', 'vendedor']);
+const TRANSICIONES_VALIDAS: Record<string, string | null> = TRANSICIONES_ENTREGA_VALIDAS;
 
 const ESTADO_ENTREGA_TO_PRISMA: Record<string, enum_pedidos_estado_entrega> = {
   'Por Preparar': 'Por_Preparar',

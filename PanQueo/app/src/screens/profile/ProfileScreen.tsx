@@ -1,19 +1,30 @@
-import { useState, useMemo, ComponentProps } from 'react';
+import { useState, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  CakeSlice,
+  Settings,
+  Shield,
+  BarChart3,
+  HelpCircle,
+  UserCog,
+  Mail,
+  Phone,
+  ChevronRight,
+  LogOut,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Button } from '../../components/ui';
+import { Card, Button, Icon } from '../../components/ui';
+import type { LucideIcon } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import { useCurrency } from '../../lib/currency';
 import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 
 interface ProfileMenuItem {
   label: string;
-  icon: MaterialIconName;
+  icon: LucideIcon;
   route: string;
 }
 
@@ -22,16 +33,16 @@ export interface ProfileScreenProps {
 }
 
 const MENU_ITEMS: ProfileMenuItem[] = [
-  { label: 'Productos y Recetas', icon: 'cake', route: 'Recipes' },
-  { label: 'Configuración y Servidor', icon: 'settings', route: 'Configuracion' },
-  { label: 'Seguridad de la Cuenta', icon: 'security', route: 'Seguridad' },
-  { label: 'Reportes y Auditoría FEFO', icon: 'insert-chart', route: 'Reportes' },
-  { label: 'Acerca de PanQueo', icon: 'help-outline', route: 'AcercaDe' },
+  { label: 'Productos y Recetas', icon: CakeSlice, route: 'Recipes' },
+  { label: 'Configuración y Servidor', icon: Settings, route: 'Configuracion' },
+  { label: 'Seguridad de la Cuenta', icon: Shield, route: 'Seguridad' },
+  { label: 'Reportes y Auditoría FEFO', icon: BarChart3, route: 'Reportes' },
+  { label: 'Acerca de PanQueo', icon: HelpCircle, route: 'AcercaDe' },
 ];
 
 const MENU_ADMIN: ProfileMenuItem = {
   label: 'Gestión de usuarios',
-  icon: 'manage-accounts',
+  icon: UserCog,
   route: 'Usuarios',
 };
 
@@ -94,11 +105,11 @@ export const ProfileScreen = ({ navigation }: ProfileScreenProps) => {
           </View>
           <View style={styles.contactInfo}>
             <View style={styles.contactRow}>
-              <MaterialIcons name="email" size={16} color={colors.primary} />
+              <Icon icon={Mail} size={16} color={colors.primary} />
               <Text style={styles.contactText}>{correoMostrar}</Text>
             </View>
             <View style={styles.contactRow}>
-              <MaterialIcons name="phone" size={16} color={colors.primary} />
+              <Icon icon={Phone} size={16} color={colors.primary} />
               <Text style={styles.contactText}>{telefonoMostrar}</Text>
             </View>
           </View>
@@ -152,10 +163,10 @@ export const ProfileScreen = ({ navigation }: ProfileScreenProps) => {
               accessibilityLabel={item.label}
             >
               <View style={styles.menuIcon}>
-                <MaterialIcons name={item.icon} size={22} color={colors.primary} />
+                <Icon icon={item.icon} size={22} color={colors.primary} />
               </View>
               <Text style={styles.menuLabel}>{item.label}</Text>
-              <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+              <Icon icon={ChevronRight} size={20} color={colors.outline} />
             </TouchableOpacity>
           ))}
         </Card>
@@ -168,7 +179,7 @@ export const ProfileScreen = ({ navigation }: ProfileScreenProps) => {
           accessibilityRole="button"
           accessibilityLabel="Cerrar Sesión"
         >
-          <MaterialIcons name="logout" size={18} color={colors.error} />
+          <Icon icon={LogOut} size={18} color={colors.error} />
           <Text style={styles.logoutText}>{saliendo ? 'Cerrando sesión…' : 'Cerrar Sesión'}</Text>
         </TouchableOpacity>
       </ScrollView>

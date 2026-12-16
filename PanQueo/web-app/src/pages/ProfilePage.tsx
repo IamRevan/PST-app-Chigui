@@ -1,4 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  cambiarPasswordSchema,
+  perfilUpdateSchema,
+  tasaCreateSchema,
+  type CambiarPasswordInput,
+  type PerfilUpdateInput,
+  type TasaCreateInput,
+} from '@panqueo/shared';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, KeyRound, RefreshCw, Laptop, LogOut, Copy } from 'lucide-react';
 import { apiFetch, ApiError } from '../lib/api';
@@ -7,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
+import { FieldError } from '../components/ui/FieldError';
 import { StatusBadge } from '../components/ui/StateViews';
 
 const ROL_LABELS: Record<string, string> = {
@@ -23,15 +34,8 @@ export function ProfilePage() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
-  const [nombre, setNombre] = useState(user?.nombre || '');
-  const [apellido, setApellido] = useState(user?.apellido || '');
-  const [telefono, setTelefono] = useState(user?.telefono || '');
-  const [savingProfile, setSavingProfile] = useState(false);
-
-  const [pwdActual, setPwdActual] = useState('');
-  const [pwdNueva, setPwdNueva] = useState('');
   const [pwdConfirm, setPwdConfirm] = useState('');
-  const [savingPwd, setSavingPwd] = useState(false);
+  const [pwdConfirmErr, setPwdConfirmErr] = useState<string | null>(null);
 
   const [mfaPwd, setMfaPwd] = useState('');
   const [mfaSecret, setMfaSecret] = useState<string | null>(null);
@@ -40,20 +44,44 @@ export function ProfilePage() {
   const [mfaDisablePwd, setMfaDisablePwd] = useState('');
   const [mfaDisableCode, setMfaDisableCode] = useState('');
 
-  const [manualUsd, setManualUsd] = useState('');
-  const [manualEur, setManualEur] = useState('');
   const [syncingRate, setSyncingRate] = useState(false);
 
-  useEffect(() => {
-    setNombre(user?.nombre || '');
-    setApellido(user?.apellido || '');
-    setTelefono(user?.telefono || '');
-  }, [user]);
+  const profileForm = useForm<PerfilUpdateInput>({
+    resolver: zodResolver(perfilUpdateSchema),
+    defaultValues: {
+      nombre: user?.nombre || '',
+      apellido: user?.apellido || '',
+      telefono: user?.telefono || '',
+    },
+  });
+
+  const rateForm = useForm<TasaCreateInput>({
+    resolver: zodResolver(tasaCreateSchema) as Resolver<TasaCreateInput>,
+    defaultValues: {
+      valor_bs_por_usd: rateUsd ?? 0,
+      valor_bs_por_eur: rateEur ?? null,
+    },
+  });
+
+  const pwdForm = useForm<CambiarPasswordInput>({
+    resolver: zodResolver(cambiarPasswordSchema),
+    defaultValues: { password_actual: '', password_nueva: '' },
+  });
 
   useEffect(() => {
-    setManualUsd(rateUsd ? String(rateUsd) : '');
-    setManualEur(rateEur ? String(rateEur) : '');
-  }, [rateUsd, rateEur]);
+    profileForm.reset({
+      nombre: user?.nombre || '',
+      apellido: user?.apellido || '',
+      telefono: user?.telefono || '',
+    });
+  }, [user, profileForm]);
+
+  useEffect(() => {
+    rateForm.reset({
+      valor_bs_por_usd: rateUsd ?? ('' as unknown as number),
+      valor_bs_por_eur: rateEur ?? ('' as unknown as number | null),
+    });
+  }, [rateUsd, rateEur, rateForm]);
 
   const mfaQuery = useQuery({
     queryKey: ['auth-mfa-estado'],
@@ -68,54 +96,48 @@ export function ProfilePage() {
     queryFn: async () => (await apiFetch<SessionInfo[]>('/auth/sesiones')).data ?? [],
   });
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombre.trim()) return showToast('El nombre es obligatorio', 'error');
-    if (user?.apellido && !apellido.trim()) {
-      return showToast('El apellido no puede quedar vacío', 'error');
-    }
-    if (user?.telefono && !telefono.trim()) {
-      return showToast('El teléfono no puede quedar vacío', 'error');
-    }
-    setSavingProfile(true);
+  const onSaveProfile = profileForm.handleSubmit(async (data) => {
     try {
-      const payload: Record<string, string> = { nombre: nombre.trim() };
-      if (apellido.trim()) payload.apellido = apellido.trim();
-      if (telefono.trim()) payload.telefono = telefono.trim();
       await apiFetch('/auth/perfil', {
         method: 'PUT',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          nombre: data.nombre.trim(),
+          apellido: data.apellido.trim(),
+          telefono: data.telefono.trim(),
+        }),
       });
       await refreshProfile();
       showToast('Perfil actualizado', 'success');
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'No se pudo actualizar el perfil', 'error');
-    } finally {
-      setSavingProfile(false);
     }
-  };
+  });
 
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (pwdNueva.length < 12) return showToast('La nueva contraseña debe tener al menos 12 caracteres', 'error');
-    if (pwdNueva !== pwdConfirm) return showToast('Las contraseñas no coinciden', 'error');
-    setSavingPwd(true);
+  const onChangePassword = pwdForm.handleSubmit(async (data) => {
+    setPwdConfirmErr(null);
+    if (data.password_nueva.length < 12) {
+      pwdForm.setError('password_nueva', {
+        message: 'La nueva contraseña debe tener al menos 12 caracteres',
+      });
+      return;
+    }
+    if (data.password_nueva !== pwdConfirm) {
+      setPwdConfirmErr('Las contraseñas no coinciden');
+      return;
+    }
     try {
       await apiFetch('/auth/cambiar-password', {
         method: 'POST',
-        body: JSON.stringify({ password_actual: pwdActual, password_nueva: pwdNueva }),
+        body: JSON.stringify(data),
       });
-      setPwdActual('');
-      setPwdNueva('');
+      pwdForm.reset();
       setPwdConfirm('');
       showToast('Contraseña actualizada', 'success');
       void queryClient.invalidateQueries({ queryKey: ['auth-sesiones'] });
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'No se pudo cambiar la contraseña', 'error');
-    } finally {
-      setSavingPwd(false);
     }
-  };
+  });
 
   const handleStartMfa = async () => {
     if (!mfaPwd) return showToast('Ingresa tu contraseña para generar secreto MFA', 'error');
@@ -182,18 +204,14 @@ export function ProfilePage() {
     }
   };
 
-  const handleManualRate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const usd = parseFloat(manualUsd);
-    const eur = manualEur.trim() ? parseFloat(manualEur) : null;
-    if (!usd || usd <= 0) return showToast('Tasa USD inválida', 'error');
+  const onManualRate = rateForm.handleSubmit(async (data) => {
     try {
-      await saveManualRate(usd, eur);
+      await saveManualRate(data.valor_bs_por_usd, data.valor_bs_por_eur ?? null);
       showToast('Tasa manual guardada', 'success');
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'No se pudo guardar tasa', 'error');
     }
-  };
+  });
 
   const revokeSession = async (id: string) => {
     try {
@@ -226,7 +244,7 @@ export function ProfilePage() {
           </div>
         </div>
 
-        <form onSubmit={handleSaveProfile} className="space-y-3 pt-2 border-t border-[var(--pq-border)]">
+        <form onSubmit={onSaveProfile} noValidate className="space-y-3 pt-2 border-t border-[var(--pq-border)]">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="prof-nombre">
@@ -235,11 +253,12 @@ export function ProfilePage() {
               <input
                 id="prof-nombre"
                 type="text"
-                required
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
+                aria-invalid={Boolean(profileForm.formState.errors.nombre)}
+                aria-describedby={profileForm.formState.errors.nombre ? 'prof-nombre-err' : undefined}
+                {...profileForm.register('nombre')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="prof-nombre-err" message={profileForm.formState.errors.nombre?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="prof-apellido">
@@ -248,10 +267,12 @@ export function ProfilePage() {
               <input
                 id="prof-apellido"
                 type="text"
-                value={apellido}
-                onChange={(e) => setApellido(e.target.value)}
+                aria-invalid={Boolean(profileForm.formState.errors.apellido)}
+                aria-describedby={profileForm.formState.errors.apellido ? 'prof-apellido-err' : undefined}
+                {...profileForm.register('apellido')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="prof-apellido-err" message={profileForm.formState.errors.apellido?.message} />
             </div>
           </div>
           <div>
@@ -261,10 +282,12 @@ export function ProfilePage() {
             <input
               id="prof-tel"
               type="tel"
-              value={telefono}
-              onChange={(e) => setTelefono(e.target.value)}
+              aria-invalid={Boolean(profileForm.formState.errors.telefono)}
+              aria-describedby={profileForm.formState.errors.telefono ? 'prof-tel-err' : undefined}
+              {...profileForm.register('telefono')}
               className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />
+            <FieldError id="prof-tel-err" message={profileForm.formState.errors.telefono?.message} />
           </div>
           <div className="flex items-center justify-between pt-1">
             <button
@@ -276,10 +299,10 @@ export function ProfilePage() {
             </button>
             <button
               type="submit"
-              disabled={savingProfile}
+              disabled={profileForm.formState.isSubmitting}
               className="h-10 px-5 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-xs hover:brightness-95 disabled:opacity-60"
             >
-              {savingProfile ? 'Guardando...' : 'Guardar Perfil'}
+              {profileForm.formState.isSubmitting ? 'Guardando...' : 'Guardar Perfil'}
             </button>
           </div>
         </form>
@@ -316,34 +339,43 @@ export function ProfilePage() {
           </div>
         </div>
         {esAdminODev && (
-          <form onSubmit={handleManualRate} className="space-y-2.5 pt-2 border-t border-[var(--pq-border)]">
+          <form onSubmit={onManualRate} noValidate className="space-y-2.5 pt-2 border-t border-[var(--pq-border)]">
             <div className="grid grid-cols-2 gap-2.5">
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={manualUsd}
-                onChange={(e) => setManualUsd(e.target.value)}
-                placeholder="Bs por USD"
-                aria-label="Tasa manual USD"
-                className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
-              />
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                value={manualEur}
-                onChange={(e) => setManualEur(e.target.value)}
-                placeholder="Bs por EUR (opc.)"
-                aria-label="Tasa manual EUR"
-                className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
-              />
+              <div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="Bs por USD"
+                  aria-label="Tasa manual USD"
+                  aria-invalid={Boolean(rateForm.formState.errors.valor_bs_por_usd)}
+                  aria-describedby={rateForm.formState.errors.valor_bs_por_usd ? 'prof-rate-usd-err' : undefined}
+                  {...rateForm.register('valor_bs_por_usd')}
+                  className="pq-num w-full h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
+                />
+                <FieldError id="prof-rate-usd-err" message={rateForm.formState.errors.valor_bs_por_usd?.message} />
+              </div>
+              <div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="Bs por EUR (opc.)"
+                  aria-label="Tasa manual EUR"
+                  aria-invalid={Boolean(rateForm.formState.errors.valor_bs_por_eur)}
+                  aria-describedby={rateForm.formState.errors.valor_bs_por_eur ? 'prof-rate-eur-err' : undefined}
+                  {...rateForm.register('valor_bs_por_eur')}
+                  className="pq-num w-full h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
+                />
+                <FieldError id="prof-rate-eur-err" message={rateForm.formState.errors.valor_bs_por_eur?.message} />
+              </div>
             </div>
             <button
               type="submit"
-              className="h-9 px-4 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-xs"
+              disabled={rateForm.formState.isSubmitting}
+              className="h-9 px-4 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-xs disabled:opacity-60"
             >
-              Guardar tasa manual
+              {rateForm.formState.isSubmitting ? 'Guardando...' : 'Guardar tasa manual'}
             </button>
           </form>
         )}
@@ -355,42 +387,53 @@ export function ProfilePage() {
           <KeyRound className="w-4 h-4 text-[var(--pq-accent-text)]" aria-hidden="true" />
           <h3 className="font-display font-bold text-base">Cambiar Contraseña</h3>
         </div>
-        <form onSubmit={handleChangePassword} className="space-y-2.5">
-          <input
-            type="password"
-            required
-            aria-label="Contraseña actual"
-            value={pwdActual}
-            onChange={(e) => setPwdActual(e.target.value)}
-            placeholder="Contraseña actual"
-            className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
-          />
-          <input
-            type="password"
-            required
-            minLength={12}
-            aria-label="Nueva contraseña"
-            value={pwdNueva}
-            onChange={(e) => setPwdNueva(e.target.value)}
-            placeholder="Nueva contraseña (mín. 12 caracteres)"
-            className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
-          />
-          <input
-            type="password"
-            required
-            minLength={12}
-            aria-label="Confirmar nueva contraseña"
-            value={pwdConfirm}
-            onChange={(e) => setPwdConfirm(e.target.value)}
-            placeholder="Confirmar nueva contraseña"
-            className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
-          />
+        <form onSubmit={onChangePassword} noValidate className="space-y-2.5">
+          <div>
+            <input
+              type="password"
+              aria-label="Contraseña actual"
+              aria-invalid={Boolean(pwdForm.formState.errors.password_actual)}
+              aria-describedby={pwdForm.formState.errors.password_actual ? 'pwd-actual-err' : undefined}
+              {...pwdForm.register('password_actual')}
+              placeholder="Contraseña actual"
+              className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+            />
+            <FieldError id="pwd-actual-err" message={pwdForm.formState.errors.password_actual?.message} />
+          </div>
+          <div>
+            <input
+              type="password"
+              aria-label="Nueva contraseña"
+              aria-invalid={Boolean(pwdForm.formState.errors.password_nueva)}
+              aria-describedby={pwdForm.formState.errors.password_nueva ? 'pwd-nueva-err' : undefined}
+              {...pwdForm.register('password_nueva')}
+              placeholder="Nueva contraseña (mín. 12 caracteres)"
+              className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+            />
+            <FieldError id="pwd-nueva-err" message={pwdForm.formState.errors.password_nueva?.message} />
+          </div>
+          <div>
+            <input
+              type="password"
+              aria-label="Confirmar nueva contraseña"
+              aria-invalid={Boolean(pwdConfirmErr)}
+              aria-describedby={pwdConfirmErr ? 'pwd-confirm-err' : undefined}
+              value={pwdConfirm}
+              onChange={(e) => {
+                setPwdConfirm(e.target.value);
+                if (pwdConfirmErr) setPwdConfirmErr(null);
+              }}
+              placeholder="Confirmar nueva contraseña"
+              className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
+            />
+            <FieldError id="pwd-confirm-err" message={pwdConfirmErr ?? undefined} />
+          </div>
           <button
             type="submit"
-            disabled={savingPwd}
-            className="h-10 px-4 rounded-xl bg-[#785900] text-white font-bold text-xs"
+            disabled={pwdForm.formState.isSubmitting}
+            className="h-10 px-4 rounded-xl bg-[#785900] text-white font-bold text-xs disabled:opacity-60"
           >
-            {savingPwd ? 'Actualizando...' : 'Actualizar contraseña'}
+            {pwdForm.formState.isSubmitting ? 'Actualizando...' : 'Actualizar contraseña'}
           </button>
         </form>
       </section>

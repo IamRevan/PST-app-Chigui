@@ -9,9 +9,9 @@ import {
   TouchableOpacity,
   Image,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { CheckCircle2, MailCheck } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Input, ErrorMessage } from '../../components/ui';
+import { Button, Input, ErrorMessage, Icon } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
@@ -105,7 +105,7 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
             {step === 'done' ? (
               <View style={styles.successContainer}>
                 <View style={styles.successCircle}>
-                  <MaterialIcons name="check-circle" size={40} color={colors.metricText4} />
+                  <Icon icon={CheckCircle2} size={40} color={colors.metricText4} />
                 </View>
                 <Text style={styles.title}>Contraseña actualizada</Text>
                 <Text style={styles.message}>{message}</Text>
@@ -163,7 +163,7 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
             ) : step === 'sent' ? (
               <View style={styles.successContainer}>
                 <View style={styles.successCircle}>
-                  <MaterialIcons name="mark-email-read" size={40} color={colors.metricText4} />
+                  <Icon icon={MailCheck} size={40} color={colors.metricText4} />
                 </View>
                 <Text style={styles.title}>Revisa tu correo</Text>
                 <Text style={styles.message}>{message}</Text>

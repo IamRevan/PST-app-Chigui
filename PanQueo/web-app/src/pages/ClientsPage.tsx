@@ -1,4 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  clienteCreateSchema,
+  clienteUpdateSchema,
+  type ClienteCreateInput,
+  type ClienteUpdateInput,
+} from '@panqueo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
@@ -16,6 +24,7 @@ import type { Cliente, Pedido } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { Drawer } from '../components/ui/Drawer';
+import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
@@ -30,19 +39,18 @@ export function ClientsPage() {
   const [newModalOpen, setNewModalOpen] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
-  const [editNombre, setEditNombre] = useState('');
-  const [editApellido, setEditApellido] = useState('');
-  const [editCedula, setEditCedula] = useState('');
-  const [editTelefono, setEditTelefono] = useState('');
-  const [editDireccion, setEditDireccion] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const [nombre, setNombre] = useState('');
-  const [apellido, setApellido] = useState('');
-  const [cedula, setCedula] = useState('');
-  const [telefono, setTelefono] = useState('');
-  const [direccion, setDireccion] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+
+  const newForm = useForm<ClienteCreateInput>({
+    resolver: zodResolver(clienteCreateSchema),
+    defaultValues: { nombre: '', apellido: '', cedula: '', telefono: '', direccion: '' },
+  });
+
+  const editForm = useForm<ClienteUpdateInput>({
+    resolver: zodResolver(clienteUpdateSchema),
+    defaultValues: { nombre: '', apellido: '', cedula: '', telefono: '', direccion: '' },
+  });
 
   const clientsQuery = useQuery({
     queryKey: ['clientes'],
@@ -69,15 +77,15 @@ export function ClientsPage() {
   });
 
   const updateClientMutation = useMutation({
-    mutationFn: async (id: number) =>
+    mutationFn: async ({ id, data }: { id: number; data: ClienteUpdateInput }) =>
       apiFetch<Cliente>(`/clientes/${id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          nombre: editNombre.trim(),
-          apellido: editApellido.trim(),
-          cedula: editCedula.trim(),
-          telefono: editTelefono.trim() || null,
-          direccion: editDireccion.trim() || null,
+          nombre: data.nombre?.trim(),
+          apellido: data.apellido?.trim() || null,
+          cedula: data.cedula?.trim(),
+          telefono: data.telefono?.trim() || null,
+          direccion: data.direccion?.trim() || null,
         }),
       }),
     onSuccess: () => {
@@ -105,15 +113,15 @@ export function ClientsPage() {
   });
 
   const createClientMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (data: ClienteCreateInput) => {
       const res = await apiFetch<Cliente>('/clientes', {
         method: 'POST',
         body: JSON.stringify({
-          nombre: nombre.trim(),
-          apellido: apellido.trim(),
-          cedula: cedula.trim(),
-          telefono: telefono.trim() || null,
-          direccion: direccion.trim() || null,
+          nombre: data.nombre.trim(),
+          apellido: data.apellido?.trim() || null,
+          cedula: data.cedula.trim(),
+          telefono: data.telefono?.trim() || null,
+          direccion: data.direccion?.trim() || null,
         }),
       });
       return res.data;
@@ -121,11 +129,7 @@ export function ClientsPage() {
     onSuccess: () => {
       showToast('Cliente registrado correctamente', 'success');
       setNewModalOpen(false);
-      setNombre('');
-      setApellido('');
-      setCedula('');
-      setTelefono('');
-      setDireccion('');
+      newForm.reset();
       setFormError(null);
       void queryClient.invalidateQueries({ queryKey: ['clientes'] });
     },
@@ -150,15 +154,10 @@ export function ClientsPage() {
     });
   }, [clientsQuery.data, search]);
 
-  const handleSubmitNew = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!nombre.trim() || !apellido.trim() || !cedula.trim()) {
-      setFormError('Nombre, apellido y cédula son obligatorios.');
-      return;
-    }
+  const onSubmitNew = newForm.handleSubmit((data) => {
     setFormError(null);
-    createClientMutation.mutate();
-  };
+    createClientMutation.mutate(data);
+  });
 
   const historyStats = useMemo(() => {
     const pedidos = detailQuery.data?.pedidos ?? [];
@@ -325,11 +324,13 @@ export function ClientsPage() {
                   onClick={() => {
                     const cli = detailQuery.data?.cliente;
                     if (!editOpen && cli) {
-                      setEditNombre(cli.nombre || '');
-                      setEditApellido(cli.apellido || '');
-                      setEditCedula(cli.cedula || '');
-                      setEditTelefono(cli.telefono || '');
-                      setEditDireccion(cli.direccion || '');
+                      editForm.reset({
+                        nombre: cli.nombre || '',
+                        apellido: cli.apellido || '',
+                        cedula: cli.cedula || '',
+                        telefono: cli.telefono || '',
+                        direccion: cli.direccion || '',
+                      });
                     }
                     setConfirmDelete(false);
                     setEditOpen((v) => !v);
@@ -356,62 +357,76 @@ export function ClientsPage() {
 
               {editOpen && (
                 <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!editNombre.trim() || !editApellido.trim() || !editCedula.trim()) {
-                      return showToast('Nombre, apellido y cédula son obligatorios', 'error');
-                    }
-                    updateClientMutation.mutate(detailQuery.data.cliente!.id_cliente);
-                  }}
+                  onSubmit={editForm.handleSubmit((data) => {
+                    updateClientMutation.mutate({ id: detailQuery.data!.cliente!.id_cliente, data });
+                  })}
+                  noValidate
                   className="space-y-2 pt-2 border-t border-[var(--pq-border)]"
                 >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={editNombre}
-                      onChange={(e) => setEditNombre(e.target.value)}
-                      placeholder="Nombre *"
-                      aria-label="Editar nombre"
-                      className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
-                    />
-                    <input
-                      type="text"
-                      required
-                      value={editApellido}
-                      onChange={(e) => setEditApellido(e.target.value)}
-                      placeholder="Apellido *"
-                      aria-label="Editar apellido"
-                      className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
-                    />
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Nombre *"
+                        aria-label="Editar nombre"
+                        aria-invalid={Boolean(editForm.formState.errors.nombre)}
+                        aria-describedby={editForm.formState.errors.nombre ? 'edit-cli-nombre-err' : undefined}
+                        {...editForm.register('nombre')}
+                        className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                      />
+                      <FieldError id="edit-cli-nombre-err" message={editForm.formState.errors.nombre?.message} />
+                    </div>
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Apellido"
+                        aria-label="Editar apellido"
+                        aria-invalid={Boolean(editForm.formState.errors.apellido)}
+                        aria-describedby={editForm.formState.errors.apellido ? 'edit-cli-apellido-err' : undefined}
+                        {...editForm.register('apellido')}
+                        className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                      />
+                      <FieldError id="edit-cli-apellido-err" message={editForm.formState.errors.apellido?.message} />
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <input
+                        type="text"
+                        placeholder="Cédula *"
+                        aria-label="Editar cédula"
+                        aria-invalid={Boolean(editForm.formState.errors.cedula)}
+                        aria-describedby={editForm.formState.errors.cedula ? 'edit-cli-cedula-err' : undefined}
+                        {...editForm.register('cedula')}
+                        className="pq-num w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                      />
+                      <FieldError id="edit-cli-cedula-err" message={editForm.formState.errors.cedula?.message} />
+                    </div>
+                    <div>
+                      <input
+                        type="tel"
+                        placeholder="Teléfono"
+                        aria-label="Editar teléfono"
+                        aria-invalid={Boolean(editForm.formState.errors.telefono)}
+                        aria-describedby={editForm.formState.errors.telefono ? 'edit-cli-tel-err' : undefined}
+                        {...editForm.register('telefono')}
+                        className="pq-num w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                      />
+                      <FieldError id="edit-cli-tel-err" message={editForm.formState.errors.telefono?.message} />
+                    </div>
+                  </div>
+                  <div>
                     <input
                       type="text"
-                      required
-                      value={editCedula}
-                      onChange={(e) => setEditCedula(e.target.value)}
-                      placeholder="Cédula *"
-                      aria-label="Editar cédula"
-                      className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
+                      placeholder="Dirección"
+                      aria-label="Editar dirección"
+                      aria-invalid={Boolean(editForm.formState.errors.direccion)}
+                      aria-describedby={editForm.formState.errors.direccion ? 'edit-cli-dir-err' : undefined}
+                      {...editForm.register('direccion')}
+                      className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
                     />
-                    <input
-                      type="tel"
-                      value={editTelefono}
-                      onChange={(e) => setEditTelefono(e.target.value)}
-                      placeholder="Teléfono"
-                      aria-label="Editar teléfono"
-                      className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
-                    />
+                    <FieldError id="edit-cli-dir-err" message={editForm.formState.errors.direccion?.message} />
                   </div>
-                  <input
-                    type="text"
-                    value={editDireccion}
-                    onChange={(e) => setEditDireccion(e.target.value)}
-                    placeholder="Dirección"
-                    aria-label="Editar dirección"
-                    className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] px-2.5 text-xs text-[var(--pq-on-surface)]"
-                  />
                   <button
                     type="submit"
                     disabled={updateClientMutation.isPending}
@@ -527,9 +542,9 @@ export function ClientsPage() {
         title="Nuevo Cliente"
         subtitle="Registra un cliente para asociarle pedidos y pagos."
       >
-        <form onSubmit={handleSubmitNew} className="space-y-3.5">
+        <form onSubmit={onSubmitNew} noValidate className="space-y-3.5">
           {formError && (
-            <div className="rounded-xl bg-[var(--pq-error-container)] text-[var(--pq-on-error-container)] px-3 py-2 text-xs font-semibold">
+            <div role="alert" className="rounded-xl bg-[var(--pq-error-container)] text-[var(--pq-on-error-container)] px-3 py-2 text-xs font-semibold">
               {formError}
             </div>
           )}
@@ -541,24 +556,26 @@ export function ClientsPage() {
               <input
                 id="cli-nombre"
                 type="text"
-                required
-                value={nombre}
-                onChange={(e) => setNombre(e.target.value)}
+                aria-invalid={Boolean(newForm.formState.errors.nombre)}
+                aria-describedby={newForm.formState.errors.nombre ? 'cli-nombre-err' : undefined}
+                {...newForm.register('nombre')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="cli-nombre-err" message={newForm.formState.errors.nombre?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="cli-apellido">
-                Apellido *
+                Apellido
               </label>
               <input
                 id="cli-apellido"
                 type="text"
-                required
-                value={apellido}
-                onChange={(e) => setApellido(e.target.value)}
+                aria-invalid={Boolean(newForm.formState.errors.apellido)}
+                aria-describedby={newForm.formState.errors.apellido ? 'cli-apellido-err' : undefined}
+                {...newForm.register('apellido')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="cli-apellido-err" message={newForm.formState.errors.apellido?.message} />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -569,12 +586,13 @@ export function ClientsPage() {
               <input
                 id="cli-cedula"
                 type="text"
-                required
-                value={cedula}
-                onChange={(e) => setCedula(e.target.value)}
+                aria-invalid={Boolean(newForm.formState.errors.cedula)}
+                aria-describedby={newForm.formState.errors.cedula ? 'cli-cedula-err' : undefined}
+                {...newForm.register('cedula')}
                 placeholder="V-12345678"
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="cli-cedula-err" message={newForm.formState.errors.cedula?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="cli-telefono">
@@ -583,11 +601,13 @@ export function ClientsPage() {
               <input
                 id="cli-telefono"
                 type="tel"
-                value={telefono}
-                onChange={(e) => setTelefono(e.target.value)}
+                aria-invalid={Boolean(newForm.formState.errors.telefono)}
+                aria-describedby={newForm.formState.errors.telefono ? 'cli-telefono-err' : undefined}
+                {...newForm.register('telefono')}
                 placeholder="0414-1234567"
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="cli-telefono-err" message={newForm.formState.errors.telefono?.message} />
             </div>
           </div>
           <div>
@@ -597,10 +617,12 @@ export function ClientsPage() {
             <input
               id="cli-direccion"
               type="text"
-              value={direccion}
-              onChange={(e) => setDireccion(e.target.value)}
+              aria-invalid={Boolean(newForm.formState.errors.direccion)}
+              aria-describedby={newForm.formState.errors.direccion ? 'cli-direccion-err' : undefined}
+              {...newForm.register('direccion')}
               className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
             />
+            <FieldError id="cli-direccion-err" message={newForm.formState.errors.direccion?.message} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button

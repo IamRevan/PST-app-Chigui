@@ -9,14 +9,15 @@ import {
   TouchableOpacity,
   Image,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { loginSchema, type LoginInput } from '@panqueo/shared';
+import { ShieldCheck } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Input, ErrorMessage } from '../../components/ui';
-import { useForm } from '../../lib/hooks/useForm';
+import { Button, Input, ErrorMessage, Icon, FormInput } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
-import { required } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
@@ -30,10 +31,15 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const { login } = useAuth();
-  const { values, errors, touched, handleChange, handleBlur, validateAll } = useForm(
-    { email: '', password: '' },
-    { email: [required], password: [required] },
-  );
+  const {
+    control,
+    handleSubmit,
+    getValues,
+    formState: { isSubmitting },
+  } = useForm<LoginInput>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { email: '', password: '' },
+  });
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -82,13 +88,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
     }
   };
 
-  const handleLogin = async () => {
-    if (mfaToken) {
-      await verifyMfa();
-      return;
-    }
-    if (!validateAll()) return;
-
+  const onSubmitLogin = async (values: LoginInput) => {
     setLoading(true);
     setError(null);
     setInfo(null);
@@ -121,8 +121,17 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
     }
   };
 
+  const handleLogin = () => {
+    if (mfaToken) {
+      void verifyMfa();
+      return;
+    }
+    void handleSubmit(onSubmitLogin)();
+  };
+
   const resendVerification = async () => {
-    if (!values.email.trim()) {
+    const currentEmail = getValues('email').trim();
+    if (!currentEmail) {
       setError('Escribe tu correo para reenviar la verificación.');
       return;
     }
@@ -131,7 +140,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
     setError(null);
     try {
       const response = await apiClient.post('/api/auth/reenviar-verificacion', {
-        email: values.email.trim(),
+        email: currentEmail,
       });
       setInfo(
         response.data?.message ||
@@ -178,7 +187,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
 
             {info ? (
               <View style={styles.infoBox}>
-                <MaterialIcons name="verified-user" size={18} color={colors.metricText1} />
+                <Icon icon={ShieldCheck} size={18} color={colors.metricText1} />
                 <Text style={styles.infoText}>{info}</Text>
               </View>
             ) : null}
@@ -225,25 +234,22 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
               </View>
             ) : (
               <View style={styles.form}>
-                <Input
+                <FormInput
+                  control={control}
+                  name="email"
                   label="Correo electrónico"
-                  value={values.email}
-                  onChangeText={(v: string) => handleChange('email', v)}
-                  onBlur={() => handleBlur('email')}
                   placeholder="admin@panqueo.com"
-                  error={touched.email ? errors.email : undefined}
                   keyboardType="email-address"
+                  autoCapitalize="none"
                   autoComplete="email"
                   textContentType="username"
                   returnKeyType="next"
                 />
-                <Input
+                <FormInput
+                  control={control}
+                  name="password"
                   label="Contraseña"
-                  value={values.password}
-                  onChangeText={(v: string) => handleChange('password', v)}
-                  onBlur={() => handleBlur('password')}
                   placeholder="••••••••"
-                  error={touched.password ? errors.password : undefined}
                   secureTextEntry
                   autoComplete="current-password"
                   textContentType="password"
@@ -262,7 +268,8 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
                 <Button
                   title="Iniciar sesión"
                   onPress={handleLogin}
-                  loading={loading}
+                  loading={loading || isSubmitting}
+                  disabled={loading || isSubmitting}
                   style={styles.button}
                 />
               </View>
@@ -284,7 +291,7 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
           </View>
 
           <View style={styles.securityBadge}>
-            <MaterialIcons name="verified-user" size={16} color={colors.metricText1} />
+            <Icon icon={ShieldCheck} size={16} color={colors.metricText1} />
             <Text style={styles.securityText}>Sesión protegida</Text>
           </View>
         </ScrollView>

@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { CheckCircle2, CakeSlice, Package } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button } from '../../components/ui';
+import { Button, Icon } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 
@@ -47,7 +47,7 @@ export const PedidoExitosoScreen = ({ navigation, route }: PedidoExitosoScreenPr
         <View style={styles.card}>
           <View style={styles.successIcon}>
             <View style={styles.iconCircle}>
-              <MaterialIcons name="check-circle" size={50} color={colors.metricText4} />
+              <Icon icon={CheckCircle2} size={50} color={colors.metricText4} />
             </View>
           </View>
 
@@ -68,7 +68,7 @@ export const PedidoExitosoScreen = ({ navigation, route }: PedidoExitosoScreenPr
               <View style={styles.items}>
                 {detalles.map((d, i) => (
                   <View key={d.id_detalle || i} style={styles.itemRow}>
-                    <MaterialIcons name="cake" size={20} color={colors.primary} />
+                    <Icon icon={CakeSlice} size={20} color={colors.primary} />
                     <View style={styles.itemInfo}>
                       <Text style={styles.itemName}>
                         {d.Receta?.nombre_receta || `Receta #${d.id_receta}`}
@@ -81,7 +81,7 @@ export const PedidoExitosoScreen = ({ navigation, route }: PedidoExitosoScreenPr
             )}
 
             <View style={styles.fifoNotice}>
-              <MaterialIcons name="inventory-2" size={18} color={colors.metricText1} />
+              <Icon icon={Package} size={18} color={colors.metricText1} />
               <Text style={styles.fifoText}>
                 El descuento FIFO de ingredientes se aplicará al pasar el pedido a "En Cocina".
               </Text>

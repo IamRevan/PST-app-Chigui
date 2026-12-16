@@ -1,5 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { tasaCreateSchema, type TasaCreateInput } from '@panqueo/shared';
 import { RefreshCw, CheckCircle2, Edit3 } from 'lucide-react';
+import { FieldError } from './ui/FieldError';
 import { Modal } from './ui/Modal';
 import { useCurrency, type CurrencyMode } from '../context/CurrencyContext';
 import { useAuth } from '../context/AuthContext';
@@ -28,17 +32,29 @@ export function TasaModal({ open, onClose }: TasaModalProps) {
   const { esAdminODev } = useAuth();
   const { showToast } = useToast();
 
-  const [manualUsd, setManualUsd] = useState('');
-  const [manualEur, setManualEur] = useState('');
   const [syncing, setSyncing] = useState(false);
-  const [saving, setSaving] = useState(false);
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    formState: { errors, isSubmitting },
+  } = useForm<TasaCreateInput>({
+    resolver: zodResolver(tasaCreateSchema) as Resolver<TasaCreateInput>,
+    defaultValues: {
+      valor_bs_por_usd: rateUsd ?? 0,
+      valor_bs_por_eur: rateEur ?? null,
+    },
+  });
 
   useEffect(() => {
     if (open) {
-      setManualUsd(rateUsd ? String(rateUsd) : '');
-      setManualEur(rateEur ? String(rateEur) : '');
+      reset({
+        valor_bs_por_usd: rateUsd ?? ('' as unknown as number),
+        valor_bs_por_eur: rateEur ?? ('' as unknown as number | null),
+      });
     }
-  }, [open, rateUsd, rateEur]);
+  }, [open, rateUsd, rateEur, reset]);
 
   const handleSync = async () => {
     setSyncing(true);
@@ -55,29 +71,15 @@ export function TasaModal({ open, onClose }: TasaModalProps) {
     }
   };
 
-  const handleSaveManual = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const usd = parseFloat(manualUsd);
-    const eur = manualEur.trim() ? parseFloat(manualEur) : null;
-    if (!Number.isFinite(usd) || usd <= 0) {
-      showToast('Ingresa una tasa USD válida mayor a 0', 'error');
-      return;
-    }
-    if (eur !== null && (!Number.isFinite(eur) || eur <= 0)) {
-      showToast('La tasa EUR debe ser mayor a 0', 'error');
-      return;
-    }
-    setSaving(true);
+  const onSaveManual = handleSubmit(async (data) => {
     try {
-      await saveManualRate(usd, eur);
+      await saveManualRate(data.valor_bs_por_usd, data.valor_bs_por_eur ?? null);
       showToast('Tasas manuales guardadas', 'success');
       onClose();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'No se pudo guardar la tasa', 'error');
-    } finally {
-      setSaving(false);
     }
-  };
+  });
 
   const modeOptions: { id: CurrencyMode; label: string }[] = [
     { id: 'dual', label: 'DUAL $ / Bs.' },
@@ -201,7 +203,7 @@ export function TasaModal({ open, onClose }: TasaModalProps) {
               {syncing ? 'Consultando BCV...' : 'Sincronizar ahora con BCV'}
             </button>
 
-            <form onSubmit={handleSaveManual} className="space-y-2.5">
+            <form onSubmit={onSaveManual} noValidate className="space-y-2.5">
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)]">
                 Ajuste manual
               </p>
@@ -215,11 +217,12 @@ export function TasaModal({ open, onClose }: TasaModalProps) {
                     type="number"
                     step="0.01"
                     min="0.01"
-                    required
-                    value={manualUsd}
-                    onChange={(e) => setManualUsd(e.target.value)}
+                    aria-invalid={Boolean(errors.valor_bs_por_usd)}
+                    aria-describedby={errors.valor_bs_por_usd ? 'modal-tasa-usd-err' : undefined}
+                    {...register('valor_bs_por_usd')}
                     className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm text-[var(--pq-on-surface)]"
                   />
+                  <FieldError id="modal-tasa-usd-err" message={errors.valor_bs_por_usd?.message} />
                 </div>
                 <div>
                   <label className="block text-xs text-[var(--pq-on-surface-muted)] mb-1" htmlFor="modal-tasa-eur">
@@ -230,18 +233,20 @@ export function TasaModal({ open, onClose }: TasaModalProps) {
                     type="number"
                     step="0.01"
                     min="0.01"
-                    value={manualEur}
-                    onChange={(e) => setManualEur(e.target.value)}
+                    aria-invalid={Boolean(errors.valor_bs_por_eur)}
+                    aria-describedby={errors.valor_bs_por_eur ? 'modal-tasa-eur-err' : undefined}
+                    {...register('valor_bs_por_eur')}
                     className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm text-[var(--pq-on-surface)]"
                   />
+                  <FieldError id="modal-tasa-eur-err" message={errors.valor_bs_por_eur?.message} />
                 </div>
               </div>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={isSubmitting}
                 className="w-full h-10 rounded-xl bg-[#ffc107] text-[#261a00] font-bold text-sm hover:brightness-95 disabled:opacity-60 transition"
               >
-                {saving ? 'Guardando...' : 'Guardar tasa manual'}
+                {isSubmitting ? 'Guardando...' : 'Guardar tasa manual'}
               </button>
             </form>
           </div>

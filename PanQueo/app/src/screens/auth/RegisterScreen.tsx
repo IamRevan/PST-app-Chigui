@@ -9,16 +9,19 @@ import {
   TouchableOpacity,
   Image,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { registerSchema, type RegisterInput } from '@panqueo/shared';
+import { MailCheck } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Input, ErrorMessage } from '../../components/ui';
-import { useForm } from '../../lib/hooks/useForm';
+import { Button, ErrorMessage, Icon, FormInput } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
-import { required, minLength } from '../../lib/utils/validators';
 import apiClient from '../../lib/api/client';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
+
+type RegisterFormValues = RegisterInput & { confirmPassword: string };
 
 interface RegisterResult {
   message: string;
@@ -32,29 +35,34 @@ export const RegisterScreen = ({ navigation }: RegisterScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
-  const { values, errors, touched, handleChange, handleBlur, validateAll } = useForm(
-    { nombre: '', apellido: '', email: '', telefono: '', password: '', confirmPassword: '' },
-    {
-      nombre: [required],
-      apellido: [required],
-      email: [required],
-      telefono: [required],
-      password: [required, minLength(12)],
-      confirmPassword: [required],
+  const {
+    control,
+    handleSubmit,
+    setError: setFieldError,
+    formState: { isSubmitting },
+  } = useForm<RegisterFormValues>({
+    resolver: zodResolver(registerSchema) as unknown as Resolver<RegisterFormValues>,
+    defaultValues: {
+      nombre: '',
+      apellido: '',
+      email: '',
+      telefono: '',
+      password: '',
+      confirmPassword: '',
     },
-  );
+  });
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState<boolean>(false);
   const [result, setResult] = useState<RegisterResult | null>(null);
 
-  const handleRegister = async () => {
-    if (!validateAll()) return;
-    if (values.password !== values.confirmPassword) {
-      setError('Las contraseñas no coinciden.');
+  const handleRegister = handleSubmit(async (values) => {
+    if (values.password.length < 12) {
+      setFieldError('password', { message: 'La contraseña debe tener al menos 12 caracteres.' });
       return;
     }
-
-    setLoading(true);
+    if (values.password !== values.confirmPassword) {
+      setFieldError('confirmPassword', { message: 'Las contraseñas no coinciden.' });
+      return;
+    }
     setError(null);
     try {
       const response = await apiClient.post('/api/auth/register', {
@@ -69,10 +77,8 @@ export const RegisterScreen = ({ navigation }: RegisterScreenProps) => {
       });
     } catch (err: any) {
       setError(err?.message || 'Error al registrarse');
-    } finally {
-      setLoading(false);
     }
-  };
+  });
 
   if (result) {
     return (
@@ -81,7 +87,7 @@ export const RegisterScreen = ({ navigation }: RegisterScreenProps) => {
           <View style={styles.card}>
             <View style={styles.cardHeader}>
               <View style={styles.successIconCircle}>
-                <MaterialIcons name="mark-email-read" size={32} color={colors.metricText4} />
+                <Icon icon={MailCheck} size={32} color={colors.metricText4} />
               </View>
               <Text style={styles.title}>Revisa tu correo</Text>
               <Text style={styles.subtitle}>{result.message}</Text>
@@ -118,68 +124,57 @@ export const RegisterScreen = ({ navigation }: RegisterScreenProps) => {
             </View>
             <ErrorMessage message={error} />
             <View style={styles.form}>
-              <Input
+              <FormInput
+                control={control}
+                name="nombre"
                 label="Nombre"
-                value={values.nombre}
-                onChangeText={(v: string) => handleChange('nombre', v)}
-                onBlur={() => handleBlur('nombre')}
                 placeholder="Tu nombre"
-                error={touched.nombre ? errors.nombre : undefined}
                 autoComplete="name-given"
                 textContentType="givenName"
                 autoCapitalize="words"
               />
-              <Input
+              <FormInput
+                control={control}
+                name="apellido"
                 label="Apellido"
-                value={values.apellido}
-                onChangeText={(v: string) => handleChange('apellido', v)}
-                onBlur={() => handleBlur('apellido')}
                 placeholder="Tu apellido"
-                error={touched.apellido ? errors.apellido : undefined}
                 autoComplete="name-family"
                 textContentType="familyName"
                 autoCapitalize="words"
               />
-              <Input
+              <FormInput
+                control={control}
+                name="email"
                 label="Correo electrónico"
-                value={values.email}
-                onChangeText={(v: string) => handleChange('email', v)}
-                onBlur={() => handleBlur('email')}
                 placeholder="tucorreo@ejemplo.com"
-                error={touched.email ? errors.email : undefined}
                 keyboardType="email-address"
+                autoCapitalize="none"
                 autoComplete="email"
                 textContentType="emailAddress"
               />
-              <Input
+              <FormInput
+                control={control}
+                name="telefono"
                 label="Teléfono"
-                value={values.telefono}
-                onChangeText={(v: string) => handleChange('telefono', v)}
-                onBlur={() => handleBlur('telefono')}
                 placeholder="+58 412 123 4567"
-                error={touched.telefono ? errors.telefono : undefined}
                 keyboardType="phone-pad"
                 autoComplete="tel"
                 textContentType="telephoneNumber"
               />
-              <Input
+              <FormInput
+                control={control}
+                name="password"
                 label="Contraseña"
-                value={values.password}
-                onChangeText={(v: string) => handleChange('password', v)}
-                onBlur={() => handleBlur('password')}
                 placeholder="Contraseña (mín. 12 caracteres)"
-                error={touched.password ? errors.password : undefined}
                 secureTextEntry
                 autoComplete="new-password"
                 textContentType="newPassword"
               />
-              <Input
+              <FormInput
+                control={control}
+                name="confirmPassword"
                 label="Confirmar contraseña"
-                value={values.confirmPassword}
-                onChangeText={(v: string) => handleChange('confirmPassword', v)}
-                onBlur={() => handleBlur('confirmPassword')}
                 placeholder="Repite la contraseña"
-                error={touched.confirmPassword ? errors.confirmPassword : undefined}
                 secureTextEntry
                 autoComplete="new-password"
                 textContentType="newPassword"
@@ -191,7 +186,8 @@ export const RegisterScreen = ({ navigation }: RegisterScreenProps) => {
               <Button
                 title="Registrarse"
                 onPress={handleRegister}
-                loading={loading}
+                loading={isSubmitting}
+                disabled={isSubmitting}
                 style={styles.button}
               />
             </View>

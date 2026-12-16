@@ -8,9 +8,10 @@ import type {
   TextInputProps,
   ViewStyle,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { Eye, EyeOff } from 'lucide-react-native';
 import { typography, spacing, borderRadius } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
+import { Icon } from './Icon';
 
 export interface InputProps extends Omit<TextInputProps, 'style'> {
   label?: string;
@@ -114,8 +115,8 @@ export const Input = ({
             accessibilityRole="button"
             accessibilityLabel={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
           >
-            <MaterialIcons
-              name={showPassword ? 'visibility-off' : 'visibility'}
+            <Icon
+              icon={showPassword ? EyeOff : Eye}
               size={20}
               color={isFocused ? colors.primary : colors.onSurfaceVariant}
             />

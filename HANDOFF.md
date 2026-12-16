@@ -1,7 +1,7 @@
 # 🧁 PanQueo — Contexto de desarrollo (HANDOFF)
 
 > Este archivo es el **mapa de contexto vivo** del proyecto. Actualízalo al cerrar cada fase.
-> Última actualización: 2026-12-15 — **100% TypeScript + Prisma en todo el proyecto** (`PanQueo/backend` sin Sequelize + `PanQueo/app` migrado a `.ts`/`.tsx` + `web-app` + `e2e`).
+> Última actualización: 2026-12-16 — **Etapa 4 completada (`@panqueo/shared`, formularios React Hook Form + Zod, exportación PDF/Excel y UI Kit móvil gemelo)** sobre arquitectura 100% TypeScript + Prisma.
 
 ## Qué es PanQueo
 
@@ -61,6 +61,7 @@ npx playwright test        # 2/2 specs PASS (Swagger :3000/api/docs + Web Oficia
 | Stack Moderno Full 2026-12-14 | **Zod** (`validate.ts` + `validators/schemas.ts`), **Swagger UI** (`/api/docs` y `/api/docs.json`, `30/30` suites, `248/248` tests), **TanStack Query** en Expo (`queryClient.js`, `useData.js`, invalidación reactiva, `10/10` tests), nueva Web **React 19 + Vite + TS + Tailwind v4 + Recharts** (`PanQueo/web-app/`, `2113` módulos), y **Playwright E2E** en Chromium (`PanQueo/e2e/`, `3/3` PASS) |
 | Cutover Web + Rediseño Móvil 2026-12-15 | **Web React+Vite oficial en `:5500`** (`serve_web.js` con proxy `/api -> :3000` y SPA fallback, legacy `PanQueo/web/` retirado, auditoría de 12 páginas sin `window.confirm` ni `border-l-4`), **Rediseño integral Móvil** (`BottomTabs`/Header gemelo con toggle oscuro y campana badge, componentes UI y **32/32 pantallas** migradas a `useTheme()` con modo claro/oscuro completo). Verificado: `30/30` Jest, `36/36` `e2e_smoke`, `2/2` Playwright Chromium en `:5500` (`13.0s`), `10/10` + AST 32/32 en Móvil |
 | 100% TS + Prisma Full-Stack 2026-12-15 | **Retiro completo de Sequelize** en backend (`src/config/config.ts`, `12` routers `src/routes/*.ts`, `tsconfig.json` `allowJs: false`, `prisma/migrations/0_init` resuelto con baseline en `panqueo` y `panqueo_test`, `prisma/seed.ts`, `operacionesNegocio.test.ts` en Prisma, `sequelize`/`sequelize-cli`/`pg-hstore` desinstalados) y **100% TypeScript en Móvil** (`App.tsx` + `src/**/*.{ts,tsx}`, `0` `.js` en `src/`, `typecheck` 0 errores). Verificado: `29/29` Jest (`241/241`), `11/11` tests móvil, `web-app` `tsc`+`vite build` OK, `36/36` `e2e_smoke`, `2/2` Playwright Chromium (`11.4s`) |
+| Etapa 4 Tools + UI Parity 2026-12-16 | **`PanQueo/shared/` (`@panqueo/shared`)** con esquemas Zod, constantes/RBAC de pedidos y helpers de moneda USD/Bs consumido por `backend`, `web-app` y `app`; **Web (`web-app`)** con exportación lazy PDF (`jspdf` + `jspdf-autotable`) y `.xlsx` (`exceljs`) + formularios `react-hook-form` + `zodResolver` accesibles; **Móvil (`app`)** con `lucide-react-native` (`Icon`), `ToastProvider`/`useToast`, `Sheet` (Reanimated + Gesture Handler), `FormInput`/`FormField` (RHF + `@panqueo/shared`) y exportar PDF (`expo-print` + `expo-sharing`). Verificado: `shared` `8/8`, `backend` `29/29` (`241/241`), `web-app` `2570` módulos, `app` `11/11` + `expo export` `3999` módulos, `36/36` `e2e_smoke`, `2/2` Playwright (`13.5s`) |
 
 ## Identidad visual (NO negociable)
 
@@ -83,4 +84,4 @@ npx playwright test        # 2/2 specs PASS (Swagger :3000/api/docs + Web Oficia
 ## Limitaciones conocidas y siguientes pasos
 
 1. **Correo transaccional (SMTP) y despliegue productivo**: pendiente definir cuenta/proveedor SMTP final y variables HTTPS productivas (`CORS_ORIGINS`, `APP_URL`, `AUTH_COOKIE_SECURE=true`).
-2. **Siguiente evolución en Web y Móvil + Empaquetado (EAS Build)**: con los 4 paquetes al 100% en TypeScript + Prisma, continuar con `@panqueo/shared`, `react-hook-form` + `@hookform/resolvers/zod`, `lucide-react-native`, exportación PDF/Excel, notificaciones push y configurar `eas.json` para APK/AAB cuando toque distribuir.
+2. **Siguiente evolución en Web y Móvil + Empaquetado (EAS Build)**: con `@panqueo/shared`, RHF + Zod, `lucide-react-native`, `Sheet`/`Toast` y exportación PDF/Excel ya integrados, las siguientes mejoras opcionales son gráficos en móvil, notificaciones push (`expo-notifications`) y configurar `eas.json` para APK/AAB cuando toque distribuir.

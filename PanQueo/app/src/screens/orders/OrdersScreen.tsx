@@ -8,10 +8,19 @@ import {
   TextInput,
   TouchableOpacity,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import {
+  Plus,
+  Search,
+  X,
+  Truck,
+  User,
+  Calendar,
+  ArrowRight,
+  ReceiptText,
+} from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Badge, Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -154,14 +163,14 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Nuevo Pedido"
           >
-            <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+            <Icon icon={Plus} size={18} color={colors.onPrimaryContainer} />
             <Text style={styles.newOrderBtnText}>Nuevo Pedido</Text>
           </PressableScale>
         </View>
 
         {/* Buscador por #pedido, cliente o fecha */}
         <View style={styles.searchRow}>
-          <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
+          <Icon icon={Search} size={20} color={colors.onSurfaceVariant} />
           <TextInput
             style={styles.searchInput}
             placeholder="Buscar pedido #ID, cliente o fecha..."
@@ -179,7 +188,7 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
               accessibilityRole="button"
               accessibilityLabel="Limpiar búsqueda"
             >
-              <MaterialIcons name="close" size={18} color={colors.onSurfaceVariant} />
+              <Icon icon={X} size={18} color={colors.onSurfaceVariant} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -245,8 +254,8 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
                       <Badge label={order.estado_entrega} variant={badgeVariant} dot />
                       {order.es_delivery ? (
                         <View style={styles.deliveryIconWrap}>
-                          <MaterialIcons
-                            name="delivery-dining"
+                          <Icon
+                            icon={Truck}
                             size={16}
                             color={colors.primary}
                           />
@@ -261,8 +270,8 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
                   <View style={styles.orderDetails}>
                     <View style={styles.detailRow}>
                       <View style={styles.detailIconLabel}>
-                        <MaterialIcons
-                          name="person"
+                        <Icon
+                          icon={User}
                           size={15}
                           color={colors.primary}
                         />
@@ -273,8 +282,8 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
                     </View>
                     <View style={styles.detailRowBetween}>
                       <View style={styles.detailIconLabel}>
-                        <MaterialIcons
-                          name="calendar-today"
+                        <Icon
+                          icon={Calendar}
                           size={14}
                           color={colors.onSurfaceVariant}
                         />
@@ -286,7 +295,7 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
 
                   <View style={styles.viewDetailBar}>
                     <Text style={styles.viewDetailText}>Ver Detalle y Pagos</Text>
-                    <MaterialIcons name="arrow-forward" size={16} color={colors.primary} />
+                    <Icon icon={ArrowRight} size={16} color={colors.primary} />
                   </View>
                 </PressableScale>
               </FadeInView>
@@ -295,7 +304,7 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
 
         {!loading && filtered.length === 0 && (
           <FadeInView style={styles.emptyCard}>
-            <MaterialIcons name="receipt-long" size={40} color={colors.outline} />
+            <Icon icon={ReceiptText} size={40} color={colors.outline} />
             <Text style={styles.emptyTitle}>Sin pedidos pendientes</Text>
             <Text style={styles.emptyText}>
               {search.trim()
@@ -306,7 +315,7 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
               style={styles.emptyCta}
               onPress={() => navigation.navigate("NuevoPedido")}
             >
-              <MaterialIcons name="add" size={18} color={colors.onPrimaryContainer} />
+              <Icon icon={Plus} size={18} color={colors.onPrimaryContainer} />
               <Text style={styles.emptyCtaText}>Nuevo Pedido</Text>
             </PressableScale>
           </FadeInView>

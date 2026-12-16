@@ -1,7 +1,8 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { AlertCircle } from 'lucide-react-native';
 import { typography, spacing, borderRadius } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
+import { Icon } from './Icon';
 
 export interface ErrorMessageProps {
   message?: string | null;
@@ -21,7 +22,7 @@ export const ErrorMessage = ({ message }: ErrorMessageProps) => {
         },
       ]}
     >
-      <MaterialIcons name="error-outline" size={18} color={colors.onErrorContainer} />
+      <Icon icon={AlertCircle} size={18} color={colors.onErrorContainer} />
       <Text style={[styles.text, { color: colors.onErrorContainer }]}>{message}</Text>
     </View>
   );

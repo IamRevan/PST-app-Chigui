@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { Button, Input, ErrorMessage } from "../../components/ui";
-import { SheetModal } from "../../components/ui/Modal";
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from "react-native";
+import { useForm, type Resolver } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ajusteStockSchema, type AjusteStockInput } from "@panqueo/shared";
+import { Boxes } from "lucide-react-native";
+import { Button, ErrorMessage, FormInput, Icon, Sheet, useToast } from "../../components/ui";
 import { fonts, typography, spacing, borderRadius, tabularNums } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
 import { useAjusteInventarioMutation } from "../../lib/hooks/useInventario";
@@ -51,89 +53,105 @@ export const AjusteInventarioModal = ({
 }: AjusteInventarioModalProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const fixedLote = lote || initialLote;
   const [selectedLote, setSelectedLote] = useState<LoteAjusteItem | null>(fixedLote);
-  const [nuevaCant, setNuevaCant] = useState<string>("");
-  const [motivo, setMotivo] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<boolean>(false);
   const ajusteInventarioMutation = useAjusteInventarioMutation();
 
   const activeLote = fixedLote || selectedLote;
+
+  const {
+    control,
+    handleSubmit,
+    setValue,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<AjusteStockInput>({
+    resolver: zodResolver(ajusteStockSchema) as Resolver<AjusteStockInput>,
+    defaultValues: {
+      id_lote: fixedLote?.id_lote || fixedLote?.id || 0,
+      nueva_cantidad: fixedLote?.cantidad_actual != null ? Number(fixedLote.cantidad_actual) : 0,
+      motivo: "",
+    },
+  });
 
   useEffect(() => {
     if (!visible) return;
     setError(null);
     if (fixedLote) {
       setSelectedLote(fixedLote);
-      setNuevaCant(String(fixedLote.cantidad_actual ?? ""));
+      reset({
+        id_lote: fixedLote.id_lote || fixedLote.id || 0,
+        nueva_cantidad: Number(fixedLote.cantidad_actual ?? 0),
+        motivo: "",
+      });
       return;
     }
     const lista = Array.isArray(lotes) ? lotes : [];
     const primeroActivo =
       lista.find((l) => parseFloat(String(l.cantidad_actual || 0)) > 0) || lista[0] || null;
     setSelectedLote(primeroActivo);
-    setNuevaCant(primeroActivo ? String(primeroActivo.cantidad_actual ?? "") : "");
-  }, [visible, fixedLote, lotes]);
+    reset({
+      id_lote: primeroActivo ? (primeroActivo.id_lote || primeroActivo.id || 0) : 0,
+      nueva_cantidad: primeroActivo ? Number(primeroActivo.cantidad_actual ?? 0) : 0,
+      motivo: "",
+    });
+  }, [visible, fixedLote, lotes, reset]);
 
   const handleSelectLote = (item: LoteAjusteItem) => {
     setSelectedLote(item);
-    setNuevaCant(String(item.cantidad_actual ?? ""));
+    setValue("id_lote", item.id_lote || item.id || 0);
+    setValue("nueva_cantidad", Number(item.cantidad_actual ?? 0));
     setError(null);
   };
 
-  const handleSubmit = async () => {
+  const onSubmit = handleSubmit(async (data) => {
     if (!activeLote) {
       setError("No hay lotes disponibles para ajustar en este ingrediente.");
       return;
     }
-    const cantNum = parseFloat(nuevaCant);
-    if (!Number.isFinite(cantNum) || cantNum < 0) {
-      setError("Ingresa una cantidad válida mayor o igual a 0.");
-      return;
-    }
 
-    setSaving(true);
     setError(null);
     try {
+      const motivoFinal = data.motivo?.trim() || "Ajuste manual de inventario";
       const payload = {
         id_lote: activeLote.id_lote || activeLote.id,
-        nueva_cantidad: cantNum,
-        motivo: motivo.trim() || "Ajuste manual de inventario",
+        nueva_cantidad: Number(data.nueva_cantidad),
+        motivo: motivoFinal,
       };
       const res: any = await ajusteInventarioMutation.mutateAsync(payload);
       const anomalia = res?.data?.data?.anomalia;
       if (anomalia) {
-        Alert.alert("Aviso de Desviación", anomalia.mensaje);
+        showToast(anomalia.mensaje, "info");
+      } else {
+        showToast("Ajuste de inventario registrado.", "success");
       }
       onSuccess?.({
         nombre: ingrediente?.nombre_ing || "Ingrediente",
         unidad: ingrediente?.unidad_medida || "",
-        cantidad: cantNum,
+        cantidad: Number(data.nueva_cantidad),
         tipo: "ajuste",
-        motivo: motivo.trim() || "Ajuste manual de inventario",
+        motivo: motivoFinal,
       });
-      setNuevaCant("");
-      setMotivo("");
+      reset();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Error al registrar el ajuste de inventario");
-    } finally {
-      setSaving(false);
+      const msg = err?.message || "Error al registrar el ajuste de inventario";
+      setError(msg);
+      showToast(msg, "error");
     }
-  };
+  });
 
   return (
-    <SheetModal
+    <Sheet
       visible={visible}
       onClose={onClose}
       title="Ajuste de Inventario Físico"
+      scrollable
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
-      >
+      <View style={styles.content}>
         <ErrorMessage message={error} />
 
         {!fixedLote && Array.isArray(lotes) && lotes.length > 0 && (
@@ -174,7 +192,7 @@ export const AjusteInventarioModal = ({
         {activeLote ? (
           <View style={styles.loteInfo}>
             <View style={styles.loteTitleRow}>
-              <MaterialIcons name="inventory" size={18} color={colors.metricText1} />
+              <Icon icon={Boxes} size={18} color={colors.metricText1} />
               <Text style={styles.loteTitle}>
                 Lote #{activeLote.id_lote || activeLote.id}{" "}
                 {ingrediente?.nombre_ing ? `· ${ingrediente.nombre_ing}` : ""}
@@ -191,33 +209,31 @@ export const AjusteInventarioModal = ({
           </Text>
         )}
 
-        <Input
+        <FormInput
+          control={control}
+          name="nueva_cantidad"
           label="Nueva Cantidad Física en Existencia"
-          value={nuevaCant}
-          onChangeText={(v: string) => {
-            setNuevaCant(v);
-            setError(null);
-          }}
           keyboardType="decimal-pad"
           placeholder="0.00"
         />
 
-        <Input
+        <FormInput
+          control={control}
+          name="motivo"
           label="Motivo o Justificación del Ajuste"
-          value={motivo}
-          onChangeText={setMotivo}
           placeholder="Ej: Merma por rotura, vencimiento o conteo físico"
         />
 
         <Button
-          title={saving ? "Guardando Ajuste..." : "Confirmar Ajuste de Stock"}
+          title={isSubmitting ? "Guardando Ajuste..." : "Confirmar Ajuste de Stock"}
           variant="primary"
-          onPress={handleSubmit}
-          disabled={saving || !activeLote}
+          onPress={onSubmit}
+          loading={isSubmitting}
+          disabled={isSubmitting || !activeLote}
           style={styles.submitBtn}
         />
-      </ScrollView>
-    </SheetModal>
+      </View>
+    </Sheet>
   );
 };
 

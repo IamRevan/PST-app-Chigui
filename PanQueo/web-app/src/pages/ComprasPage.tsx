@@ -1,10 +1,14 @@
 import { useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { compraDetalleItemSchema, type CompraDetalleItemInput } from '@panqueo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShoppingCart, Plus, Check, CheckCircle2, X } from 'lucide-react';
 import { apiFetch, ApiError } from '../lib/api';
 import type { Ingrediente, ListaCompra } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
@@ -27,10 +31,16 @@ export function ComprasPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [items, setItems] = useState<DraftCompraItem[]>([]);
-  const [pickIngId, setPickIngId] = useState('');
-  const [pickQty, setPickQty] = useState('');
-  const [pickPrice, setPickPrice] = useState('');
   const [confirmCompleteId, setConfirmCompleteId] = useState<number | null>(null);
+
+  const itemForm = useForm<CompraDetalleItemInput>({
+    resolver: zodResolver(compraDetalleItemSchema) as Resolver<CompraDetalleItemInput>,
+    defaultValues: {
+      id_ingrediente: 0,
+      cantidad_sugerida: '' as unknown as number,
+      precio_estimado_unitario: '' as unknown as number | null,
+    },
+  });
 
   const listasQuery = useQuery({
     queryKey: ['compras-listas'],
@@ -118,9 +128,11 @@ export function ComprasPage() {
   });
 
   const openEditor = (lista: ListaCompra | null = null) => {
-    setPickIngId('');
-    setPickQty('');
-    setPickPrice('');
+    itemForm.reset({
+      id_ingrediente: 0,
+      cantidad_sugerida: '' as unknown as number,
+      precio_estimado_unitario: '' as unknown as number | null,
+    });
     if (lista) {
       setEditingId(lista.id_lista);
       setItems(
@@ -141,13 +153,12 @@ export function ComprasPage() {
     setModalOpen(true);
   };
 
-  const addItem = () => {
-    const id = Number(pickIngId);
-    const qty = parseFloat(pickQty);
-    const price = parseFloat(pickPrice) || 0;
-    if (!id) return showToast('Selecciona un ingrediente', 'error');
-    if (!qty || qty <= 0) return showToast('Cantidad inválida', 'error');
+  const addItem = itemForm.handleSubmit((data) => {
+    const id = data.id_ingrediente;
+    const qty = data.cantidad_sugerida;
+    const price = data.precio_estimado_unitario ?? 0;
     if (items.some((i) => i.id_ingrediente === id)) {
+      itemForm.setError('id_ingrediente', { message: 'Ese ingrediente ya está en la lista' });
       return showToast('Ese ingrediente ya está en la lista', 'error');
     }
     const ing = (ingredientesQuery.data ?? []).find((i) => i.id_ingrediente === id);
@@ -164,10 +175,12 @@ export function ComprasPage() {
         cantidad_comprada: 0,
       },
     ]);
-    setPickIngId('');
-    setPickQty('');
-    setPickPrice('');
-  };
+    itemForm.reset({
+      id_ingrediente: 0,
+      cantidad_sugerida: '' as unknown as number,
+      precio_estimado_unitario: '' as unknown as number | null,
+    });
+  });
 
   const listas = listasQuery.data ?? [];
   const totalEst = items.reduce(
@@ -325,46 +338,55 @@ export function ComprasPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={pickIngId}
-              onChange={(e) => setPickIngId(e.target.value)}
-              aria-label="Seleccionar ingrediente"
-              className="flex-1 min-w-[160px] h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
-            >
-              <option value="">Ingrediente...</option>
-              {(ingredientesQuery.data ?? []).map((i) => (
-                <option key={i.id_ingrediente} value={i.id_ingrediente}>
-                  {i.nombre_ing} ({i.unidad_medida})
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              value={pickQty}
-              onChange={(e) => setPickQty(e.target.value)}
-              placeholder="Cant."
-              className="pq-num w-20 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
-            />
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={pickPrice}
-              onChange={(e) => setPickPrice(e.target.value)}
-              placeholder="$ Est."
-              className="pq-num w-20 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
-            />
-            <button
-              type="button"
-              onClick={addItem}
-              className="h-9 px-3 rounded-lg bg-[#785900] text-white text-xs font-bold"
-            >
-              Agregar
-            </button>
-          </div>
+          <form onSubmit={addItem} noValidate className="space-y-1.5">
+            <div className="flex flex-wrap gap-2">
+              <select
+                aria-label="Seleccionar ingrediente"
+                aria-invalid={Boolean(itemForm.formState.errors.id_ingrediente)}
+                aria-describedby={itemForm.formState.errors.id_ingrediente ? 'compra-ing-err' : undefined}
+                {...itemForm.register('id_ingrediente')}
+                className="flex-1 min-w-[160px] h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
+              >
+                <option value="0">Ingrediente...</option>
+                {(ingredientesQuery.data ?? []).map((i) => (
+                  <option key={i.id_ingrediente} value={i.id_ingrediente}>
+                    {i.nombre_ing} ({i.unidad_medida})
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                aria-label="Cantidad sugerida"
+                aria-invalid={Boolean(itemForm.formState.errors.cantidad_sugerida)}
+                aria-describedby={itemForm.formState.errors.cantidad_sugerida ? 'compra-qty-err' : undefined}
+                {...itemForm.register('cantidad_sugerida')}
+                placeholder="Cant."
+                className="pq-num w-20 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
+              />
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                aria-label="Precio estimado unitario"
+                aria-invalid={Boolean(itemForm.formState.errors.precio_estimado_unitario)}
+                aria-describedby={itemForm.formState.errors.precio_estimado_unitario ? 'compra-price-err' : undefined}
+                {...itemForm.register('precio_estimado_unitario')}
+                placeholder="$ Est."
+                className="pq-num w-20 h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
+              />
+              <button
+                type="submit"
+                className="h-9 px-3 rounded-lg bg-[#785900] text-white text-xs font-bold"
+              >
+                Agregar
+              </button>
+            </div>
+            <FieldError id="compra-ing-err" message={itemForm.formState.errors.id_ingrediente?.message} />
+            <FieldError id="compra-qty-err" message={itemForm.formState.errors.cantidad_sugerida?.message} />
+            <FieldError id="compra-price-err" message={itemForm.formState.errors.precio_estimado_unitario?.message} />
+          </form>
 
           <div className="space-y-2 max-h-52 overflow-y-auto">
             {items.length === 0 ? (

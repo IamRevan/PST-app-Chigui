@@ -6,9 +6,9 @@ import {
   ScrollView,
   TouchableOpacity,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { ArrowLeft, IdCard, Phone, MapPin, History } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button } from "../../components/ui";
+import { Button, Icon } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -83,7 +83,7 @@ export const HistorialClienteScreen = ({ navigation, route }: HistorialClienteSc
           accessibilityLabel="Volver a Clientes"
         >
           <View style={styles.backIconWrap}>
-            <MaterialIcons name="arrow-back" size={22} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={22} color={colors.onSurface} />
           </View>
           <Text style={styles.backLabel}>Volver a Clientes</Text>
         </TouchableOpacity>
@@ -104,7 +104,7 @@ export const HistorialClienteScreen = ({ navigation, route }: HistorialClienteSc
                     {cliente?.nombre} {cliente?.apellido || ""}
                   </Text>
                   <View style={styles.cedulaPill}>
-                    <MaterialIcons name="badge" size={14} color={colors.metricText1} />
+                    <Icon icon={IdCard} size={14} color={colors.metricText1} />
                     <Text style={styles.cedulaPillText}>
                       C.I. {cliente?.cedula || "N/A"}
                     </Text>
@@ -114,13 +114,13 @@ export const HistorialClienteScreen = ({ navigation, route }: HistorialClienteSc
 
               <View style={styles.contactBox}>
                 <View style={styles.contactRow}>
-                  <MaterialIcons name="phone" size={16} color={colors.primary} />
+                  <Icon icon={Phone} size={16} color={colors.primary} />
                   <Text style={styles.contactText}>
                     {cliente?.telefono || "Sin teléfono"}
                   </Text>
                 </View>
                 <View style={styles.contactRow}>
-                  <MaterialIcons name="location-on" size={16} color={colors.primary} />
+                  <Icon icon={MapPin} size={16} color={colors.primary} />
                   <Text style={styles.contactText}>
                     {cliente?.direccion || "Sin dirección registrada"}
                   </Text>
@@ -162,7 +162,7 @@ export const HistorialClienteScreen = ({ navigation, route }: HistorialClienteSc
 
         <View style={styles.tableCard}>
           <View style={styles.tableHeader}>
-            <MaterialIcons name="history" size={20} color={colors.primary} />
+            <Icon icon={History} size={20} color={colors.primary} />
             <Text style={styles.tableTitle}>Historial de Órdenes</Text>
           </View>
           <View style={styles.tableHead}>

@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, type ComponentProps } from "react";
+import { useState, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -7,10 +7,29 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import {
+  ClipboardList,
+  AlertTriangle,
+  Wallet,
+  CalendarCheck2,
+  ShoppingCart,
+  PlusSquare,
+  CalendarDays,
+  Receipt,
+  BarChart3,
+  Calculator,
+  ChefHat,
+  ArrowRight,
+  CheckCircle2,
+  BellRing,
+  BadgeCheck,
+  Clock,
+  Package,
+} from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import { Badge, Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import type { LucideIcon } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -29,7 +48,6 @@ import { CalculadoraModal } from "../recipes/CalculadoraModal";
 import { RegistrarLoteModal } from "../inventory/RegistrarLoteModal";
 
 type ThemeColors = ReturnType<typeof useTheme>["colors"];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>["name"];
 type BadgeVariant =
   | "success"
   | "warning"
@@ -104,14 +122,14 @@ interface KpiCardItem {
   valueColor: string;
   iconBg: string;
   iconColor: string;
-  iconName: MaterialIconName;
+  iconName: LucideIcon;
   onPress: () => void;
 }
 
 interface QuickActionItem {
   key: string;
   label: string;
-  icon: MaterialIconName;
+  icon: LucideIcon;
   primary?: boolean;
   onPress: () => void;
 }
@@ -270,7 +288,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
       valueColor: colors.onSurface,
       iconBg: colors.metricBg1,
       iconColor: colors.metricText1,
-      iconName: "assignment",
+      iconName: ClipboardList,
       onPress: () => navigation.navigate("Pedidos"),
     },
     {
@@ -281,7 +299,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
       valueColor: colors.error,
       iconBg: colors.errorContainer,
       iconColor: colors.onErrorContainer,
-      iconName: "warning-amber",
+      iconName: AlertTriangle,
       onPress: () => navigation.navigate("Notificaciones"),
     },
     {
@@ -292,7 +310,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
       valueColor: colors.onSurface,
       iconBg: colors.metricBg3,
       iconColor: colors.metricText3,
-      iconName: "account-balance-wallet",
+      iconName: Wallet,
       onPress: () => navigation.navigate("Pedidos"),
     },
     {
@@ -303,7 +321,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
       valueColor: colors.tertiary,
       iconBg: colors.metricBg4,
       iconColor: colors.metricText4,
-      iconName: "event-available",
+      iconName: CalendarCheck2,
       onPress: () => navigation.navigate("Pedidos"),
     },
   ];
@@ -312,20 +330,20 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
     {
       key: "nuevo-pedido",
       label: "Nuevo Pedido",
-      icon: "add-shopping-cart",
+      icon: ShoppingCart,
       primary: true,
       onPress: () => navigation.navigate("NuevoPedido"),
     },
     {
       key: "lote",
       label: "Lote",
-      icon: "add-box",
+      icon: PlusSquare,
       onPress: () => setShowLoteModal(true),
     },
     {
       key: "agenda",
       label: "Agenda",
-      icon: "event-note",
+      icon: CalendarDays,
       onPress: () => navigation.navigate("Reportes", { initialTab: "agenda" }),
     },
     ...(isAdmin
@@ -333,7 +351,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
           {
             key: "cierre",
             label: "Cierre Caja",
-            icon: "point-of-sale" as MaterialIconName,
+            icon: Receipt,
             onPress: () => navigation.navigate("Reportes", { initialTab: "cierre" }),
           },
         ]
@@ -341,14 +359,14 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
           {
             key: "reportes",
             label: "Reportes",
-            icon: "insert-chart" as MaterialIconName,
+            icon: BarChart3,
             onPress: () => navigation.navigate("Reportes"),
           },
         ]),
     {
       key: "calculadora",
       label: "Calculadora",
-      icon: "calculate",
+      icon: Calculator,
       onPress: () => setShowCalculadora(true),
     },
   ];
@@ -381,7 +399,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Gestionar pedidos"
           >
-            <MaterialIcons name="soup-kitchen" size={16} color={colors.onPrimaryContainer} />
+            <Icon icon={ChefHat} size={16} color={colors.onPrimaryContainer} />
             <Text style={styles.heroCtaText}>Pedidos</Text>
           </PressableScale>
         </FadeInView>
@@ -401,8 +419,8 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
                 accessibilityRole="button"
                 accessibilityLabel={act.label}
               >
-                <MaterialIcons
-                  name={act.icon}
+                <Icon
+                  icon={act.icon}
                   size={18}
                   color={act.primary ? colors.onPrimaryContainer : colors.primary}
                 />
@@ -434,7 +452,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
                   {k.label}
                 </Text>
                 <View style={[styles.kpiIconBox, { backgroundColor: k.iconBg }]}>
-                  <MaterialIcons name={k.iconName} size={17} color={k.iconColor} />
+                  <Icon icon={k.iconName} size={17} color={k.iconColor} />
                 </View>
               </View>
               <Text
@@ -494,7 +512,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
         <FadeInView delay={120} style={styles.surfaceCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleRow}>
-              <MaterialIcons name="soup-kitchen" size={18} color={colors.primary} />
+              <Icon icon={ChefHat} size={18} color={colors.primary} />
               <Text style={styles.cardTitle}>Producción Activa</Text>
             </View>
             <TouchableOpacity
@@ -505,7 +523,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
               accessibilityLabel="Ver todos los pedidos"
             >
               <Text style={styles.seeAllText}>Ver todos</Text>
-              <MaterialIcons name="arrow-forward" size={15} color={colors.primary} />
+              <Icon icon={ArrowRight} size={15} color={colors.primary} />
             </TouchableOpacity>
           </View>
 
@@ -516,8 +534,8 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
             </View>
           ) : stats.produccionActiva.length === 0 ? (
             <View style={styles.emptyBox}>
-              <MaterialIcons
-                name="check-circle-outline"
+              <Icon
+                icon={CheckCircle2}
                 size={30}
                 color={colors.tertiary}
               />
@@ -569,7 +587,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
         <FadeInView delay={150} style={styles.surfaceCard}>
           <View style={styles.sectionHeader}>
             <View style={styles.sectionTitleRow}>
-              <MaterialIcons name="notifications-active" size={18} color={colors.primary} />
+              <Icon icon={BellRing} size={18} color={colors.primary} />
               <Text style={styles.cardTitle}>Alertas FEFO y Stock</Text>
             </View>
             <TouchableOpacity
@@ -580,7 +598,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
               accessibilityLabel="Ver todas las alertas"
             >
               <Text style={styles.seeAllText}>Ver todo</Text>
-              <MaterialIcons name="arrow-forward" size={15} color={colors.primary} />
+              <Icon icon={ArrowRight} size={15} color={colors.primary} />
             </TouchableOpacity>
           </View>
 
@@ -591,7 +609,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
           ) : topVenc.length === 0 && topStock.length === 0 ? (
             <View style={styles.healthyCard}>
               <View style={styles.healthyIconBox}>
-                <MaterialIcons name="verified" size={20} color={colors.metricText4} />
+                <Icon icon={BadgeCheck} size={20} color={colors.metricText4} />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.healthyTitle}>Todo al día</Text>
@@ -634,8 +652,8 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
                         },
                       ]}
                     >
-                      <MaterialIcons
-                        name="schedule"
+                      <Icon
+                        icon={Clock}
                         size={18}
                         color={isCrit ? colors.onErrorContainer : colors.metricText1}
                       />
@@ -682,8 +700,8 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
                         },
                       ]}
                     >
-                      <MaterialIcons
-                        name="inventory-2"
+                      <Icon
+                        icon={Package}
                         size={18}
                         color={isOut ? colors.onErrorContainer : colors.metricText1}
                       />

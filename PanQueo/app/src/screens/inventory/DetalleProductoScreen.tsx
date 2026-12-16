@@ -6,9 +6,9 @@ import {
   ScrollView,
   TouchableOpacity,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
+import { ArrowLeft, UtensilsCrossed, Package, History, ArrowUp, ArrowDown } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Button } from "../../components/ui";
+import { Button, Icon } from "../../components/ui";
 import {
   fonts,
   typography,
@@ -110,7 +110,7 @@ export const DetalleProductoScreen = ({ navigation, route }: DetalleProductoScre
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={styles.headerInfo}>
             <Text style={styles.headerTitle}>Detalle del Insumo</Text>
@@ -125,7 +125,7 @@ export const DetalleProductoScreen = ({ navigation, route }: DetalleProductoScre
             <>
               <View style={styles.infoTopRow}>
                 <View style={styles.iconCircle}>
-                  <MaterialIcons name="kitchen" size={26} color={colors.primary} />
+                  <Icon icon={UtensilsCrossed} size={26} color={colors.primary} />
                 </View>
                 <View style={styles.nameWrap}>
                   <Text style={styles.productName}>{ingrediente?.nombre_ing || "Ingrediente"}</Text>
@@ -178,7 +178,7 @@ export const DetalleProductoScreen = ({ navigation, route }: DetalleProductoScre
         <View style={styles.lotsSection}>
           <View style={styles.lotsHeader}>
             <View style={styles.lotsTitleRow}>
-              <MaterialIcons name="inventory-2" size={18} color={colors.primary} />
+              <Icon icon={Package} size={18} color={colors.primary} />
               <Text style={styles.lotsTitle}>Lotes en Inventario (FEFO)</Text>
             </View>
             <Text style={styles.lotsOrder}>Ordenados por vencimiento ascendente · toca un lote para ajustar</Text>
@@ -255,7 +255,7 @@ export const DetalleProductoScreen = ({ navigation, route }: DetalleProductoScre
         <View style={styles.lotsSection}>
           <View style={styles.lotsHeader}>
             <View style={styles.lotsTitleRow}>
-              <MaterialIcons name="history" size={18} color={colors.primary} />
+              <Icon icon={History} size={18} color={colors.primary} />
               <Text style={styles.lotsTitle}>Bitácora de Movimientos</Text>
             </View>
             <Text style={styles.lotsOrder}>Últimos ingresos, ajustes y consumos FIFO</Text>
@@ -288,8 +288,8 @@ export const DetalleProductoScreen = ({ navigation, route }: DetalleProductoScre
                   >
                     <View style={styles.bitTop}>
                       <View style={[styles.bitBadge, { backgroundColor: tone.bg }]}>
-                        <MaterialIcons
-                          name={esPositivo ? "arrow-upward" : "arrow-downward"}
+                        <Icon
+                          icon={esPositivo ? ArrowUp : ArrowDown}
                           size={13}
                           color={tone.text}
                         />

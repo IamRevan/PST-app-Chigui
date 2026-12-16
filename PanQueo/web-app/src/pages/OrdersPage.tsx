@@ -1,4 +1,12 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  pagoPedidoSchema,
+  pedidoCreateSchema,
+  type PagoPedidoInput,
+  type PedidoCreateInput,
+} from '@panqueo/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Search,
@@ -23,9 +31,12 @@ import { useAuth } from '../context/AuthContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useToast } from '../context/ToastContext';
 import { Drawer } from '../components/ui/Drawer';
+import { ExportButtons } from '../components/ui/ExportButtons';
+import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { formatOriginalCurrency, MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge, type BadgeTone } from '../components/ui/StateViews';
+import { formatDualAmount, type ExportTablePayload } from '../lib/export';
 
 type OrderFilter = 'all' | 'pending' | 'production' | 'done';
 
@@ -50,20 +61,13 @@ interface OrdersPageProps {
 
 export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: OrdersPageProps) {
   const { esAdminODev, hasRole, puedeCobrarPedido } = useAuth();
-  const { fmtBs, tasaTrabajo } = useCurrency();
+  const { fmtBs, tasaTrabajo, monedaTrabajo } = useCurrency();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<OrderFilter>('all');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(initialOrderId);
-
-  // Payment form inside Drawer
-  const [payAmount, setPayAmount] = useState('');
-  const [payCoin, setPayCoin] = useState<'USD' | 'Bs' | 'EUR'>('USD');
-  const [payMethod, setPayMethod] = useState('Pago Movil');
-  const [payRef, setPayRef] = useState('');
-  const [payObs, setPayObs] = useState('');
 
   // Cancel panel inside Drawer
   const [cancelPanelOpen, setCancelPanelOpen] = useState(false);
@@ -72,14 +76,32 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
 
   // New Order Modal
   const [newOrderOpen, setNewOrderOpen] = useState(false);
-  const [newClientId, setNewClientId] = useState('');
-  const [newDate, setNewDate] = useState(() =>
-    fechaLocalYMD(new Date(Date.now() + 86_400_000)),
-  );
-  const [newPayState, setNewPayState] = useState<'Pendiente' | 'Abonado' | 'Pagado'>('Pendiente');
-  const [newAbono, setNewAbono] = useState('');
   const [newLines, setNewLines] = useState<Record<number, number>>({});
   const [stockShortages, setStockShortages] = useState<StockShortage[]>([]);
+
+  const payForm = useForm<PagoPedidoInput>({
+    resolver: zodResolver(pagoPedidoSchema) as Resolver<PagoPedidoInput>,
+    defaultValues: {
+      monto: '' as unknown as number,
+      moneda: 'USD',
+      metodo_pago: 'Pago Movil',
+      referencia: '',
+      observaciones: '',
+    },
+  });
+
+  const orderForm = useForm<PedidoCreateInput>({
+    resolver: zodResolver(pedidoCreateSchema) as Resolver<PedidoCreateInput>,
+    defaultValues: {
+      id_cliente: 0,
+      fecha_entrega: fechaLocalYMD(new Date(Date.now() + 86_400_000)),
+      estado_pago: 'Pendiente',
+      monto_abonado: '' as unknown as number,
+      detalles: [],
+    },
+  });
+
+  const watchedPayState = orderForm.watch('estado_pago');
 
   useEffect(() => {
     if (initialOrderId) {
@@ -170,24 +192,27 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
   });
 
   const addPagoMutation = useMutation({
-    mutationFn: async (id: number) => {
-      const monto = parseFloat(payAmount);
+    mutationFn: async ({ id, data }: { id: number; data: PagoPedidoInput }) => {
       return apiFetch(`/pedidos/${id}/pagos`, {
         method: 'POST',
         body: JSON.stringify({
-          monto,
-          moneda: payCoin,
-          metodo_pago: payMethod,
-          referencia: payRef.trim() || undefined,
-          observaciones: payObs.trim() || undefined,
+          monto: data.monto,
+          moneda: data.moneda,
+          metodo_pago: data.metodo_pago,
+          referencia: data.referencia?.trim() || undefined,
+          observaciones: data.observaciones?.trim() || undefined,
         }),
       });
     },
     onSuccess: () => {
       showToast('Abono registrado correctamente', 'success');
-      setPayAmount('');
-      setPayRef('');
-      setPayObs('');
+      payForm.reset({
+        monto: '' as unknown as number,
+        moneda: 'USD',
+        metodo_pago: 'Pago Movil',
+        referencia: '',
+        observaciones: '',
+      });
       invalidateOrders();
     },
     onError: (err) => {
@@ -224,18 +249,8 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
   });
 
   const createOrderMutation = useMutation({
-    mutationFn: async () => {
-      const recetas = recetasQuery.data ?? [];
-      const detalles = Object.entries(newLines)
-        .filter(([, qty]) => qty > 0)
-        .map(([rid, qty]) => {
-          const rec = recetas.find((r) => r.id_receta === Number(rid));
-          return {
-            id_receta: Number(rid),
-            cantidad: qty,
-            precio_unitario: rec?.precio_sugerido != null ? parseFloat(String(rec.precio_sugerido)) : 0,
-          };
-        });
+    mutationFn: async (data: PedidoCreateInput) => {
+      const detalles = data.detalles;
 
       const valRes = await apiFetch<{
         suficiente?: boolean;
@@ -265,20 +280,20 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
         throw new Error('STOCK_INSUFICIENTE');
       }
 
-      const total = detalles.reduce((s, d) => s + d.cantidad * d.precio_unitario, 0);
+      const total = detalles.reduce((s, d) => s + d.cantidad * (d.precio_unitario ?? 0), 0);
       const montoAbonado =
-        newPayState === 'Pagado'
+        data.estado_pago === 'Pagado'
           ? total
-          : newPayState === 'Abonado'
-            ? parseFloat(newAbono) || 0
+          : data.estado_pago === 'Abonado'
+            ? data.monto_abonado ?? 0
             : 0;
 
       return apiFetch<Pedido>('/pedidos', {
         method: 'POST',
         body: JSON.stringify({
-          id_cliente: Number(newClientId),
-          fecha_entrega: newDate,
-          estado_pago: newPayState,
+          id_cliente: data.id_cliente,
+          fecha_entrega: data.fecha_entrega,
+          estado_pago: data.estado_pago,
           monto_abonado: montoAbonado,
           detalles,
         }),
@@ -288,7 +303,13 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
       showToast(`Pedido #${res.data?.id_pedido ?? ''} registrado`, 'success');
       setNewOrderOpen(false);
       setNewLines({});
-      setNewAbono('');
+      orderForm.reset({
+        id_cliente: 0,
+        fecha_entrega: fechaLocalYMD(new Date(Date.now() + 86_400_000)),
+        estado_pago: 'Pendiente',
+        monto_abonado: '' as unknown as number,
+        detalles: [],
+      });
       setStockShortages([]);
       invalidateOrders();
     },
@@ -346,22 +367,38 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
     }, 0);
   }, [newLines, recetasQuery.data]);
 
-  const handleNewOrderSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const syncOrderDetalles = (lines: Record<number, number>) => {
+    const recetas = recetasQuery.data ?? [];
+    const detalles = Object.entries(lines)
+      .filter(([, qty]) => qty > 0)
+      .map(([rid, qty]) => {
+        const rec = recetas.find((r) => r.id_receta === Number(rid));
+        return {
+          id_receta: Number(rid),
+          cantidad: qty,
+          precio_unitario: rec?.precio_sugerido != null ? parseFloat(String(rec.precio_sugerido)) : 0,
+        };
+      });
+    orderForm.setValue('detalles', detalles, { shouldValidate: orderForm.formState.isSubmitted });
+  };
+
+  const handleNewOrderSubmit = orderForm.handleSubmit((data) => {
     setStockShortages([]);
-    if (!newClientId) return showToast('Selecciona un cliente', 'error');
-    if (!newDate) return showToast('Indica la fecha de entrega', 'error');
-    const hasLines = Object.values(newLines).some((q) => q > 0);
-    if (!hasLines) return showToast('Agrega al menos un producto', 'error');
-    if (newPayState === 'Abonado') {
-      const ab = parseFloat(newAbono);
-      if (!Number.isFinite(ab) || ab <= 0) return showToast('Ingresa un abono válido', 'error');
+    if (data.estado_pago === 'Abonado') {
+      const ab = data.monto_abonado ?? 0;
+      if (!Number.isFinite(ab) || ab <= 0) {
+        orderForm.setError('monto_abonado', { message: 'Ingresa un abono válido' });
+        return;
+      }
       if (newOrderTotal > 0 && ab > newOrderTotal) {
-        return showToast('El abono no puede superar el total del pedido', 'error');
+        orderForm.setError('monto_abonado', {
+          message: 'El abono no puede superar el total del pedido',
+        });
+        return;
       }
     }
-    createOrderMutation.mutate();
-  };
+    createOrderMutation.mutate(data);
+  });
 
   const sendWhatsAppReceipt = (o: Pedido, totalAbonado: number, saldoPendiente: number) => {
     const cName = o.Cliente
@@ -431,6 +468,36 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
     return 'warn';
   };
 
+  const buildOrdersExportPayload = (): ExportTablePayload => ({
+    title: 'Listado de Pedidos',
+    subtitle: `Filtro: ${filter} · ${filteredOrders.length} pedido(s)`,
+    filename: `panqueo-pedidos-${fechaLocalYMD()}`,
+    tasaBcv: tasaTrabajo,
+    monedaBase: monedaTrabajo,
+    columns: [
+      { header: 'Pedido', key: 'id', align: 'left' },
+      { header: 'Cliente', key: 'cliente', align: 'left' },
+      { header: 'Entrega', key: 'entrega', align: 'left' },
+      { header: 'Estado', key: 'estado', align: 'left' },
+      { header: 'Pago', key: 'pago', align: 'left' },
+      { header: 'Total USD', key: 'totalUsd', align: 'right' },
+      { header: 'Total Bs.', key: 'totalBs', align: 'right' },
+    ],
+    rows: filteredOrders.map((o) => {
+      const cli = o.Cliente ? `${o.Cliente.nombre || ''} ${o.Cliente.apellido || ''}`.trim() : 'Cliente';
+      const { usdText, bsText } = formatDualAmount(o.costo_total, tasaTrabajo);
+      return {
+        id: `#${o.id_pedido}`,
+        cliente: cli,
+        entrega: o.fecha_entrega ? String(o.fecha_entrega).slice(0, 10) : 'Por definir',
+        estado: o.estado_entrega || '',
+        pago: o.estado_pago || '',
+        totalUsd: usdText,
+        totalBs: bsText,
+      };
+    }),
+  });
+
   return (
     <div className="space-y-4 pq-enter">
       {/* Toolbar */}
@@ -475,17 +542,20 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setStockShortages([]);
-            setNewOrderOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] text-xs font-bold shadow-sm hover:brightness-95 transition shrink-0"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          Nuevo Pedido
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <ExportButtons buildPayload={buildOrdersExportPayload} disabled={filteredOrders.length === 0} />
+          <button
+            type="button"
+            onClick={() => {
+              setStockShortages([]);
+              setNewOrderOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#ffc107] text-[#261a00] text-xs font-bold shadow-sm hover:brightness-95 transition shrink-0"
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            Nuevo Pedido
+          </button>
+        </div>
       </div>
 
       {/* Cards Grid */}
@@ -768,70 +838,72 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                 detail.estado_entrega !== 'Cancelado' &&
                 puedeCobrarPedido && (
                   <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const m = parseFloat(payAmount);
-                      if (!Number.isFinite(m) || m <= 0) {
-                        return showToast('Ingresa un monto válido mayor a 0', 'error');
-                      }
-                      addPagoMutation.mutate(detail.id_pedido);
-                    }}
+                    onSubmit={payForm.handleSubmit((data) => {
+                      addPagoMutation.mutate({ id: detail.id_pedido, data });
+                    })}
+                    noValidate
                     className="pt-3 border-t border-[var(--pq-border)] space-y-2.5"
                   >
                     <div className="text-xs font-bold uppercase text-[var(--pq-on-surface-muted)]">
                       Registrar Abono Multimoneda
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      <input
-                        type="number"
-                        min="0.01"
-                        step="0.01"
-                        required
-                        value={payAmount}
-                        onChange={(e) => setPayAmount(e.target.value)}
-                        placeholder={detailSaldo > 0 ? detailSaldo.toFixed(2) : '0.00'}
-                        aria-label="Monto del abono"
-                        className="pq-num h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
-                      />
+                      <div>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          placeholder={detailSaldo > 0 ? detailSaldo.toFixed(2) : '0.00'}
+                          aria-label="Monto del abono"
+                          aria-invalid={Boolean(payForm.formState.errors.monto)}
+                          aria-describedby={payForm.formState.errors.monto ? 'pay-monto-err' : undefined}
+                          {...payForm.register('monto')}
+                          className="pq-num w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
+                        />
+                        <FieldError id="pay-monto-err" message={payForm.formState.errors.monto?.message} />
+                      </div>
                       <select
-                        value={payCoin}
-                        onChange={(e) => setPayCoin(e.target.value as 'USD' | 'Bs' | 'EUR')}
                         aria-label="Moneda del pago"
+                        {...payForm.register('moneda')}
                         className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
                       >
                         <option value="USD">USD ($)</option>
                         <option value="Bs">Bs. (VES)</option>
                         <option value="EUR">EUR (€)</option>
                       </select>
-                      <select
-                        value={payMethod}
-                        onChange={(e) => setPayMethod(e.target.value)}
-                        aria-label="Método de pago"
-                        className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
-                      >
-                        <option value="Pago Movil">Pago Móvil</option>
-                        <option value="Zelle">Zelle</option>
-                        <option value="Efectivo USD">Efectivo USD</option>
-                        <option value="Efectivo Bs">Efectivo Bs</option>
-                        <option value="Punto de Venta">Punto de Venta</option>
-                        <option value="Transferencia">Transferencia</option>
-                      </select>
+                      <div>
+                        <select
+                          aria-label="Método de pago"
+                          aria-invalid={Boolean(payForm.formState.errors.metodo_pago)}
+                          aria-describedby={payForm.formState.errors.metodo_pago ? 'pay-metodo-err' : undefined}
+                          {...payForm.register('metodo_pago')}
+                          className="w-full h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2 text-xs"
+                        >
+                          <option value="Pago Movil">Pago Móvil</option>
+                          <option value="Zelle">Zelle</option>
+                          <option value="Efectivo USD">Efectivo USD</option>
+                          <option value="Efectivo Bs">Efectivo Bs</option>
+                          <option value="Punto de Venta">Punto de Venta</option>
+                          <option value="Transferencia">Transferencia</option>
+                        </select>
+                        <FieldError id="pay-metodo-err" message={payForm.formState.errors.metodo_pago?.message} />
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <input
                         type="text"
                         maxLength={60}
-                        value={payRef}
-                        onChange={(e) => setPayRef(e.target.value)}
+                        {...payForm.register('referencia')}
                         placeholder="Referencia (opcional)"
+                        aria-label="Referencia del pago"
                         className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
                       />
                       <input
                         type="text"
                         maxLength={140}
-                        value={payObs}
-                        onChange={(e) => setPayObs(e.target.value)}
+                        {...payForm.register('observaciones')}
                         placeholder="Observaciones (opcional)"
+                        aria-label="Observaciones del pago"
                         className="h-9 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-2.5 text-xs"
                       />
                     </div>
@@ -976,7 +1048,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
         subtitle="Selecciona cliente, fecha de entrega y productos (validación FIFO automática)."
         maxWidthClass="max-w-2xl"
       >
-        <form onSubmit={handleNewOrderSubmit} className="space-y-4">
+        <form onSubmit={handleNewOrderSubmit} noValidate className="space-y-4">
           {stockShortages.length > 0 && (
             <div className="rounded-xl border border-[var(--pq-danger-text)]/30 bg-[var(--pq-error-container)]/50 p-3 space-y-1.5 text-xs">
               <div className="font-bold text-[var(--pq-on-error-container)]">
@@ -998,18 +1070,19 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
               </label>
               <select
                 id="no-client"
-                required
-                value={newClientId}
-                onChange={(e) => setNewClientId(e.target.value)}
+                aria-invalid={Boolean(orderForm.formState.errors.id_cliente)}
+                aria-describedby={orderForm.formState.errors.id_cliente ? 'no-client-err' : undefined}
+                {...orderForm.register('id_cliente')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               >
-                <option value="">Selecciona un cliente...</option>
+                <option value="0">Selecciona un cliente...</option>
                 {(clientesQuery.data ?? []).map((c) => (
                   <option key={c.id_cliente} value={c.id_cliente}>
                     {c.nombre} {c.apellido} ({c.cedula || 'S/C'})
                   </option>
                 ))}
               </select>
+              <FieldError id="no-client-err" message={orderForm.formState.errors.id_cliente?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-date">
@@ -1018,11 +1091,12 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
               <input
                 id="no-date"
                 type="date"
-                required
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
+                aria-invalid={Boolean(orderForm.formState.errors.fecha_entrega)}
+                aria-describedby={orderForm.formState.errors.fecha_entrega ? 'no-date-err' : undefined}
+                {...orderForm.register('fecha_entrega')}
                 className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               />
+              <FieldError id="no-date-err" message={orderForm.formState.errors.fecha_entrega?.message} />
             </div>
           </div>
 
@@ -1030,6 +1104,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
             <div className="text-xs font-bold uppercase text-[var(--pq-on-surface-muted)]">
               Productos / Recetas
             </div>
+            <FieldError id="no-detalles-err" message={orderForm.formState.errors.detalles?.message} />
             <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
               {(recetasQuery.data ?? []).map((r) => {
                 const qty = newLines[r.id_receta] ?? 0;
@@ -1048,12 +1123,14 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                     <div className="flex items-center gap-2 shrink-0">
                       <button
                         type="button"
-                        onClick={() =>
-                          setNewLines((prev) => ({
-                            ...prev,
-                            [r.id_receta]: Math.max(0, (prev[r.id_receta] ?? 0) - 1),
-                          }))
-                        }
+                        onClick={() => {
+                          const next = {
+                            ...newLines,
+                            [r.id_receta]: Math.max(0, (newLines[r.id_receta] ?? 0) - 1),
+                          };
+                          setNewLines(next);
+                          syncOrderDetalles(next);
+                        }}
                         aria-label={`Disminuir ${r.nombre_receta}`}
                         className="w-8 h-8 rounded-lg border border-[var(--pq-border)] bg-[var(--pq-surface)] flex items-center justify-center"
                       >
@@ -1062,12 +1139,14 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                       <span className="pq-num w-6 text-center font-bold text-sm">{qty}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          setNewLines((prev) => ({
-                            ...prev,
-                            [r.id_receta]: (prev[r.id_receta] ?? 0) + 1,
-                          }))
-                        }
+                        onClick={() => {
+                          const next = {
+                            ...newLines,
+                            [r.id_receta]: (newLines[r.id_receta] ?? 0) + 1,
+                          };
+                          setNewLines(next);
+                          syncOrderDetalles(next);
+                        }}
                         aria-label={`Aumentar ${r.nombre_receta}`}
                         className="w-8 h-8 rounded-lg bg-[#ffc107] text-[#261a00] flex items-center justify-center font-bold"
                       >
@@ -1087,10 +1166,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
               </label>
               <select
                 id="no-pago"
-                value={newPayState}
-                onChange={(e) =>
-                  setNewPayState(e.target.value as 'Pendiente' | 'Abonado' | 'Pagado')
-                }
+                {...orderForm.register('estado_pago')}
                 className="w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
               >
                 <option value="Pendiente">Pendiente</option>
@@ -1098,7 +1174,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                 <option value="Pagado">Pagado</option>
               </select>
             </div>
-            {newPayState === 'Abonado' && (
+            {watchedPayState === 'Abonado' && (
               <div>
                 <label className="block text-xs font-bold text-[var(--pq-on-surface-muted)] mb-1" htmlFor="no-abono">
                   Monto abonado (USD)
@@ -1108,10 +1184,12 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
                   type="number"
                   step="0.01"
                   min="0.01"
-                  value={newAbono}
-                  onChange={(e) => setNewAbono(e.target.value)}
+                  aria-invalid={Boolean(orderForm.formState.errors.monto_abonado)}
+                  aria-describedby={orderForm.formState.errors.monto_abonado ? 'no-abono-err' : undefined}
+                  {...orderForm.register('monto_abonado')}
                   className="pq-num w-full h-10 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-sm"
                 />
+                <FieldError id="no-abono-err" message={orderForm.formState.errors.monto_abonado?.message} />
               </div>
             )}
           </div>

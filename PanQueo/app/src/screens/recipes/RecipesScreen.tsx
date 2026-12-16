@@ -1,8 +1,16 @@
 import { useState, useCallback, useMemo } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  ArrowLeft,
+  Calculator,
+  CakeSlice,
+  ChevronRight,
+  Eye,
+  Edit3,
+  Trash2,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Button, PressableScale, FadeInView, SkeletonBox } from '../../components/ui';
+import { Card, Button, Icon, PressableScale, FadeInView, SkeletonBox, useToast } from '../../components/ui';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import {
   fonts,
@@ -35,6 +43,7 @@ export interface RecetaCatalogoItem {
 export const RecipesScreen = () => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const navigation = useNavigation<any>();
   const { data: rawRecetas, loading, refetch } = useRecetas();
@@ -89,9 +98,10 @@ export const RecipesScreen = () => {
           onPress: async () => {
             try {
               await apiClient.delete(ENDPOINTS.RECETA_BY_ID(receta.id_receta));
+              showToast('Producto eliminado.', 'success');
               refetch();
             } catch (err: any) {
-              Alert.alert('Error', err?.message || 'No se pudo eliminar el producto');
+              showToast(err?.message || 'No se pudo eliminar el producto', 'error');
             }
           },
         },
@@ -122,7 +132,7 @@ export const RecipesScreen = () => {
               accessibilityRole="button"
               accessibilityLabel="Volver"
             >
-              <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+              <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
             </TouchableOpacity>
             <View style={styles.headerTextWrap}>
               <Text style={styles.title}>Productos</Text>
@@ -136,7 +146,7 @@ export const RecipesScreen = () => {
               accessibilityRole="button"
               accessibilityLabel="Abrir calculadora de precios"
             >
-              <MaterialIcons name="calculate" size={18} color={colors.metricText1} />
+              <Icon icon={Calculator} size={18} color={colors.metricText1} />
               <Text style={styles.calcBtnText}>Calculadora</Text>
             </PressableScale>
             <Button
@@ -157,7 +167,7 @@ export const RecipesScreen = () => {
 
         {!loading && recetas.length === 0 && (
           <FadeInView style={styles.emptyCard}>
-            <MaterialIcons name="bakery-dining" size={48} color={colors.outline} />
+            <Icon icon={CakeSlice} size={48} color={colors.outline} />
             <Text style={styles.emptyTitle}>Catálogo vacío</Text>
             <Text style={styles.emptyDesc}>
               Crea un producto con sus ingredientes y simula su costo bimoneda.
@@ -186,7 +196,7 @@ export const RecipesScreen = () => {
                   >
                     <View style={styles.cardHeader}>
                       <View style={styles.iconBox}>
-                        <MaterialIcons name="cake" size={22} color={colors.metricText1} />
+                        <Icon icon={CakeSlice} size={22} color={colors.metricText1} />
                       </View>
                       <View style={styles.cardInfo}>
                         <Text style={styles.recipeName} numberOfLines={1}>
@@ -196,7 +206,7 @@ export const RecipesScreen = () => {
                           {recipe.instrucciones || recipe.descripcion || 'Sin notas de preparación'}
                         </Text>
                       </View>
-                      <MaterialIcons name="chevron-right" size={22} color={colors.outline} />
+                      <Icon icon={ChevronRight} size={22} color={colors.outline} />
                     </View>
                   </TouchableOpacity>
 
@@ -247,7 +257,7 @@ export const RecipesScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={`Ver detalle de ${recipe.nombre_receta}`}
                       >
-                        <MaterialIcons name="visibility" size={18} color={colors.primary} />
+                        <Icon icon={Eye} size={18} color={colors.primary} />
                       </PressableScale>
                       <PressableScale
                         style={styles.actionEdit}
@@ -255,7 +265,7 @@ export const RecipesScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={`Editar ${recipe.nombre_receta}`}
                       >
-                        <MaterialIcons name="edit" size={18} color={colors.primary} />
+                        <Icon icon={Edit3} size={18} color={colors.primary} />
                       </PressableScale>
                       <PressableScale
                         style={styles.actionDelete}
@@ -263,7 +273,7 @@ export const RecipesScreen = () => {
                         accessibilityRole="button"
                         accessibilityLabel={`Eliminar ${recipe.nombre_receta}`}
                       >
-                        <MaterialIcons name="delete" size={18} color={colors.error} />
+                        <Icon icon={Trash2} size={18} color={colors.error} />
                       </PressableScale>
                     </View>
                   </View>

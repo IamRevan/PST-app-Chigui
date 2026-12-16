@@ -11,9 +11,9 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { MaterialIcons } from '@expo/vector-icons';
+import { Lock, ArrowLeft, AlertCircle, CheckCircle2, Ban } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card } from '../../components/ui';
+import { Card, Icon } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
@@ -172,7 +172,7 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
     return (
       <ScreenWrapper>
         <View style={styles.centered}>
-          <MaterialIcons name="lock" size={40} color={colors.outline} />
+          <Icon icon={Lock} size={40} color={colors.outline} />
           <Text style={styles.sinAcceso}>
             Solo administradores y desarrolladores pueden gestionar usuarios.
           </Text>
@@ -203,7 +203,7 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <View style={styles.headerTextWrap}>
             <Text style={styles.title}>Usuarios y roles</Text>
@@ -215,8 +215,8 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
 
         {aviso && (
           <View style={[styles.aviso, aviso.tipo === 'error' ? styles.avisoError : styles.avisoOk]}>
-            <MaterialIcons
-              name={aviso.tipo === 'error' ? 'error' : 'check-circle'}
+            <Icon
+              icon={aviso.tipo === 'error' ? AlertCircle : CheckCircle2}
               size={18}
               color={aviso.tipo === 'error' ? colors.metricText2 : colors.metricText4}
             />
@@ -318,8 +318,8 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
                       color={usuario.activo ? colors.error : colors.onPrimaryContainer}
                     />
                   ) : (
-                    <MaterialIcons
-                      name={usuario.activo ? 'block' : 'check-circle'}
+                    <Icon
+                      icon={usuario.activo ? Ban : CheckCircle2}
                       size={18}
                       color={usuario.activo ? colors.error : colors.onPrimaryContainer}
                     />

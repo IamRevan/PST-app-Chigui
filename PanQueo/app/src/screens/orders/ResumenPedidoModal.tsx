@@ -1,16 +1,31 @@
-import { useState, useEffect, useMemo, type ComponentProps } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   ScrollView,
   TextInput,
 } from "react-native";
-import { MaterialIcons } from "@expo/vector-icons";
-import { Button, Input } from "../../components/ui";
-import { SheetModal, CenterModal } from "../../components/ui/Modal";
+import { useForm, type Resolver } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { pedidoCreateSchema, type PedidoCreateInput } from "@panqueo/shared";
+import {
+  Clock,
+  Banknote,
+  CheckCircle2,
+  User,
+  ChevronRight,
+  CheckSquare,
+  Square,
+  Search,
+  Check,
+  AlertTriangle,
+  ShoppingCart,
+} from "lucide-react-native";
+import { Button, FormInput, Icon, Sheet, useToast } from "../../components/ui";
+import type { LucideIcon } from "../../components/ui";
+import { CenterModal } from "../../components/ui/Modal";
 import {
   fonts,
   typography,
@@ -28,7 +43,6 @@ import { useCrearPedidoMutation } from "../../lib/hooks/usePedidos";
 import type { SelectedRecetaItem } from "./NuevoPedidoScreen";
 
 type ThemeColors = ReturnType<typeof useTheme>["colors"];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>["name"];
 type EstadoPago = "Pendiente" | "Abonado" | "Pagado";
 
 interface ResumenPedidoModalProps {
@@ -58,7 +72,7 @@ interface StockFaltanteItem {
 interface EstadoPagoOpt {
   key: EstadoPago;
   label: string;
-  icon: MaterialIconName;
+  icon: LucideIcon;
 }
 
 const toNum = (v: unknown): number => parseFloat(String(v ?? 0)) || 0;
@@ -67,9 +81,9 @@ const getErrorMessage = (err: unknown, fallback: string): string =>
   (err as { message?: string } | null)?.message || fallback;
 
 const ESTADOS_PAGO_OPTS: EstadoPagoOpt[] = [
-  { key: "Pendiente", label: "Pendiente", icon: "pending" },
-  { key: "Abonado", label: "Abonado", icon: "payments" },
-  { key: "Pagado", label: "Pagado", icon: "check-circle" },
+  { key: "Pendiente", label: "Pendiente", icon: Clock },
+  { key: "Abonado", label: "Abonado", icon: Banknote },
+  { key: "Pagado", label: "Pagado", icon: CheckCircle2 },
 ];
 
 export const ResumenPedidoModal = ({
@@ -82,16 +96,31 @@ export const ResumenPedidoModal = ({
 }: ResumenPedidoModalProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
-  const [clienteId, setClienteId] = useState<string>(
-    initialClienteId ? String(initialClienteId) : "",
-  );
-  const [delivery, setDelivery] = useState(false);
-  const [direccion, setDireccion] = useState("");
-  const [fechaEntrega, setFechaEntrega] = useState(() => hoyLocalISO(1));
-  const [estadoPago, setEstadoPago] = useState<EstadoPago>("Pendiente");
-  const [montoAbonado, setMontoAbonado] = useState("");
-  const [saving, setSaving] = useState(false);
+  const {
+    control,
+    handleSubmit,
+    watch,
+    setValue,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<PedidoCreateInput>({
+    resolver: zodResolver(pedidoCreateSchema) as Resolver<PedidoCreateInput>,
+    defaultValues: {
+      id_cliente: initialClienteId ? Number(initialClienteId) : 0,
+      fecha_entrega: hoyLocalISO(1),
+      estado_pago: "Pendiente",
+      monto_abonado: 0,
+      es_delivery: false,
+      direccion_delivery: "",
+      detalles: [],
+    },
+  });
+
+  const clienteId = watch("id_cliente");
+  const delivery = Boolean(watch("es_delivery"));
+  const estadoPago = (watch("estado_pago") || "Pendiente") as EstadoPago;
   const [validatingStock, setValidatingStock] = useState(false);
   const [stockFaltantes, setStockFaltantes] = useState<StockFaltanteItem[] | null>(null);
   const crearPedidoMutation = useCrearPedidoMutation();
@@ -100,13 +129,23 @@ export const ResumenPedidoModal = ({
   const [clienteSearch, setClienteSearch] = useState("");
 
   useEffect(() => {
+    const detalles = selected.map((p) => ({
+      id_receta: p.id_receta,
+      cantidad: p.cantidad,
+      precio_unitario: toNum(p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido),
+    }));
+    setValue("detalles", detalles);
+    setValue("costo_total", total);
+  }, [selected, total, setValue]);
+
+  useEffect(() => {
     if (visible) {
-      if (initialClienteId) setClienteId(String(initialClienteId));
-      setFechaEntrega(hoyLocalISO(1));
+      if (initialClienteId) setValue("id_cliente", Number(initialClienteId));
+      setValue("fecha_entrega", hoyLocalISO(1));
       setStockFaltantes(null);
       setShowClienteSelector(false);
     }
-  }, [visible, initialClienteId]);
+  }, [visible, initialClienteId, setValue]);
 
   const { format, formatDual } = useCurrency();
   const { data: rawClientes } = useClientes();
@@ -130,7 +169,7 @@ export const ResumenPedidoModal = ({
   });
 
   const seleccionarCliente = (c: ClienteSelectorItem) => {
-    setClienteId(String(c.id_cliente));
+    setValue("id_cliente", c.id_cliente, { shouldValidate: true });
     setShowClienteSelector(false);
     setClienteSearch("");
   };
@@ -237,89 +276,78 @@ export const ResumenPedidoModal = ({
     }
   };
 
-  const handleSubmit = async () => {
-    if (!clienteId) {
-      Alert.alert("Cliente requerido", "Selecciona un cliente para registrar el pedido.");
-      return;
-    }
-    if (!fechaEntrega.trim()) {
-      Alert.alert("Fecha requerida", "Indica la fecha programada de entrega.");
-      return;
-    }
-    if (estadoPago === "Abonado") {
-      const ab = parseFloat(String(montoAbonado).replace(",", "."));
-      if (!Number.isFinite(ab) || ab <= 0) {
-        Alert.alert("Abono inválido", "Ingresa un monto abonado mayor a 0.");
+  const onSubmitPedido = handleSubmit(
+    async (data) => {
+      if (estadoPago === "Abonado") {
+        const ab = Number(data.monto_abonado ?? 0);
+        if (!Number.isFinite(ab) || ab <= 0) {
+          showToast("Ingresa un monto abonado mayor a 0.", "error");
+          return;
+        }
+        if (total > 0 && ab > total) {
+          showToast("El abono no puede superar el total del pedido.", "error");
+          return;
+        }
+      }
+
+      try {
+        const faltantes = await verificarStockPreventivo();
+        if (faltantes.length > 0) {
+          setStockFaltantes(faltantes);
+          return;
+        }
+      } catch (err) {
+        showToast(getErrorMessage(err, "No se pudo verificar el stock."), "error");
         return;
       }
-      if (total > 0 && ab > total) {
-        Alert.alert("Abono excedido", "El abono no puede superar el total del pedido.");
-        return;
+
+      try {
+        const abonoNum =
+          estadoPago === "Pagado"
+            ? total
+            : estadoPago === "Abonado"
+              ? Number(data.monto_abonado ?? 0)
+              : 0;
+
+        const payload = {
+          id_cliente: Number(data.id_cliente),
+          fecha_entrega: data.fecha_entrega.trim(),
+          estado_pago: estadoPago,
+          monto_abonado: abonoNum,
+          costo_total: total,
+          es_delivery: delivery,
+          direccion_delivery: delivery ? data.direccion_delivery?.trim() || null : null,
+          observaciones: `Pedido de ${selected.length} recetas`,
+          detalles: data.detalles,
+        };
+
+        const res = await crearPedidoMutation.mutateAsync(payload);
+        showToast("Pedido creado con éxito.", "success");
+        reset();
+        onSuccess?.(res.data?.data);
+      } catch (err) {
+        showToast(getErrorMessage(err, "No se pudo crear el pedido"), "error");
       }
-    }
-
-    try {
-      const faltantes = await verificarStockPreventivo();
-      if (faltantes.length > 0) {
-        setStockFaltantes(faltantes);
-        return;
-      }
-    } catch (err) {
-      Alert.alert(
-        "No se pudo verificar el stock",
-        getErrorMessage(err, "Revisa tu conexión e intenta de nuevo."),
-      );
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const detalles = selected.map((p) => ({
-        id_receta: p.id_receta,
-        cantidad: p.cantidad,
-        precio_unitario: p.precio_unitario != null ? p.precio_unitario : p.precio_sugerido || 0,
-      }));
-
-      const abonoNum =
-        estadoPago === "Pagado"
-          ? total
-          : estadoPago === "Abonado"
-            ? parseFloat(String(montoAbonado).replace(",", ".")) || 0
-            : 0;
-
-      const payload = {
-        id_cliente: Number(clienteId),
-        fecha_entrega: fechaEntrega.trim(),
-        estado_pago: estadoPago,
-        monto_abonado: abonoNum,
-        costo_total: total,
-        es_delivery: delivery,
-        direccion_delivery: delivery ? direccion.trim() : null,
-        observaciones: `Pedido de ${selected.length} recetas`,
-        detalles,
-      };
-
-      const res = await crearPedidoMutation.mutateAsync(payload);
-      onSuccess?.(res.data?.data);
-    } catch (err) {
-      Alert.alert("Error al guardar", getErrorMessage(err, "No se pudo crear el pedido"));
-    } finally {
-      setSaving(false);
-    }
-  };
+    },
+    (errs) => {
+      const firstErr =
+        errs.id_cliente?.message ||
+        errs.fecha_entrega?.message ||
+        errs.monto_abonado?.message ||
+        "Revisa los campos del pedido.";
+      showToast(firstErr, "error");
+    },
+  );
 
   return (
     <>
-      <SheetModal
+      <Sheet
         visible={visible && !showClienteSelector && !stockFaltantes}
         onClose={onClose}
         title="Confirmar Pedido"
+        scrollable
       >
-        <ScrollView
-          style={styles.container}
-          contentContainerStyle={styles.content}
-          keyboardShouldPersistTaps="handled"
-        >
+        <View style={styles.content}>
           <Text style={styles.sectionHeader}>Resumen de Productos</Text>
           {selected.map((p) => {
             const precioU = toNum(
@@ -352,7 +380,7 @@ export const ResumenPedidoModal = ({
             accessibilityLabel="Seleccionar cliente"
           >
             <View style={styles.clienteBtnLeft}>
-              <MaterialIcons name="person" size={20} color={colors.primary} />
+              <Icon icon={User} size={20} color={colors.primary} />
               <Text
                 style={[
                   styles.clienteBtnText,
@@ -365,25 +393,25 @@ export const ResumenPedidoModal = ({
                   : "Toca para seleccionar cliente..."}
               </Text>
             </View>
-            <MaterialIcons name="chevron-right" size={20} color={colors.outline} />
+            <Icon icon={ChevronRight} size={20} color={colors.outline} />
           </TouchableOpacity>
 
-          <Input
+          <FormInput
+            control={control}
+            name="fecha_entrega"
             label="Fecha programada de entrega"
-            value={fechaEntrega}
-            onChangeText={setFechaEntrega}
             placeholder="YYYY-MM-DD"
           />
 
           <TouchableOpacity
             style={styles.checkRow}
-            onPress={() => setDelivery(!delivery)}
+            onPress={() => setValue("es_delivery", !delivery)}
             activeOpacity={0.7}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: delivery }}
           >
-            <MaterialIcons
-              name={delivery ? "check-box" : "check-box-outline-blank"}
+            <Icon
+              icon={delivery ? CheckSquare : Square}
               size={22}
               color={delivery ? colors.primary : colors.outline}
             />
@@ -391,10 +419,10 @@ export const ResumenPedidoModal = ({
           </TouchableOpacity>
 
           {delivery && (
-            <Input
+            <FormInput
+              control={control}
+              name="direccion_delivery"
               label="Dirección de entrega"
-              value={direccion}
-              onChangeText={setDireccion}
               placeholder="Calle, punto de referencia o sector..."
             />
           )}
@@ -407,12 +435,12 @@ export const ResumenPedidoModal = ({
                 <TouchableOpacity
                   key={opt.key}
                   style={[styles.pagoBtn, active && styles.pagoBtnActive]}
-                  onPress={() => setEstadoPago(opt.key)}
+                  onPress={() => setValue("estado_pago", opt.key)}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                 >
-                  <MaterialIcons
-                    name={opt.icon}
+                  <Icon
+                    icon={opt.icon}
                     size={16}
                     color={active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
                   />
@@ -426,10 +454,10 @@ export const ResumenPedidoModal = ({
 
           {estadoPago === "Abonado" && (
             <View style={{ marginTop: 4 }}>
-              <Input
+              <FormInput
+                control={control}
+                name="monto_abonado"
                 label="Monto abonado ($)"
-                value={montoAbonado}
-                onChangeText={setMontoAbonado}
                 keyboardType="decimal-pad"
                 placeholder="0.00"
               />
@@ -440,27 +468,28 @@ export const ResumenPedidoModal = ({
             title={
               validatingStock
                 ? "Verificando Stock FIFO..."
-                : saving
+                : isSubmitting
                   ? "Guardando Pedido..."
                   : `Confirmar Pedido (${format(total)})`
             }
             variant="primary"
-            onPress={handleSubmit}
-            disabled={saving || validatingStock}
+            onPress={onSubmitPedido}
+            loading={isSubmitting || validatingStock}
+            disabled={isSubmitting || validatingStock}
             style={styles.submitBtn}
           />
-        </ScrollView>
-      </SheetModal>
+        </View>
+      </Sheet>
 
       {/* Selector de Clientes */}
-      <SheetModal
+      <Sheet
         visible={visible && showClienteSelector}
         onClose={() => setShowClienteSelector(false)}
         title="Seleccionar Cliente"
       >
         <View style={styles.selectorContainer}>
           <View style={styles.selectorSearch}>
-            <MaterialIcons name="search" size={20} color={colors.onSurfaceVariant} />
+            <Icon icon={Search} size={20} color={colors.onSurfaceVariant} />
             <TextInput
               style={styles.selectorInput}
               placeholder="Buscar por nombre, CI o teléfono..."
@@ -491,13 +520,13 @@ export const ResumenPedidoModal = ({
                       CI: {c.cedula || "—"} · Tel: {c.telefono || "—"}
                     </Text>
                   </View>
-                  {active && <MaterialIcons name="check" size={20} color={colors.primary} />}
+                  {active && <Icon icon={Check} size={20} color={colors.primary} />}
                 </TouchableOpacity>
               );
             })}
           </ScrollView>
         </View>
-      </SheetModal>
+      </Sheet>
 
       {/* Error de Stock FIFO */}
       <CenterModal
@@ -506,7 +535,7 @@ export const ResumenPedidoModal = ({
         title="Stock Insuficiente (FIFO)"
       >
         <View style={styles.stockErrorHeader}>
-          <MaterialIcons name="warning-amber" size={24} color={colors.error} />
+          <Icon icon={AlertTriangle} size={24} color={colors.error} />
           <Text style={styles.stockErrorDesc}>
             No hay suficientes materias primas en el inventario para procesar las cantidades
             solicitadas:
@@ -516,7 +545,7 @@ export const ResumenPedidoModal = ({
           {(stockFaltantes || []).map((f, i) => (
             <View key={i} style={styles.stockErrorCard}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <MaterialIcons name="remove-shopping-cart" size={16} color={colors.error} />
+                <Icon icon={ShoppingCart} size={16} color={colors.error} />
                 <Text style={styles.stockErrorIng}>{f.ingrediente}</Text>
               </View>
               <Text style={styles.stockErrorReceta}>Para: {f.receta}</Text>

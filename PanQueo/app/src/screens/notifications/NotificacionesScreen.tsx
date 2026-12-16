@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, type ComponentProps } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import {
   View,
   Text,
@@ -7,9 +7,20 @@ import {
   TouchableOpacity,
   RefreshControl,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
+import {
+  ArrowLeft,
+  RefreshCw,
+  CheckCircle2,
+  FilterX,
+  ArrowRight,
+  AlertCircle,
+  Clock,
+  PackageOpen,
+  AlertTriangle,
+} from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Badge, PressableScale, FadeInView, SkeletonBox } from '../../components/ui';
+import { Badge, Icon, PressableScale, FadeInView, SkeletonBox } from '../../components/ui';
+import type { LucideIcon } from '../../components/ui';
 import {
   fonts,
   typography,
@@ -22,7 +33,6 @@ import { useTheme } from '../../lib/theme/ThemeContext';
 import { useAlertasInventario } from '../../lib/hooks/useInventario';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
-type MaterialIconName = ComponentProps<typeof MaterialIcons>['name'];
 type BadgeVariant =
   | 'success'
   | 'warning'
@@ -93,7 +103,7 @@ interface NotificacionItem {
 }
 
 interface NotifTypeConfig {
-  icon: MaterialIconName;
+  icon: LucideIcon;
   color: string;
   iconBg: string;
   badgeVariant: BadgeVariant;
@@ -195,25 +205,25 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
 
   const typeConfig: Record<NotifConfigKey, NotifTypeConfig> = {
     expiring_err: {
-      icon: 'error-outline',
+      icon: AlertCircle,
       color: colors.onErrorContainer,
       iconBg: colors.errorContainer,
       badgeVariant: 'critical',
     },
     expiring_warn: {
-      icon: 'schedule',
+      icon: Clock,
       color: colors.metricText1,
       iconBg: colors.metricBg1,
       badgeVariant: 'warning',
     },
     low_err: {
-      icon: 'inventory-2',
+      icon: PackageOpen,
       color: colors.onErrorContainer,
       iconBg: colors.errorContainer,
       badgeVariant: 'critical',
     },
     low_warn: {
-      icon: 'warning-amber',
+      icon: AlertTriangle,
       color: colors.metricText1,
       iconBg: colors.metricBg1,
       badgeVariant: 'warning',
@@ -242,7 +252,7 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Volver"
           >
-            <MaterialIcons name="arrow-back" size={24} color={colors.onSurface} />
+            <Icon icon={ArrowLeft} size={24} color={colors.onSurface} />
           </TouchableOpacity>
           <Text style={styles.title}>Centro de Alertas</Text>
           <TouchableOpacity
@@ -252,7 +262,7 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
             accessibilityRole="button"
             accessibilityLabel="Actualizar alertas"
           >
-            <MaterialIcons name="refresh" size={22} color={colors.primary} />
+            <Icon icon={RefreshCw} size={22} color={colors.primary} />
           </TouchableOpacity>
         </View>
 
@@ -304,8 +314,8 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
 
         {!loading && filteredNotifs.length === 0 && (
           <FadeInView style={styles.emptyCard}>
-            <MaterialIcons
-              name={notificaciones.length === 0 ? 'check-circle-outline' : 'filter-list-off'}
+            <Icon
+              icon={notificaciones.length === 0 ? CheckCircle2 : FilterX}
               size={42}
               color={notificaciones.length === 0 ? colors.tertiary : colors.outline}
             />
@@ -354,7 +364,7 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
                 >
                   <View style={styles.notifTopRow}>
                     <View style={[styles.notifIconWrap, { backgroundColor: cfg.iconBg }]}>
-                      <MaterialIcons name={cfg.icon} size={20} color={cfg.color} />
+                      <Icon icon={cfg.icon} size={20} color={cfg.color} />
                     </View>
                     <View style={styles.notifMainCol}>
                       <Text style={styles.notifTitle} numberOfLines={1}>
@@ -371,7 +381,7 @@ export const NotificacionesScreen = ({ navigation }: ScreenProps) => {
                     <Text style={styles.notifDate}>{notif.date}</Text>
                     <View style={styles.notifLinkRow}>
                       <Text style={styles.notifLinkText}>Ver en Inventario</Text>
-                      <MaterialIcons name="arrow-forward" size={15} color={colors.primary} />
+                      <Icon icon={ArrowRight} size={15} color={colors.primary} />
                     </View>
                   </View>
                 </PressableScale>

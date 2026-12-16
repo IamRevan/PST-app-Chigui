@@ -7,9 +7,14 @@ import {
   TouchableOpacity,
   ActivityIndicator,
 } from 'react-native';
-import { MaterialIcons } from '@expo/vector-icons';
-import { SheetModal } from '../../components/ui/Modal';
-import { Button } from '../../components/ui';
+import {
+  Wheat,
+  Boxes,
+  Calculator,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react-native';
+import { Button, Icon, Sheet } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
@@ -116,10 +121,11 @@ export const RecetaDetalleModal = ({
     receta?.RecetaIngredientes || receta?.Ingredientes || [];
 
   return (
-    <SheetModal
+    <Sheet
       visible={visible}
       onClose={onClose}
       title={receta?.nombre_receta || 'Detalle de Producto'}
+      scrollable
     >
       {loading ? (
         <View style={styles.centerBox}>
@@ -127,7 +133,7 @@ export const RecetaDetalleModal = ({
           <Text style={styles.loadingText}>Cargando receta...</Text>
         </View>
       ) : (
-        <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+        <View style={styles.content}>
           <View style={styles.metaRow}>
             <View style={[styles.pill, { backgroundColor: colors.surfaceContainerLow, borderColor: colors.borderWarm }]}>
               <Text style={[styles.pillText, { color: colors.onSurfaceVariant }]}>
@@ -172,7 +178,7 @@ export const RecetaDetalleModal = ({
                 return (
                   <View key={idx} style={styles.ingredientRow}>
                     <View style={styles.ingLeft}>
-                      <MaterialIcons name="bakery-dining" size={18} color={colors.primary} />
+                      <Icon icon={Wheat} size={18} color={colors.primary} />
                       <Text style={styles.ingName}>{ingNombre}</Text>
                     </View>
                     <Text style={styles.ingQty}>
@@ -191,8 +197,8 @@ export const RecetaDetalleModal = ({
               activeOpacity={0.75}
               accessibilityRole="button"
             >
-              <MaterialIcons
-                name="inventory"
+              <Icon
+                icon={Boxes}
                 size={17}
                 color={activeTool === 'stock' ? colors.onPrimary : colors.primary}
               />
@@ -212,8 +218,8 @@ export const RecetaDetalleModal = ({
               activeOpacity={0.75}
               accessibilityRole="button"
             >
-              <MaterialIcons
-                name="calculate"
+              <Icon
+                icon={Calculator}
                 size={17}
                 color={colors.onPrimaryContainer}
               />
@@ -242,8 +248,8 @@ export const RecetaDetalleModal = ({
                       toolData.suficiente ? styles.stockOk : styles.stockShortage,
                     ]}
                   >
-                    <MaterialIcons
-                      name={toolData.suficiente ? 'check-circle' : 'error'}
+                    <Icon
+                      icon={toolData.suficiente ? CheckCircle2 : AlertCircle}
                       size={20}
                       color={toolData.suficiente ? colors.metricText4 : colors.metricText2}
                     />
@@ -324,9 +330,9 @@ export const RecetaDetalleModal = ({
               style={styles.calcOpenBtn}
             />
           )}
-        </ScrollView>
+        </View>
       )}
-    </SheetModal>
+    </Sheet>
   );
 };
 

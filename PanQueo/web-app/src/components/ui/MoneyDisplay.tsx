@@ -1,4 +1,7 @@
+import { formatOriginalCurrency } from '@panqueo/shared';
 import { useCurrency } from '../../context/CurrencyContext';
+
+export { formatOriginalCurrency };
 
 interface MoneyDisplayProps {
   usd: number | string | null | undefined;
@@ -39,17 +42,4 @@ export function MoneyDisplay({ usd, inline = false, className = '', bsClassName 
       </span>
     </span>
   );
-}
-
-export function formatOriginalCurrency(val: number | string | null | undefined, moneda = 'USD'): string {
-  const num = typeof val === 'number' ? val : parseFloat(String(val ?? 0));
-  const safe = Number.isFinite(num) ? num : 0;
-  const upper = moneda.toUpperCase();
-  if (upper === 'BS' || upper === 'VES') {
-    return `${safe.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`;
-  }
-  if (upper === 'EUR') {
-    return `€ ${safe.toFixed(2)}`;
-  }
-  return `$ ${safe.toFixed(2)}`;
 }

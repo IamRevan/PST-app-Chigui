@@ -1,6 +1,7 @@
 import { registerRootComponent } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import {
   useFonts,
   Poppins_500Medium,
@@ -18,20 +19,25 @@ import { queryClient } from './src/lib/queryClient';
 import { AuthProvider } from './src/auth/AuthContext';
 import { CurrencyProvider } from './src/lib/currency';
 import { ThemeProvider, useTheme } from './src/lib/theme/ThemeContext';
+import { ToastProvider } from './src/components/ui/Toast';
 import { AppNavigator } from './src/navigation/AppNavigator';
 
 function AppContent() {
   const { isDark, colors, navigationTheme } = useTheme();
 
   return (
-    <SafeAreaProvider style={{ flex: 1, backgroundColor: colors.background }}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
-      <AuthProvider>
-        <CurrencyProvider>
-          <AppNavigator theme={navigationTheme} />
-        </CurrencyProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider style={{ flex: 1, backgroundColor: colors.background }}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ToastProvider>
+          <AuthProvider>
+            <CurrencyProvider>
+              <AppNavigator theme={navigationTheme} />
+            </CurrencyProvider>
+          </AuthProvider>
+        </ToastProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

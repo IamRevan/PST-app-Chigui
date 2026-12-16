@@ -14,9 +14,29 @@ import { ENDPOINTS } from "../api/endpoints";
 import { STORAGE_KEYS } from "../utils/constants";
 import { useAuth } from "../../auth/AuthContext";
 
-export type CurrencyMode = "dual" | "usd" | "bs";
-export type TasaBase = "usd" | "eur";
-export type NumericLike = number | string | null | undefined;
+import {
+  formatBsFromUsd,
+  formatDual as formatDualShared,
+  formatMoney,
+  formatUsd,
+  toFiniteNumber,
+} from "@panqueo/shared";
+import type { CurrencyMode, NumericLike, TasaBase } from "@panqueo/shared";
+
+export type { CurrencyMode, NumericLike, TasaBase } from "@panqueo/shared";
+export {
+  convertBsToUsd,
+  convertUsdToBs,
+  formatBsAmount,
+  formatBsFromUsd,
+  formatDual as formatDualAmount,
+  formatMoney,
+  formatOriginalCurrency,
+  formatRate,
+  formatUsd,
+  parsePositiveNumber,
+  toFiniteNumber,
+} from "@panqueo/shared";
 
 export interface TasaMeta {
   fuente: string | null;
@@ -54,10 +74,7 @@ export interface CurrencyContextValue {
   formatDual: (usd: NumericLike) => string;
 }
 
-const parseNum = (value: unknown): number => {
-  if (typeof value === "number") return value;
-  return parseFloat(String(value ?? ""));
-};
+const parseNum = (value: unknown): number => toFiniteNumber(value as NumericLike);
 
 /**
  * Contexto global de moneda bimonetaria PanQueo:
@@ -289,34 +306,15 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
     return { usd, eur, meta: res.data?.meta };
   }, []);
 
-  const formatUSD = useCallback((usd: NumericLike) => {
-    const val = parseNum(usd);
-    if (!Number.isFinite(val)) return "$0.00";
-    return `$${val.toFixed(2)}`;
-  }, []);
+  const formatUSD = useCallback((usd: NumericLike) => formatUsd(usd), []);
 
   const formatBs = useCallback(
-    (usd: NumericLike) => {
-      const val = parseNum(usd);
-      if (!Number.isFinite(val)) return "0.00 Bs.";
-      const tasaActiva = parseNum(tasaTrabajo);
-      if (!Number.isFinite(tasaActiva) || tasaActiva <= 0) return `$${val.toFixed(2)} (sin tasa)`;
-      const bs = val * tasaActiva;
-      return `${bs.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`;
-    },
+    (usd: NumericLike) => formatBsFromUsd(usd, tasaTrabajo),
     [tasaTrabajo],
   );
 
   const formatDual = useCallback(
-    (usd: NumericLike) => {
-      const val = parseNum(usd);
-      if (!Number.isFinite(val)) return "—";
-      const usdStr = `$${val.toFixed(2)}`;
-      const tasaActiva = parseNum(tasaTrabajo);
-      if (!Number.isFinite(tasaActiva) || tasaActiva <= 0) return `${usdStr} (sin tasa)`;
-      const bsStr = `${(val * tasaActiva).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Bs.`;
-      return `${usdStr} · ${bsStr}`;
-    },
+    (usd: NumericLike) => formatDualShared(usd, tasaTrabajo),
     [tasaTrabajo],
   );
 
@@ -324,16 +322,9 @@ export const CurrencyProvider = ({ children }: { children: ReactNode }) => {
     (monto: NumericLike, options: CurrencyFormatOptions = {}) => {
       const { forceMode } = options;
       const activeMode = forceMode || currency;
-
-      if (activeMode === "usd") {
-        return formatUSD(monto);
-      }
-      if (activeMode === "bs") {
-        return formatBs(monto);
-      }
-      return formatDual(monto);
+      return formatMoney(monto, tasaTrabajo, activeMode);
     },
-    [currency, formatUSD, formatBs, formatDual],
+    [currency, tasaTrabajo],
   );
 
   return (
@@ -382,13 +373,10 @@ export const useCurrency = (): CurrencyContextValue => {
       registrarTasa: async () => {},
       sincronizarTasa: async () => ({ usd: null, eur: null }),
       refreshTasa: () => {},
-      format: (monto: NumericLike) => {
-        const val = parseNum(monto);
-        return Number.isFinite(val) ? `$${val.toFixed(2)}` : "—";
-      },
-      formatUSD: (monto: NumericLike) => `$${(parseNum(monto) || 0).toFixed(2)}`,
-      formatBs: (monto: NumericLike) => `${(parseNum(monto) || 0).toFixed(2)} Bs.`,
-      formatDual: (monto: NumericLike) => `$${(parseNum(monto) || 0).toFixed(2)}`,
+      format: (monto: NumericLike) => formatMoney(monto, null, "usd"),
+      formatUSD: (monto: NumericLike) => formatUsd(monto),
+      formatBs: (monto: NumericLike) => formatBsFromUsd(monto, null),
+      formatDual: (monto: NumericLike) => formatDualShared(monto, null),
     }
   );
 };

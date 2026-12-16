@@ -1,7 +1,9 @@
 import { useState, useMemo } from "react";
-import { View, StyleSheet, ScrollView } from "react-native";
-import { Button, Input, ErrorMessage } from "../../components/ui";
-import { SheetModal } from "../../components/ui/Modal";
+import { View, StyleSheet } from "react-native";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { clienteCreateSchema, type ClienteCreateInput } from "@panqueo/shared";
+import { Button, ErrorMessage, FormInput, Sheet, useToast } from "../../components/ui";
 import { spacing } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
 import apiClient from "../../lib/api/client";
@@ -30,110 +32,109 @@ export const RegistrarClienteModal = ({
 }: RegistrarClienteModalProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
-  const [form, setForm] = useState<ClienteFormValues>({
-    nombre: "",
-    apellido: "",
-    cedula: "",
-    telefono: "",
-    direccion: "",
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<ClienteCreateInput>({
+    resolver: zodResolver(clienteCreateSchema),
+    defaultValues: {
+      nombre: "",
+      apellido: "",
+      cedula: "",
+      telefono: "",
+      direccion: "",
+    },
   });
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<boolean>(false);
 
-  const handleChange = (field: keyof ClienteFormValues, value: string) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
-    setError(null);
-  };
-
-  const handleSubmit = async () => {
-    if (!form.nombre.trim() || !form.apellido.trim() || !form.cedula.trim()) {
-      setError("Nombre, apellido y cédula son obligatorios.");
-      return;
-    }
-
-    setSaving(true);
+  const onSubmit = handleSubmit(async (data) => {
     setError(null);
     try {
       await apiClient.post(ENDPOINTS.CLIENTES, {
-        nombre: form.nombre.trim(),
-        apellido: form.apellido.trim(),
-        cedula: form.cedula.trim(),
-        telefono: form.telefono.trim() || null,
-        direccion: form.direccion.trim() || null,
+        nombre: data.nombre.trim(),
+        apellido: data.apellido?.trim() || null,
+        cedula: data.cedula.trim(),
+        telefono: data.telefono?.trim() || null,
+        direccion: data.direccion?.trim() || null,
       });
-      onSuccess?.(form);
-      setForm({
-        nombre: "",
-        apellido: "",
-        cedula: "",
-        telefono: "",
-        direccion: "",
+      onSuccess?.({
+        nombre: data.nombre.trim(),
+        apellido: data.apellido?.trim() || "",
+        cedula: data.cedula.trim(),
+        telefono: data.telefono?.trim() || "",
+        direccion: data.direccion?.trim() || "",
       });
+      showToast("Cliente registrado con éxito.", "success");
+      reset();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "Error al guardar el cliente");
-    } finally {
-      setSaving(false);
+      const msg = err?.message || "Error al guardar el cliente";
+      setError(msg);
+      showToast(msg, "error");
     }
-  };
+  });
 
   return (
-    <SheetModal visible={visible} onClose={onClose} title="Nuevo Cliente">
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <Sheet visible={visible} onClose={onClose} title="Nuevo Cliente" scrollable>
+      <View style={styles.content}>
         <ErrorMessage message={error} />
 
-        <Input
+        <FormInput
+          control={control}
+          name="nombre"
           label="Nombre *"
-          value={form.nombre}
-          onChangeText={(v: string) => handleChange("nombre", v)}
           placeholder="Ej: Maria"
           autoCapitalize="words"
         />
-        <Input
-          label="Apellido *"
-          value={form.apellido}
-          onChangeText={(v: string) => handleChange("apellido", v)}
+        <FormInput
+          control={control}
+          name="apellido"
+          label="Apellido"
           placeholder="Ej: Lopez"
           autoCapitalize="words"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="cedula"
           label="Cédula / RIF *"
-          value={form.cedula}
-          onChangeText={(v: string) => handleChange("cedula", v)}
           placeholder="Ej: V-25889001"
           autoCapitalize="characters"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="telefono"
           label="Teléfono"
-          value={form.telefono}
-          onChangeText={(v: string) => handleChange("telefono", v)}
           placeholder="+58 412 000 0000"
           keyboardType="phone-pad"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="direccion"
           label="Dirección"
-          value={form.direccion}
-          onChangeText={(v: string) => handleChange("direccion", v)}
           placeholder="Av. Principal..."
           autoCapitalize="sentences"
         />
 
         <View style={styles.actions}>
           <Button
-            title={saving ? "Guardando..." : "Guardar Cliente"}
-            onPress={handleSubmit}
-            disabled={saving}
+            title={isSubmitting ? "Guardando..." : "Guardar Cliente"}
+            onPress={onSubmit}
+            loading={isSubmitting}
+            disabled={isSubmitting}
           />
           <Button
             title="Cancelar"
             variant="outline"
             onPress={onClose}
-            disabled={saving}
+            disabled={isSubmitting}
           />
         </View>
-      </ScrollView>
-    </SheetModal>
+      </View>
+    </Sheet>
   );
 };
 

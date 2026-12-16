@@ -19,6 +19,7 @@
     "db:reset": "node scripts/setup-db.js --reset"
   },
   "dependencies": {
+    "@panqueo/shared": "file:../shared",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",

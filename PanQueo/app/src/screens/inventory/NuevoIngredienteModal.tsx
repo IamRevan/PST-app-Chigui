@@ -1,19 +1,14 @@
 import { useState, useMemo } from "react";
-import { ScrollView, StyleSheet } from "react-native";
-import { Button, Input, ErrorMessage } from "../../components/ui";
-import { SheetModal } from "../../components/ui/Modal";
+import { View, StyleSheet } from "react-native";
+import { useForm, type Resolver } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { ingredienteCreateSchema, type IngredienteCreateInput } from "@panqueo/shared";
+import { Button, ErrorMessage, FormInput, Sheet, useToast } from "../../components/ui";
 import { spacing } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
 import { useCrearIngredienteMutation } from "../../lib/hooks/useInventario";
 
 type ThemeColors = ReturnType<typeof useTheme>["colors"];
-
-interface NuevoIngredienteForm {
-  nombre: string;
-  unidad: string;
-  minimo: string;
-  categoria: string;
-}
 
 export interface NuevoIngredienteModalProps {
   visible: boolean;
@@ -28,88 +23,84 @@ export const NuevoIngredienteModal = ({
 }: NuevoIngredienteModalProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
-  const [form, setForm] = useState<NuevoIngredienteForm>({
-    nombre: "",
-    unidad: "",
-    minimo: "",
-    categoria: "",
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { isSubmitting },
+  } = useForm<IngredienteCreateInput>({
+    resolver: zodResolver(ingredienteCreateSchema) as Resolver<IngredienteCreateInput>,
+    defaultValues: {
+      nombre_ing: "",
+      unidad_medida: "",
+      stock_minimo: 0,
+      categoria: "",
+    },
   });
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState<boolean>(false);
   const crearIngredienteMutation = useCrearIngredienteMutation();
 
-  const set = (campo: keyof NuevoIngredienteForm) => (valor: string) => {
-    setForm((f) => ({ ...f, [campo]: valor }));
-    setError(null);
-  };
-
-  const handleSubmit = async () => {
-    if (!form.nombre.trim() || !form.unidad.trim()) {
-      setError("El nombre y la unidad de medida son obligatorios.");
-      return;
-    }
-    setSaving(true);
+  const onSubmit = handleSubmit(async (data) => {
     setError(null);
     try {
       await crearIngredienteMutation.mutateAsync({
-        nombre_ing: form.nombre.trim(),
-        unidad_medida: form.unidad.trim(),
-        stock_minimo: parseFloat(form.minimo) || 0,
-        categoria: form.categoria.trim() || null,
+        nombre_ing: data.nombre_ing.trim(),
+        unidad_medida: data.unidad_medida.trim(),
+        stock_minimo: Number(data.stock_minimo) || 0,
+        categoria: data.categoria?.trim() || null,
       });
-      setForm({ nombre: "", unidad: "", minimo: "", categoria: "" });
+      reset();
+      showToast("Ingrediente creado con éxito.", "success");
       onSuccess?.();
       onClose();
     } catch (err: any) {
-      setError(err?.message || "No se pudo crear el ingrediente");
-    } finally {
-      setSaving(false);
+      const msg = err?.message || "No se pudo crear el ingrediente";
+      setError(msg);
+      showToast(msg, "error");
     }
-  };
+  });
 
   return (
-    <SheetModal visible={visible} onClose={onClose} title="Nuevo Ingrediente">
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        contentContainerStyle={styles.content}
-      >
+    <Sheet visible={visible} onClose={onClose} title="Nuevo Ingrediente" scrollable>
+      <View style={styles.content}>
         <ErrorMessage message={error} />
-        <Input
+        <FormInput
+          control={control}
+          name="nombre_ing"
           label="Nombre del ingrediente"
-          value={form.nombre}
-          onChangeText={set("nombre")}
           placeholder="Ej: Esencia de Vainilla"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="unidad_medida"
           label="Unidad de medida"
-          value={form.unidad}
-          onChangeText={set("unidad")}
           placeholder="Ej: L, kg, unidades"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="stock_minimo"
           label="Stock mínimo (opcional)"
-          value={form.minimo}
-          onChangeText={set("minimo")}
           placeholder="0"
           keyboardType="decimal-pad"
         />
-        <Input
+        <FormInput
+          control={control}
+          name="categoria"
           label="Categoría (opcional)"
-          value={form.categoria}
-          onChangeText={set("categoria")}
           placeholder="Ej: Lácteos"
         />
         <Button
-          title={saving ? "Guardando..." : "Guardar Ingrediente"}
+          title={isSubmitting ? "Guardando..." : "Guardar Ingrediente"}
           variant="primary"
-          onPress={handleSubmit}
-          disabled={saving}
+          onPress={onSubmit}
+          loading={isSubmitting}
+          disabled={isSubmitting}
           style={styles.submit}
         />
-      </ScrollView>
-    </SheetModal>
+      </View>
+    </Sheet>
   );
 };
 
