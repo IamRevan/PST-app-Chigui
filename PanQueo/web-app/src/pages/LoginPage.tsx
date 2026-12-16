@@ -1,41 +1,234 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, type LoginInput } from '@panqueo/shared';
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, ArrowLeft, AlertCircle } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Mail,
+  ShieldCheck,
+  ArrowLeft,
+  AlertCircle,
+  KeyRound,
+  MailCheck,
+  CheckCircle2,
+} from 'lucide-react';
 import { FieldError } from '../components/ui/FieldError';
 import { useAuth } from '../context/AuthContext';
-import { ApiError } from '../lib/api';
+import { apiFetch, ApiError } from '../lib/api';
+
+const REMEMBER_EMAIL_KEY = 'pq_remember_email';
+
+type AuthView = 'login' | 'forgot-request' | 'forgot-sent' | 'forgot-reset' | 'forgot-done';
 
 export function LoginPage() {
   const { login, verifyMfa, cancelMfa, pendingMfaToken, authNotice, clearAuthNotice } = useAuth();
+  const savedEmail = (() => {
+    try {
+      return localStorage.getItem(REMEMBER_EMAIL_KEY) || '';
+    } catch {
+      return '';
+    }
+  })();
+
+  const [view, setView] = useState<AuthView>('login');
+  const [rememberMe, setRememberMe] = useState<boolean>(Boolean(savedEmail));
   const [showPassword, setShowPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
+
+  // Estado del flujo de recuperación de contraseña
+  const [recoveryEmail, setRecoveryEmail] = useState(savedEmail);
+  const [resetToken, setResetToken] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
 
   const {
     register,
     handleSubmit,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { email: savedEmail, password: '' },
   });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const resetParam = params.get('reset');
+    const verifyParam = params.get('verify');
+
+    if (resetParam) {
+      setResetToken(resetParam);
+      setView('forgot-reset');
+      setError(null);
+      window.history.replaceState({}, '', window.location.pathname);
+      return;
+    }
+
+    if (verifyParam) {
+      window.history.replaceState({}, '', window.location.pathname);
+      (async () => {
+        try {
+          const res = await apiFetch('/auth/verificar-email', {
+            method: 'POST',
+            body: JSON.stringify({ token: verifyParam }),
+            skipAuthRedirect: true,
+          });
+          setInfo(res.message || 'Correo verificado correctamente. Ya puedes iniciar sesión.');
+        } catch (err) {
+          setError(
+            err instanceof ApiError
+              ? err.message
+              : 'El enlace de verificación no es válido o ya expiró.',
+          );
+        }
+      })();
+    }
+  }, []);
+
+  const persistRememberedEmail = (email: string) => {
+    try {
+      if (rememberMe) {
+        localStorage.setItem(REMEMBER_EMAIL_KEY, email.trim().toLowerCase());
+      } else {
+        localStorage.removeItem(REMEMBER_EMAIL_KEY);
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  };
 
   const onLogin = handleSubmit(async (data) => {
     clearAuthNotice();
     setError(null);
+    setInfo(null);
+    setNeedsVerification(false);
     try {
+      persistRememberedEmail(data.email);
       await login(data.email, data.password);
     } catch (err) {
       if (err instanceof ApiError) {
+        if (err.code === 'EMAIL_NO_VERIFICADO') {
+          setNeedsVerification(true);
+        }
         setError(err.message);
       } else {
         setError('Error al iniciar sesión. Verifica tus credenciales.');
       }
     }
   });
+
+  const handleResendVerification = async () => {
+    const email = getValues('email').trim();
+    if (!email) {
+      setError('Escribe tu correo electrónico para reenviar la verificación.');
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    try {
+      const res = await apiFetch('/auth/reenviar-verificacion', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+        skipAuthRedirect: true,
+      });
+      setInfo(
+        res.message ||
+          'Si el correo está registrado y pendiente de verificación, enviaremos un nuevo enlace.',
+      );
+      setNeedsVerification(false);
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : 'No se pudo reenviar el correo de verificación.',
+      );
+    }
+  };
+
+  const handleRequestRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = recoveryEmail.trim();
+    if (!email) {
+      setError('Ingresa tu correo electrónico.');
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setRecoverySubmitting(true);
+    try {
+      const res = await apiFetch('/auth/solicitar-recuperacion', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+        skipAuthRedirect: true,
+      });
+      setInfo(
+        res.message ||
+          'Si el correo está registrado, recibirás las instrucciones para restablecer tu contraseña.',
+      );
+      setView('forgot-sent');
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'No se pudo enviar la solicitud de recuperación.',
+      );
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetToken.trim()) {
+      setError('Ingresa el token o código que recibiste.');
+      return;
+    }
+    if (newPassword.length < 12) {
+      setError('La contraseña debe tener al menos 12 caracteres.');
+      return;
+    }
+    if (newPassword.length > 72) {
+      setError('La contraseña no puede superar los 72 caracteres.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Las contraseñas no coinciden.');
+      return;
+    }
+    setError(null);
+    setInfo(null);
+    setRecoverySubmitting(true);
+    try {
+      const res = await apiFetch('/auth/restablecer-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: resetToken.trim(), password: newPassword }),
+        skipAuthRedirect: true,
+      });
+      setInfo(res.message || 'Contraseña actualizada correctamente. Ya puedes iniciar sesión.');
+      setNewPassword('');
+      setConfirmPassword('');
+      setResetToken('');
+      setView('forgot-done');
+    } catch (err) {
+      setError(
+        err instanceof ApiError ? err.message : 'No se pudo restablecer la contraseña.',
+      );
+    } finally {
+      setRecoverySubmitting(false);
+    }
+  };
+
+  const backToLogin = () => {
+    setError(null);
+    setInfo(null);
+    setView('login');
+  };
 
   const handleMfa = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -83,13 +276,15 @@ export function LoginPage() {
           <p className="text-sm text-[var(--pq-on-surface-muted)]">
             {pendingMfaToken
               ? 'Verificación en dos pasos'
-              : 'Inicia sesión para gestionar pedidos, inventario FEFO y finanzas'}
+              : view === 'login'
+                ? 'Inicia sesión para gestionar pedidos, inventario FEFO y finanzas'
+                : 'Recuperación de acceso a tu cuenta PanQueo'}
           </p>
         </div>
 
-        {authNotice && !error && (
+        {(authNotice || info) && !error && (
           <div className="rounded-xl border border-[#ffc107]/40 bg-[var(--pq-warn-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--pq-on-surface)]">
-            {authNotice}
+            {info || authNotice}
           </div>
         )}
 
@@ -103,7 +298,53 @@ export function LoginPage() {
           </div>
         )}
 
-        {!pendingMfaToken ? (
+        {pendingMfaToken ? (
+          <form onSubmit={handleMfa} className="space-y-4">
+            <div className="rounded-xl bg-[var(--pq-surface-1)] p-3 text-xs text-[var(--pq-on-surface-muted)] flex items-start gap-2">
+              <ShieldCheck className="w-4 h-4 text-[var(--pq-accent-text)] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>
+                Ingresa el código de 6 dígitos de tu aplicación autenticadora o un código de recuperación.
+              </span>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="mfa-code">
+                Código TOTP
+              </label>
+              <input
+                id="mfa-code"
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                required
+                value={mfaCode}
+                onChange={(e) => setMfaCode(e.target.value)}
+                placeholder="123456"
+                className="pq-num w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3.5 text-center text-lg font-bold tracking-widest text-[var(--pq-on-surface)]"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  cancelMfa();
+                  setMfaCode('');
+                  setError(null);
+                }}
+                className="h-11 px-4 rounded-xl border border-[var(--pq-border)] text-sm font-semibold flex items-center gap-1.5 hover:bg-[var(--pq-surface-1)]"
+              >
+                <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                Volver
+              </button>
+              <button
+                type="submit"
+                disabled={mfaSubmitting}
+                className="flex-1 h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm hover:brightness-95 disabled:opacity-60 transition"
+              >
+                {mfaSubmitting ? 'Verificando...' : 'Verificar código'}
+              </button>
+            </div>
+          </form>
+        ) : view === 'login' ? (
           <form onSubmit={onLogin} noValidate className="space-y-4">
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="login-email">
@@ -163,6 +404,46 @@ export function LoginPage() {
               <FieldError id="login-password-err" message={errors.password?.message} />
             </div>
 
+            <div className="flex items-center justify-between gap-2 pt-0.5">
+              <label
+                htmlFor="login-remember"
+                className="inline-flex items-center gap-2 text-xs font-medium text-[var(--pq-on-surface-muted)] cursor-pointer select-none"
+              >
+                <input
+                  id="login-remember"
+                  type="checkbox"
+                  checked={rememberMe}
+                  onChange={(e) => setRememberMe(e.target.checked)}
+                  className="w-4 h-4 rounded border-[var(--pq-border)] accent-[#ffc107] cursor-pointer"
+                />
+                Recuérdame
+              </label>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const typedEmail = getValues('email').trim();
+                  if (typedEmail) setRecoveryEmail(typedEmail);
+                  setError(null);
+                  setInfo(null);
+                  setView('forgot-request');
+                }}
+                className="text-xs font-semibold text-[#785900] dark:text-[#fabd00] hover:underline"
+              >
+                ¿Olvidaste tu contraseña?
+              </button>
+            </div>
+
+            {needsVerification && (
+              <button
+                type="button"
+                onClick={handleResendVerification}
+                className="w-full text-center text-xs font-semibold text-[#785900] dark:text-[#fabd00] hover:underline"
+              >
+                Reenviar correo de verificación
+              </button>
+            )}
+
             <button
               type="submit"
               disabled={isSubmitting}
@@ -171,38 +452,170 @@ export function LoginPage() {
               {isSubmitting ? 'Iniciando sesión...' : 'Iniciar sesión'}
             </button>
           </form>
-        ) : (
-          <form onSubmit={handleMfa} className="space-y-4">
-            <div className="rounded-xl bg-[var(--pq-surface-1)] p-3 text-xs text-[var(--pq-on-surface-muted)] flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-[var(--pq-accent-text)] shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                Ingresa el código de 6 dígitos de tu aplicación autenticadora o un código de recuperación.
-              </span>
+        ) : view === 'forgot-request' ? (
+          <form onSubmit={handleRequestRecovery} noValidate className="space-y-4">
+            <p className="text-xs text-[var(--pq-on-surface-muted)]">
+              Ingresa el correo asociado a tu cuenta. Te enviaremos un enlace y token para restablecer tu contraseña.
+            </p>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="recovery-email">
+                Correo electrónico
+              </label>
+              <div className="relative">
+                <Mail
+                  className="w-4 h-4 text-[var(--pq-on-surface-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="recovery-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={recoveryEmail}
+                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  placeholder="admin@panqueo.com"
+                  className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={recoverySubmitting}
+              className="w-full h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm shadow-sm hover:brightness-95 disabled:opacity-60 transition"
+            >
+              {recoverySubmitting ? 'Enviando solicitud...' : 'Enviar enlace de recuperación'}
+            </button>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={backToLogin}
+                className="text-xs font-semibold text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)] inline-flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Volver al login
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setView('forgot-reset');
+                }}
+                className="text-xs font-semibold text-[#785900] dark:text-[#fabd00] hover:underline"
+              >
+                Ya tengo un token
+              </button>
+            </div>
+          </form>
+        ) : view === 'forgot-sent' ? (
+          <div className="space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[#ffc107]/15 flex items-center justify-center text-[#785900] dark:text-[#fabd00]">
+              <MailCheck className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-semibold text-[var(--pq-on-surface)]">
+              Revisa tu correo electrónico
+            </p>
+            <p className="text-xs text-[var(--pq-on-surface-muted)]">
+              Abre el enlace de recuperación o copia el token recibido para definir una nueva contraseña.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                setView('forgot-reset');
+              }}
+              className="w-full h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm shadow-sm hover:brightness-95 transition"
+            >
+              Ingresar token y nueva contraseña
+            </button>
+            <button
+              type="button"
+              onClick={backToLogin}
+              className="text-xs font-semibold text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)] inline-flex items-center gap-1"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              Volver al inicio de sesión
+            </button>
+          </div>
+        ) : view === 'forgot-reset' ? (
+          <form onSubmit={handleResetPassword} noValidate className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="reset-token">
+                Token de recuperación
+              </label>
+              <div className="relative">
+                <KeyRound
+                  className="w-4 h-4 text-[var(--pq-on-surface-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="reset-token"
+                  type="text"
+                  required
+                  value={resetToken}
+                  onChange={(e) => setResetToken(e.target.value)}
+                  placeholder="Pega aquí el token recibido"
+                  className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
+                />
+              </div>
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="mfa-code">
-                Código TOTP
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="reset-password">
+                Nueva contraseña (mín. 12 caracteres)
               </label>
-              <input
-                id="mfa-code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                required
-                value={mfaCode}
-                onChange={(e) => setMfaCode(e.target.value)}
-                placeholder="123456"
-                className="pq-num w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3.5 text-center text-lg font-bold tracking-widest text-[var(--pq-on-surface)]"
-              />
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-[var(--pq-on-surface-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="reset-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-10 text-sm text-[var(--pq-on-surface)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((v) => !v)}
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)]"
+                >
+                  {showNewPassword ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="reset-confirm">
+                Confirmar contraseña
+              </label>
+              <div className="relative">
+                <Lock
+                  className="w-4 h-4 text-[var(--pq-on-surface-muted)] absolute left-3.5 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  id="reset-confirm"
+                  type={showNewPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  required
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
+                />
+              </div>
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  cancelMfa();
-                  setMfaCode('');
-                  setError(null);
-                }}
+                onClick={backToLogin}
                 className="h-11 px-4 rounded-xl border border-[var(--pq-border)] text-sm font-semibold flex items-center gap-1.5 hover:bg-[var(--pq-surface-1)]"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
@@ -210,13 +623,32 @@ export function LoginPage() {
               </button>
               <button
                 type="submit"
-                disabled={mfaSubmitting}
+                disabled={recoverySubmitting}
                 className="flex-1 h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm hover:brightness-95 disabled:opacity-60 transition"
               >
-                {mfaSubmitting ? 'Verificando...' : 'Verificar código'}
+                {recoverySubmitting ? 'Guardando...' : 'Restablecer contraseña'}
               </button>
             </div>
           </form>
+        ) : (
+          <div className="space-y-4 text-center">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[var(--pq-success-bg)] flex items-center justify-center text-[var(--pq-success-text)]">
+              <CheckCircle2 className="w-6 h-6" aria-hidden="true" />
+            </div>
+            <p className="text-sm font-semibold text-[var(--pq-on-surface)]">
+              Contraseña actualizada
+            </p>
+            <p className="text-xs text-[var(--pq-on-surface-muted)]">
+              Ya puedes iniciar sesión con tu nueva contraseña.
+            </p>
+            <button
+              type="button"
+              onClick={backToLogin}
+              className="w-full h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm shadow-sm hover:brightness-95 transition"
+            >
+              Ir a iniciar sesión
+            </button>
+          </div>
         )}
 
         <p className="text-center text-[11px] text-[var(--pq-on-surface-muted)]">

@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -12,13 +12,16 @@ import {
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { loginSchema, type LoginInput } from '@panqueo/shared';
-import { ShieldCheck } from 'lucide-react-native';
+import { Check, ShieldCheck } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Button, Input, ErrorMessage, Icon, FormInput } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import { fonts, typography, spacing, borderRadius, shadows, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
+import { getItem, setItem, removeItem } from '../../lib/utils/storage';
 import apiClient from '../../lib/api/client';
+
+const REMEMBER_EMAIL_KEY = 'pq_remember_email';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
@@ -35,17 +38,33 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
     control,
     handleSubmit,
     getValues,
+    setValue,
     formState: { isSubmitting },
   } = useForm<LoginInput>({
     resolver: zodResolver(loginSchema),
     defaultValues: { email: '', password: '' },
   });
+  const [rememberMe, setRememberMe] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [mfaToken, setMfaToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState<string>('');
   const [needsVerification, setNeedsVerification] = useState<boolean>(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const saved = await getItem<string>(REMEMBER_EMAIL_KEY);
+      if (active && saved) {
+        setValue('email', saved);
+        setRememberMe(true);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [setValue]);
 
   const completeLogin = async (response: any) => {
     const token = response.data?.data?.token || response.data?.token;
@@ -94,6 +113,11 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
     setInfo(null);
     setNeedsVerification(false);
     try {
+      if (rememberMe) {
+        await setItem(REMEMBER_EMAIL_KEY, values.email.trim().toLowerCase());
+      } else {
+        await removeItem(REMEMBER_EMAIL_KEY);
+      }
       const response = await apiClient.post('/api/auth/login', values);
 
       if (response.data?.status === 'mfa_required' || response.data?.code === 'MFA_REQUERIDO') {
@@ -258,6 +282,24 @@ export const LoginScreen = ({ navigation }: LoginScreenProps) => {
                 />
                 <View style={styles.utilities}>
                   <TouchableOpacity
+                    onPress={() => setRememberMe((v) => !v)}
+                    style={styles.rememberTouch}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: rememberMe }}
+                  >
+                    <View
+                      style={[
+                        styles.checkbox,
+                        rememberMe && styles.checkboxChecked,
+                      ]}
+                    >
+                      {rememberMe ? (
+                        <Icon icon={Check} size={12} color={colors.onPrimaryContainer} strokeWidth={2.8} />
+                      ) : null}
+                    </View>
+                    <Text style={styles.rememberText}>Recuérdame</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
                     onPress={() => navigation?.navigate('ResetPassword')}
                     style={styles.linkTouch}
                     accessibilityRole="button"
@@ -389,8 +431,34 @@ const createStyles = (colors: ThemeColors, _isDark: boolean) =>
     },
     utilities: {
       flexDirection: 'row',
-      justifyContent: 'flex-end',
+      justifyContent: 'space-between',
       alignItems: 'center',
+      gap: spacing.xs,
+    },
+    rememberTouch: {
+      minHeight: 44,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: spacing.xs,
+      paddingRight: spacing.xs,
+    },
+    checkbox: {
+      width: 18,
+      height: 18,
+      borderRadius: 5,
+      borderWidth: 1.5,
+      borderColor: colors.outlineVariant,
+      backgroundColor: colors.surfaceContainerLow,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkboxChecked: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    rememberText: {
+      ...typography.bodySm,
+      color: colors.onSurfaceVariant,
     },
     forgotLink: {
       ...typography.bodySm,
