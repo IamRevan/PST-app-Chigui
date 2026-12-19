@@ -1,9 +1,14 @@
+import bcrypt from 'bcryptjs';
 import type { Response } from 'express';
-import type { Prisma, enum_usuarios_rol, usuarios } from '@prisma/client';
+import { Prisma, type enum_usuarios_rol, type usuarios } from '@prisma/client';
+import { usuarioCreateSchema } from '@panqueo/shared';
 import prisma from '../config/prisma';
 import { registrarEvento } from '../services/AuditService';
+import * as PasswordPolicy from '../services/PasswordPolicy';
 import * as SessionService from '../services/SessionService';
 import type { AuthenticatedRequest } from '../types/api';
+
+const BCRYPT_ROUNDS = 12;
 
 const ROLES_VALIDOS: readonly enum_usuarios_rol[] = [
   'admin',
@@ -71,6 +76,100 @@ export const listarUsuarios = async (_req: AuthenticatedRequest, res: Response):
   } catch (err) {
     console.error('[admin] listarUsuarios:', err);
     return error(res, 500, 'ERROR_INTERNO', 'Error al listar usuarios');
+  }
+};
+
+// POST /admin/usuarios — crea una cuenta verificada desde administración.
+export const crearUsuario = async (req: AuthenticatedRequest, res: Response): Promise<Response> => {
+  try {
+    const parsed = usuarioCreateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0];
+      return res.status(400).json({
+        status: 'error',
+        code: 'VALIDACION_ERROR',
+        message: firstIssue?.message || 'Datos de usuario inválidos.',
+        errors: parsed.error.issues.map((issue) => ({
+          field: issue.path.length > 0 ? issue.path.map(String).join('.') : 'body',
+          message: issue.message,
+          code: issue.code,
+          location: 'body',
+        })),
+      });
+    }
+
+    const { nombre, apellido, email, telefono, password, rol, activo } = parsed.data;
+
+    const politica = await PasswordPolicy.validarPassword(password, { email, nombre });
+    if (!politica.ok) {
+      return error(
+        res,
+        400,
+        politica.codigo || 'PASSWORD_INVALIDA',
+        politica.message || 'La contraseña no cumple con la política de seguridad.'
+      );
+    }
+
+    const existente = await prisma.usuarios.findUnique({ where: { email } });
+    if (existente) {
+      return error(
+        res,
+        409,
+        'EMAIL_YA_REGISTRADO',
+        'Ya existe una cuenta registrada con ese correo electrónico.'
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const now = new Date();
+    const rolFinal: enum_usuarios_rol = (rol ?? 'vendedor') as enum_usuarios_rol;
+    const activoFinal = activo ?? true;
+
+    const usuario = await prisma.usuarios.create({
+      data: {
+        nombre,
+        apellido,
+        email,
+        telefono,
+        password: passwordHash,
+        rol: rolFinal,
+        activo: activoFinal,
+        email_verificado_at: now,
+        password_changed_at: now,
+        created_at: now,
+        updated_at: now,
+      },
+    });
+
+    await registrarEvento({
+      req,
+      id_usuario: usuario.id_usuario,
+      email: usuario.email,
+      tipo: 'usuario_creado_admin',
+      exito: true,
+      detalle: {
+        actor_id: req.usuario?.id_usuario ?? null,
+        rol: usuario.rol,
+        activo: usuario.activo,
+      },
+    });
+
+    return res.status(201).json({
+      status: 'success',
+      message: 'Usuario creado correctamente.',
+      data: { user: serializarAdmin(usuario) },
+    });
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      return error(
+        res,
+        409,
+        'EMAIL_YA_REGISTRADO',
+        'Ya existe una cuenta registrada con ese correo electrónico.'
+      );
+    }
+    console.error('[admin] crearUsuario:', err);
+    return error(res, 500, 'ERROR_INTERNO', 'Error al crear usuario');
   }
 };
 
@@ -202,4 +301,4 @@ export const cambiarEstado = async (req: AuthenticatedRequest, res: Response): P
   }
 };
 
-export default { listarUsuarios, cambiarRol, cambiarEstado };
+export default { listarUsuarios, crearUsuario, cambiarRol, cambiarEstado };

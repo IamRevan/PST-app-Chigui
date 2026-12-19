@@ -16,11 +16,16 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertTriangle,
   ArrowLeftRight,
+  BarChart3,
   Bell,
+  BookOpen,
   Boxes,
+  CalendarDays,
   Check,
   CheckCircle2,
+  ChevronRight,
   Circle,
   ClipboardList,
   ExternalLink,
@@ -29,6 +34,7 @@ import {
   LayoutGrid,
   Moon,
   RefreshCw,
+  ShoppingCart,
   Sun,
   UserCog,
   Users,
@@ -94,6 +100,7 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
   const { colors, isDark, toggleTheme } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const [showCurrency, setShowCurrency] = useState(false);
+  const [showMore, setShowMore] = useState(false);
   const [nuevaTasa, setNuevaTasa] = useState('');
   const [nuevaTasaEur, setNuevaTasaEur] = useState('');
   const [actualizando, setActualizando] = useState(false);
@@ -191,14 +198,55 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
     return 'Sin tasa registrada. Sincroniza con el BCV para empezar.';
   };
 
-  const openNotificaciones = () => {
+  const openStackScreen = (screenName: string) => {
+    setShowMore(false);
     const parent = navigation.getParent?.();
     if (parent) {
-      parent.navigate('Notificaciones');
+      parent.navigate(screenName);
     } else {
-      navigation.navigate('Notificaciones');
+      navigation.navigate(screenName);
     }
   };
+
+  const openNotificaciones = () => openStackScreen('Notificaciones');
+
+  const moreModules: {
+    route: string;
+    title: string;
+    desc: string;
+    icon: LucideIcon;
+  }[] = [
+    {
+      route: 'AgendaProduccion',
+      title: 'Agenda de Producción',
+      desc: 'Carga diaria de cocina y comanda PDF',
+      icon: CalendarDays,
+    },
+    {
+      route: 'Recipes',
+      title: 'Recetas y Productos',
+      desc: 'Escandallos, porciones y costos FIFO',
+      icon: BookOpen,
+    },
+    {
+      route: 'ListaCompras',
+      title: 'Lista de Compras',
+      desc: 'Insumos faltantes y compras pendientes',
+      icon: ShoppingCart,
+    },
+    {
+      route: 'Reportes',
+      title: 'Reportes y Cierre',
+      desc: 'Producción, balance de pedidos y cierre de caja',
+      icon: BarChart3,
+    },
+    {
+      route: 'AlertasVencimiento',
+      title: 'Alertas de Vencimiento',
+      desc: 'Lotes próximos a vencer y stock bajo',
+      icon: AlertTriangle,
+    },
+  ];
 
   const currencyOptions: { key: CurrencyMode; label: string; desc: string }[] = [
     { key: 'dual', label: 'Dual (Bs. y USD en simultáneo)', desc: 'Recomendado para repostería bimonetaria' },
@@ -274,6 +322,16 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
             </PressableScale>
 
             <PressableScale
+              onPress={() => setShowMore(true)}
+              style={styles.headerActionBtn}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+              accessibilityRole="button"
+              accessibilityLabel="Más módulos"
+            >
+              <Icon icon={LayoutGrid} size={19} color={colors.onSurface} />
+            </PressableScale>
+
+            <PressableScale
               style={styles.avatar}
               onPress={() => navigation.navigate('Perfil')}
               hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
@@ -285,6 +343,33 @@ const GlobalHeader = ({ navigation }: { navigation: any }) => {
           </View>
         </View>
       </View>
+
+      <Sheet visible={showMore} onClose={() => setShowMore(false)} title="Más">
+        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetContent}>
+          <Text style={styles.sheetSub}>
+            Accesos rápidos a producción, recetas, compras y reportes.
+          </Text>
+          {moreModules.map((mod) => (
+            <TouchableOpacity
+              key={mod.route}
+              style={styles.moreItem}
+              onPress={() => openStackScreen(mod.route)}
+              activeOpacity={0.75}
+              accessibilityRole="button"
+              accessibilityLabel={mod.title}
+            >
+              <View style={styles.moreItemIconWrap}>
+                <Icon icon={mod.icon} size={20} color={colors.accentText} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.moreItemTitle}>{mod.title}</Text>
+                <Text style={styles.moreItemDesc}>{mod.desc}</Text>
+              </View>
+              <Icon icon={ChevronRight} size={18} color={colors.onSurfaceVariant} />
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      </Sheet>
 
       <Sheet visible={showCurrency} onClose={() => setShowCurrency(false)} title="Tasas oficiales BCV">
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.sheetContent}>
@@ -823,5 +908,37 @@ const createStyles = (colors: ThemeColors, isDark: boolean) => StyleSheet.create
     ...typography.buttonText,
     color: colors.onPrimary,
     fontSize: 14,
+  },
+  moreItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: 56,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: borderRadius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceContainerLow,
+    marginBottom: spacing.xs,
+  },
+  moreItemIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: borderRadius.md,
+    backgroundColor: colors.warnBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moreItemTitle: {
+    ...typography.bodyMd,
+    fontFamily: fonts.interSemiBold,
+    color: colors.onSurface,
+  },
+  moreItemDesc: {
+    ...typography.metadata,
+    color: colors.onSurfaceVariant,
+    fontSize: 11.5,
+    marginTop: 1,
   },
 });

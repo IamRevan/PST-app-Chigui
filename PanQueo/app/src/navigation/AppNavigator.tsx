@@ -21,6 +21,7 @@ import { NotificacionesScreen } from '../screens/notifications/NotificacionesScr
 // Phase B screens
 import { NuevoPedidoScreen } from '../screens/orders/NuevoPedidoScreen';
 import { DetallePedidoScreen } from '../screens/orders/DetallePedidoScreen';
+import { AgendaProduccionScreen } from '../screens/orders/AgendaProduccionScreen';
 import { AlertasVencimientoScreen } from '../screens/inventory/AlertasVencimientoScreen';
 import { HistorialClienteScreen } from '../screens/clients/HistorialClienteScreen';
 import { DetalleProductoScreen } from '../screens/inventory/DetalleProductoScreen';
@@ -58,6 +59,7 @@ const MainStack = () => (
     <MainNativeStack.Screen name="Notificaciones" component={NotificacionesScreen} />
     <MainNativeStack.Screen name="NuevoPedido" component={NuevoPedidoScreen} />
     <MainNativeStack.Screen name="DetallePedido" component={DetallePedidoScreen} />
+    <MainNativeStack.Screen name="AgendaProduccion" component={AgendaProduccionScreen} />
     <MainNativeStack.Screen name="AlertasVencimiento" component={AlertasVencimientoScreen} />
     <MainNativeStack.Screen name="HistorialCliente" component={HistorialClienteScreen} />
     <MainNativeStack.Screen name="DetalleProducto" component={DetalleProductoScreen} />

@@ -4,6 +4,7 @@ const mockPrisma = {
     findMany: jest.fn(),
     findUnique: jest.fn(),
     count: jest.fn(),
+    create: jest.fn(),
     update: jest.fn(),
   },
 };
@@ -21,10 +22,13 @@ jest.mock('../../../src/services/SessionService', () => ({
   revocarTodasLasSesiones: jest.fn().mockResolvedValue(undefined),
 }));
 
+const bcrypt = require('bcryptjs');
 const prisma = require('../../../src/config/prisma').default;
 const { registrarEvento } = require('../../../src/services/AuditService');
 const SessionService = require('../../../src/services/SessionService');
+const { authorize } = require('../../../src/middleware/auth');
 const AdminController = require('../../../src/controllers/AdminController');
+const adminRouter = require('../../../src/routes/admin');
 
 const crearUsuario = (extra = {}) => ({
   id_usuario: 3,
@@ -72,6 +76,148 @@ describe('AdminController', () => {
         status: 'success',
         data: [expect.objectContaining({ id: 3, rol: 'vendedor', activo: true })],
       });
+    });
+  });
+
+  describe('crearUsuario', () => {
+    test('crea un usuario verificado (201) con bcrypt 12 rounds y registra auditoría', async () => {
+      prisma.usuarios.findUnique.mockResolvedValue(null);
+      prisma.usuarios.create.mockImplementation(async ({ data }) =>
+        crearUsuario({
+          id_usuario: 42,
+          ...data,
+        })
+      );
+
+      req.body = {
+        nombre: 'María',
+        apellido: 'Gómez',
+        email: 'Maria.Gomez@PanQueo.test',
+        telefono: '04141234567',
+        password: 'ClaveSegura_Horno#2026!',
+        rol: 'cocinero',
+      };
+
+      await AdminController.crearUsuario(req, res);
+
+      expect(prisma.usuarios.findUnique).toHaveBeenCalledWith({
+        where: { email: 'maria.gomez@panqueo.test' },
+      });
+      expect(prisma.usuarios.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          nombre: 'María',
+          apellido: 'Gómez',
+          email: 'maria.gomez@panqueo.test',
+          telefono: '04141234567',
+          rol: 'cocinero',
+          activo: true,
+          email_verificado_at: expect.any(Date),
+          created_at: expect.any(Date),
+          updated_at: expect.any(Date),
+        }),
+      });
+
+      const hashGuardado = prisma.usuarios.create.mock.calls[0][0].data.password;
+      expect(hashGuardado).toMatch(/^\$2[aby]\$12\$/);
+      expect(await bcrypt.compare('ClaveSegura_Horno#2026!', hashGuardado)).toBe(true);
+
+      expect(registrarEvento).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id_usuario: 42,
+          email: 'maria.gomez@panqueo.test',
+          tipo: 'usuario_creado_admin',
+          exito: true,
+          detalle: { actor_id: 1, rol: 'cocinero', activo: true },
+        })
+      );
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        message: 'Usuario creado correctamente.',
+        data: {
+          user: expect.objectContaining({
+            id: 42,
+            email: 'maria.gomez@panqueo.test',
+            rol: 'cocinero',
+            activo: true,
+            email_verificado: true,
+          }),
+        },
+      });
+    });
+
+    test('rechaza email duplicado con 409 EMAIL_YA_REGISTRADO', async () => {
+      prisma.usuarios.findUnique.mockResolvedValue(crearUsuario({ email: 'duplicado@panqueo.test' }));
+      req.body = {
+        nombre: 'Luis',
+        apellido: 'Rojas',
+        email: 'duplicado@panqueo.test',
+        telefono: '04129998877',
+        password: 'ClaveSegura_Horno#2026!',
+        rol: 'vendedor',
+      };
+
+      await AdminController.crearUsuario(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'error', code: 'EMAIL_YA_REGISTRADO' })
+      );
+      expect(prisma.usuarios.create).not.toHaveBeenCalled();
+    });
+
+    test('rechaza password inválida por esquema (400 VALIDACION_ERROR) y por política (400)', async () => {
+      req.body = {
+        nombre: 'Luis',
+        apellido: 'Rojas',
+        email: 'luis@panqueo.test',
+        telefono: '04129998877',
+        password: 'corta',
+      };
+
+      await AdminController.crearUsuario(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'error', code: 'VALIDACION_ERROR' })
+      );
+      expect(prisma.usuarios.create).not.toHaveBeenCalled();
+
+      jest.clearAllMocks();
+      req.body = {
+        nombre: 'Luis',
+        apellido: 'Rojas',
+        email: 'luis.rojas@panqueo.test',
+        telefono: '04129998877',
+        password: 'luis_password_segura_99',
+      };
+
+      await AdminController.crearUsuario(req, res);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'error', code: 'PASSWORD_PERSONAL' })
+      );
+      expect(prisma.usuarios.create).not.toHaveBeenCalled();
+    });
+
+    test('bloquea rol no autorizado con 403 en el middleware de administración y expone POST /usuarios', () => {
+      const middleware = authorize('admin', 'desarrollador');
+      const next = jest.fn();
+      const vendedorReq = { usuario: { id_usuario: 7, rol: 'vendedor' } };
+
+      middleware(vendedorReq, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'error', code: 'NO_AUTORIZADO' })
+      );
+
+      const postUsuariosLayer = adminRouter.stack.find(
+        (layer) => layer.route?.path === '/usuarios' && layer.route?.methods?.post
+      );
+      expect(postUsuariosLayer).toBeDefined();
     });
   });
 

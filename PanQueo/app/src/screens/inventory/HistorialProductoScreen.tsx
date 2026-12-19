@@ -1,13 +1,20 @@
-import { useMemo } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { ArrowLeft, ArrowUp, ArrowDown } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+} from 'react-native';
+import { ArrowLeft, ArrowUp, ArrowDown, Calendar } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
 import { Card, Loading, ErrorMessage, Icon } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, tabularNums } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
-import { useIngredienteById, useMovimientosInventario } from '../../lib/hooks/useInventario';
+import { useIngredienteById, useInfiniteMovimientos } from '../../lib/hooks/useInventario';
 import { useCurrency } from '../../lib/currency';
-import { parseFechaLocal } from '../../lib/utils/constants';
+import { hoyLocalISO, parseFechaLocal } from '../../lib/utils/constants';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
@@ -38,6 +45,23 @@ export interface HistorialProductoScreenProps {
   route?: any;
 }
 
+const DATE_RANGES = [
+  { key: 'todos', label: 'Todos' },
+  { key: 'hoy', label: 'Hoy' },
+  { key: '7d', label: '7 días' },
+  { key: '30d', label: '30 días' },
+] as const;
+type DateRangeKey = (typeof DATE_RANGES)[number]['key'];
+
+const TIPO_FILTERS = [
+  { key: '', label: 'Todos los tipos' },
+  { key: 'compra', label: 'Compra' },
+  { key: 'consumo_pedido', label: 'Consumo' },
+  { key: 'ajuste', label: 'Ajuste' },
+  { key: 'reversa_cancelacion', label: 'Reversa' },
+  { key: 'merma_produccion', label: 'Merma' },
+] as const;
+
 export const HistorialProductoScreen = ({ navigation, route }: HistorialProductoScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
@@ -45,10 +69,33 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
   const ingredienteId = route?.params?.ingredienteId;
   const { format } = useCurrency();
 
+  const [dateRange, setDateRange] = useState<DateRangeKey>('todos');
+  const [tipoFilter, setTipoFilter] = useState<string>('');
+
+  const dateFilterParams = useMemo(() => {
+    const hoy = hoyLocalISO(0);
+    if (dateRange === 'hoy') return { fecha_desde: hoy, fecha_hasta: hoy };
+    if (dateRange === '7d') return { fecha_desde: hoyLocalISO(-7), fecha_hasta: hoy };
+    if (dateRange === '30d') return { fecha_desde: hoyLocalISO(-30), fecha_hasta: hoy };
+    return {};
+  }, [dateRange]);
+
   const { data: ingrediente, loading, error } = useIngredienteById(ingredienteId);
-  const { data: movData, loading: loadingMovs } = useMovimientosInventario(ingredienteId);
-  const movimientos: MovimientoHistorialItem[] = Array.isArray(movData?.movimientos)
-    ? movData.movimientos
+  const {
+    movimientos: rawMovimientos,
+    total: totalMovimientos,
+    loading: loadingMovs,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+  } = useInfiniteMovimientos({
+    id_ingrediente: ingredienteId ? Number(ingredienteId) : undefined,
+    ...dateFilterParams,
+    tipo: tipoFilter || undefined,
+    limit: 20,
+  });
+  const movimientos: MovimientoHistorialItem[] = Array.isArray(rawMovimientos)
+    ? rawMovimientos
     : [];
 
   if (!ingredienteId) {
@@ -190,51 +237,132 @@ export const HistorialProductoScreen = ({ navigation, route }: HistorialProducto
           );
         })}
 
-        <Text style={styles.sectionTitle}>Bitácora de Movimientos</Text>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>Bitácora de Movimientos</Text>
+          {totalMovimientos > 0 ? (
+            <Text style={styles.sectionCount}>
+              {movimientos.length} / {totalMovimientos}
+            </Text>
+          ) : null}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterPillsRow}
+        >
+          {DATE_RANGES.map((r) => {
+            const active = dateRange === r.key;
+            return (
+              <TouchableOpacity
+                key={r.key}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                onPress={() => setDateRange(r.key)}
+                activeOpacity={0.75}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Icon
+                  icon={Calendar}
+                  size={13}
+                  color={active ? colors.onPrimaryContainer : colors.onSurfaceVariant}
+                />
+                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                  {r.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filterPillsRow}
+        >
+          {TIPO_FILTERS.map((t) => {
+            const active = tipoFilter === t.key;
+            return (
+              <TouchableOpacity
+                key={t.key || 'all'}
+                style={[styles.filterPill, active && styles.filterPillActive]}
+                onPress={() => setTipoFilter(t.key)}
+                activeOpacity={0.75}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+              >
+                <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
         {loadingMovs ? (
           <Text style={styles.emptyText}>Cargando movimientos...</Text>
         ) : movimientos.length === 0 ? (
-          <Text style={styles.emptyText}>No hay movimientos registrados para este insumo.</Text>
+          <Text style={styles.emptyText}>No hay movimientos registrados para este filtro.</Text>
         ) : (
-          movimientos.map((m, idx) => {
-            const delta = parseFloat(String(m.cantidad_delta || 0));
-            const esPositivo = delta >= 0;
-            const deltaLabel = `${esPositivo ? '+' : ''}${delta} ${unit}`.trim();
-            const usuarioNombre = m.Usuario?.nombre || m.Usuario?.correo || 'Sistema';
-            const fechaMov = m.created_at ? String(m.created_at).slice(0, 16).replace('T', ' ') : '—';
-            return (
-              <Card key={m.id_movimiento || idx} variant="border" style={styles.movCard}>
-                <View style={styles.movHeader}>
-                  <View style={styles.bitTipoRow}>
-                    <Icon
-                      icon={esPositivo ? ArrowUp : ArrowDown}
-                      size={16}
-                      color={esPositivo ? colors.tertiary : colors.error}
-                    />
-                    <Text style={styles.bitTipoText}>{m.tipo || 'MOVIMIENTO'}</Text>
+          <>
+            {movimientos.map((m, idx) => {
+              const delta = parseFloat(String(m.cantidad_delta || 0));
+              const esPositivo = delta >= 0;
+              const deltaLabel = `${esPositivo ? '+' : ''}${delta} ${unit}`.trim();
+              const usuarioNombre = m.Usuario?.nombre || m.Usuario?.correo || 'Sistema';
+              const fechaMov = m.created_at ? String(m.created_at).slice(0, 16).replace('T', ' ') : '—';
+              return (
+                <Card key={m.id_movimiento || idx} variant="border" style={styles.movCard}>
+                  <View style={styles.movHeader}>
+                    <View style={styles.bitTipoRow}>
+                      <Icon
+                        icon={esPositivo ? ArrowUp : ArrowDown}
+                        size={16}
+                        color={esPositivo ? colors.tertiary : colors.error}
+                      />
+                      <Text style={styles.bitTipoText}>{m.tipo || 'MOVIMIENTO'}</Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.bitDelta,
+                        { color: esPositivo ? colors.tertiary : colors.error },
+                      ]}
+                    >
+                      {deltaLabel}
+                    </Text>
                   </View>
-                  <Text
-                    style={[
-                      styles.bitDelta,
-                      { color: esPositivo ? colors.tertiary : colors.error },
-                    ]}
-                  >
-                    {deltaLabel}
-                  </Text>
-                </View>
-                {m.motivo ? <Text style={styles.movFrom}>{m.motivo}</Text> : null}
-                <View style={styles.movFooter}>
-                  <Text style={styles.movDate}>
-                    {usuarioNombre}
-                    {m.stock_resultante !== undefined && m.stock_resultante !== null
-                      ? ` · Stock: ${parseFloat(String(m.stock_resultante))} ${unit}`
-                      : ''}
-                  </Text>
-                  <Text style={styles.movUser}>{fechaMov}</Text>
-                </View>
-              </Card>
-            );
-          })
+                  {m.motivo ? <Text style={styles.movFrom}>{m.motivo}</Text> : null}
+                  <View style={styles.movFooter}>
+                    <Text style={styles.movDate}>
+                      {usuarioNombre}
+                      {m.stock_resultante !== undefined && m.stock_resultante !== null
+                        ? ` · Stock: ${parseFloat(String(m.stock_resultante))} ${unit}`
+                        : ''}
+                    </Text>
+                    <Text style={styles.movUser}>{fechaMov}</Text>
+                  </View>
+                </Card>
+              );
+            })}
+
+            {hasNextPage ? (
+              <TouchableOpacity
+                style={[styles.loadMoreBtn, isFetchingNextPage && { opacity: 0.65 }]}
+                onPress={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                activeOpacity={0.75}
+                accessibilityRole="button"
+                accessibilityLabel="Cargar más movimientos"
+              >
+                {isFetchingNextPage ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : null}
+                <Text style={styles.loadMoreText}>
+                  {isFetchingNextPage ? 'Cargando más...' : 'Cargar más'}
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+          </>
         )}
       </ScrollView>
     </ScreenWrapper>
@@ -329,4 +457,64 @@ const createStyles = (colors: ThemeColors, _isDark: boolean) =>
     bitTipoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.base },
     bitTipoText: { ...typography.labelBold, color: colors.onSurface, fontSize: 12 },
     bitDelta: { ...typography.labelBold, ...tabularNums, fontSize: 13 },
+    sectionHeaderRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: spacing.xs,
+    },
+    sectionCount: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 12,
+    },
+    filterPillsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    filterPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 14,
+      borderRadius: borderRadius.full,
+      backgroundColor: colors.surfaceContainerLow,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    filterPillActive: {
+      backgroundColor: colors.primaryContainer,
+      borderColor: colors.primaryContainer,
+    },
+    filterPillText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interSemiBold,
+      color: colors.onSurfaceVariant,
+      fontSize: 12.5,
+    },
+    filterPillTextActive: {
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+    },
+    loadMoreBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      minHeight: 44,
+      paddingHorizontal: 16,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    loadMoreText: {
+      ...typography.labelBold,
+      color: colors.primary,
+      fontSize: 13,
+    },
   });

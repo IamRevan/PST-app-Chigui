@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { registerRootComponent } from 'expo';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -16,11 +17,36 @@ import {
 } from '@expo-google-fonts/inter';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './src/lib/queryClient';
+import {
+  startOfflineQueueSync,
+  subscribeOfflineQueueEvents,
+} from './src/lib/offlineQueue';
 import { AuthProvider } from './src/auth/AuthContext';
 import { CurrencyProvider } from './src/lib/currency';
 import { ThemeProvider, useTheme } from './src/lib/theme/ThemeContext';
-import { ToastProvider } from './src/components/ui/Toast';
+import { ToastProvider, useToast } from './src/components/ui/Toast';
 import { AppNavigator } from './src/navigation/AppNavigator';
+
+function OfflineQueueBridge() {
+  const { showToast } = useToast();
+
+  useEffect(() => {
+    const stopSync = startOfflineQueueSync();
+    const unsubEvents = subscribeOfflineQueueEvents((event) => {
+      if (event.type === 'synced') {
+        showToast(event.message, 'success');
+      } else if (event.type === 'sync_error') {
+        showToast(event.message, 'error');
+      }
+    });
+    return () => {
+      unsubEvents();
+      stopSync();
+    };
+  }, [showToast]);
+
+  return null;
+}
 
 function AppContent() {
   const { isDark, colors, navigationTheme } = useTheme();
@@ -30,6 +56,7 @@ function AppContent() {
       <SafeAreaProvider style={{ flex: 1, backgroundColor: colors.background }}>
         <StatusBar style={isDark ? 'light' : 'dark'} />
         <ToastProvider>
+          <OfflineQueueBridge />
           <AuthProvider>
             <CurrencyProvider>
               <AppNavigator theme={navigationTheme} />

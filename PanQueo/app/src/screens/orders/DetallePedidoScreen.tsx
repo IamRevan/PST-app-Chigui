@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -27,6 +28,7 @@ import {
   CheckCheck,
   CheckCircle2,
   MessageCircle,
+  FileText,
   User,
   Phone,
   Banknote,
@@ -51,6 +53,7 @@ import {
 } from '../../lib/hooks/usePedidos';
 import { useCurrency } from '../../lib/currency';
 import { useAuth } from '../../auth';
+import { sharePedidoReceiptPdf } from '../../lib/pdf/orderPdf';
 
 type ThemeColors = ReturnType<typeof useTheme>['colors'];
 
@@ -169,10 +172,11 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
   const cambiarEstadoMutation = useCambiarEstadoPedidoMutation();
   const registrarPagoMutation = useRegistrarPagoPedidoMutation();
   const cancelarPedidoMutation = useCancelarPedidoMutation();
-  const { formatDual } = useCurrency();
+  const { formatDual, tasa, tasaTrabajo } = useCurrency();
   const { user } = useAuth();
 
   const [saving, setSaving] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [stockError, setStockError] = useState<StockErrorInfo | null>(null);
 
   const [showAbonoModal, setShowAbonoModal] = useState(false);
@@ -314,17 +318,24 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
   const handlePasarEstado = async (targetEstado: string) => {
     setSaving(true);
     try {
-      await cambiarEstadoMutation.mutateAsync({
+      const result = await cambiarEstadoMutation.mutateAsync({
         pedidoId,
         payload: { estado_entrega: targetEstado },
       });
-      await refetch();
-      showToast(
-        targetEstado === 'En Cocina'
-          ? 'Pedido en cocina. Inventario descontado con FIFO/FEFO.'
-          : `Pedido avanzado a "${targetEstado}".`,
-        'success',
-      );
+      if (result?.queuedOffline) {
+        showToast(
+          `Sin conexión: cambio a "${targetEstado}" guardado en cola offline.`,
+          'info',
+        );
+      } else {
+        await refetch();
+        showToast(
+          targetEstado === 'En Cocina'
+            ? 'Pedido en cocina. Inventario descontado con FIFO/FEFO.'
+            : `Pedido avanzado a "${targetEstado}".`,
+          'success',
+        );
+      }
     } catch (err) {
       const message = getErrorMessage(err, 'Error al actualizar el estado');
       if (message.includes('Stock insuficiente')) {
@@ -340,15 +351,22 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
   const handleMarcarPagado = async () => {
     setSaving(true);
     try {
-      await cambiarEstadoMutation.mutateAsync({
+      const result = await cambiarEstadoMutation.mutateAsync({
         pedidoId,
         payload: {
           estado_pago: 'Pagado',
           monto_abonado: total,
         },
       });
-      await Promise.all([refetch(), refetchPagos()]);
-      showToast('Pedido marcado como totalmente Pagado.', 'success');
+      if (result?.queuedOffline) {
+        showToast(
+          'Sin conexión: estado Pagado guardado en cola offline para sincronizar.',
+          'info',
+        );
+      } else {
+        await Promise.all([refetch(), refetchPagos()]);
+        showToast('Pedido marcado como totalmente Pagado.', 'success');
+      }
     } catch (err) {
       showToast(getErrorMessage(err, 'No se pudo actualizar el pago'), 'error');
     } finally {
@@ -372,7 +390,7 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
     try {
       const montoNum = Number(data.monto);
       const monedaPago = (data.moneda as MonedaPago) || 'USD';
-      await registrarPagoMutation.mutateAsync({
+      const result = await registrarPagoMutation.mutateAsync({
         pedidoId,
         payload: {
           monto: montoNum,
@@ -383,17 +401,48 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
         },
       });
       setShowAbonoModal(false);
-      await Promise.all([refetch(), refetchPagos()]);
-      showToast(
-        `Abono registrado: ${formatMontoMoneda(montoNum, monedaPago)} (${data.metodo_pago}).`,
-        'success',
-      );
+      if (result?.queuedOffline) {
+        showToast(
+          `Sin conexión: abono de ${formatMontoMoneda(montoNum, monedaPago)} guardado en cola offline.`,
+          'info',
+        );
+      } else {
+        await Promise.all([refetch(), refetchPagos()]);
+        showToast(
+          `Abono registrado: ${formatMontoMoneda(montoNum, monedaPago)} (${data.metodo_pago}).`,
+          'success',
+        );
+      }
     } catch (err) {
       showToast(getErrorMessage(err, 'Error al guardar el pago'), 'error');
     } finally {
       setSaving(false);
     }
   });
+
+  const handleReciboPdf = async () => {
+    setExportingPdf(true);
+    try {
+      const nombreCliente = `${pedido.Cliente?.nombre || 'Cliente General'} ${pedido.Cliente?.apellido || ''}`.trim();
+      const pedidoParaPdf = {
+        ...pedido,
+        total_venta: total,
+        monto_abonado: abonado,
+        Cliente: pedido.Cliente
+          ? { ...pedido.Cliente, nombre: nombreCliente }
+          : { nombre: nombreCliente },
+      };
+      const pagosParaPdf = pagos.map((p) => ({
+        ...p,
+        monto: p.monto_original ?? p.monto_usd,
+      }));
+      await sharePedidoReceiptPdf(pedidoParaPdf, pagosParaPdf, tasaTrabajo ?? tasa);
+    } catch (err) {
+      showToast(getErrorMessage(err, 'No se pudo generar el recibo PDF'), 'error');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   const handleReciboWhatsApp = async () => {
     const clienteNombre = `${pedido.Cliente?.nombre || 'Cliente General'} ${pedido.Cliente?.apellido || ''}`.trim();
@@ -646,6 +695,22 @@ export const DetallePedidoScreen = ({ route, navigation }: ScreenProps) => {
           >
             <Icon icon={MessageCircle} size={18} color={colors.tertiary} />
             <Text style={styles.quickActionWaText}>Recibo WhatsApp</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.quickActionBtn, styles.quickActionPdf, exportingPdf && { opacity: 0.6 }]}
+            onPress={handleReciboPdf}
+            disabled={exportingPdf}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Generar Recibo PDF"
+          >
+            {exportingPdf ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Icon icon={FileText} size={18} color={colors.primary} />
+            )}
+            <Text style={styles.quickActionPdfText}>Recibo PDF</Text>
           </TouchableOpacity>
 
           {puedeCancelar ? (
@@ -1211,6 +1276,16 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
     quickActionWaText: {
       ...typography.buttonText,
       color: colors.tertiary,
+      fontSize: 13,
+    },
+    quickActionPdf: {
+      backgroundColor: colors.surfaceContainerLowest,
+      borderWidth: 1,
+      borderColor: colors.borderWarm,
+    },
+    quickActionPdfText: {
+      ...typography.buttonText,
+      color: colors.primary,
       fontSize: 13,
     },
     quickActionCancel: {

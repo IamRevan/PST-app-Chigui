@@ -11,9 +11,12 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { Lock, ArrowLeft, AlertCircle, CheckCircle2, Ban } from 'lucide-react-native';
+import { useForm, type Resolver } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { usuarioCreateSchema, type UsuarioCreateInput } from '@panqueo/shared';
+import { Lock, ArrowLeft, AlertCircle, CheckCircle2, Ban, Plus } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Card, Icon } from '../../components/ui';
+import { Button, Card, FormInput, Icon, Sheet, useToast } from '../../components/ui';
 import { useAuth } from '../../auth/AuthContext';
 import apiClient from '../../lib/api/client';
 import { ENDPOINTS } from '../../lib/api/endpoints';
@@ -83,6 +86,7 @@ const confirmar = ({
 export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { showToast } = useToast();
 
   const { user } = useAuth();
   const [cargando, setCargando] = useState<boolean>(true);
@@ -90,6 +94,22 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [usuarios, setUsuarios] = useState<UsuarioAdminItem[]>([]);
   const [aviso, setAviso] = useState<AvisoUsuarios | null>(null);
+  const [showCrearSheet, setShowCrearSheet] = useState<boolean>(false);
+  const [creando, setCreando] = useState<boolean>(false);
+
+  const crearForm = useForm<UsuarioCreateInput>({
+    resolver: zodResolver(usuarioCreateSchema) as Resolver<UsuarioCreateInput>,
+    defaultValues: {
+      nombre: '',
+      apellido: '',
+      email: '',
+      telefono: '',
+      password: '',
+      rol: 'vendedor',
+      activo: true,
+    },
+  });
+  const rolNuevo = (crearForm.watch('rol') || 'vendedor') as RolUsuario;
 
   const esGestor = Boolean(
     user && (user.rol === 'admin' || user.rol === 'desarrollador'),
@@ -168,6 +188,48 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
     }
   };
 
+  const abrirCrearSheet = () => {
+    crearForm.reset({
+      nombre: '',
+      apellido: '',
+      email: '',
+      telefono: '',
+      password: '',
+      rol: 'vendedor',
+      activo: true,
+    });
+    setShowCrearSheet(true);
+  };
+
+  const handleCrearUsuario = crearForm.handleSubmit(async (data) => {
+    setCreando(true);
+    setAviso(null);
+    try {
+      await apiClient.post(ENDPOINTS.ADMIN_USUARIOS, {
+        nombre: data.nombre.trim(),
+        apellido: data.apellido.trim(),
+        email: data.email.trim().toLowerCase(),
+        telefono: data.telefono.trim(),
+        password: data.password,
+        rol: data.rol || 'vendedor',
+        activo: true,
+      });
+      setShowCrearSheet(false);
+      crearForm.reset();
+      showToast(`Usuario ${data.nombre.trim()} creado correctamente.`, 'success');
+      avisar('ok', `Usuario ${data.nombre.trim()} creado correctamente.`);
+      await cargarUsuarios();
+    } catch (error: any) {
+      const message =
+        error?.response?.data?.message ||
+        error?.message ||
+        'No se pudo crear el usuario.';
+      showToast(message, 'error');
+    } finally {
+      setCreando(false);
+    }
+  });
+
   if (!esGestor) {
     return (
       <ScreenWrapper>
@@ -211,6 +273,18 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
               Asigna roles y activa o desactiva cuentas de inmediato
             </Text>
           </View>
+          {esGestor ? (
+            <TouchableOpacity
+              onPress={abrirCrearSheet}
+              style={styles.newUserBtn}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Nuevo Usuario"
+            >
+              <Icon icon={Plus} size={16} color={colors.onPrimaryContainer} />
+              <Text style={styles.newUserBtnText}>Nuevo Usuario</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         {aviso && (
@@ -338,6 +412,96 @@ export const UsuariosScreen = ({ navigation }: UsuariosScreenProps) => {
           })
         )}
       </ScrollView>
+
+      <Sheet
+        visible={showCrearSheet}
+        onClose={() => !creando && setShowCrearSheet(false)}
+        title="Nuevo usuario"
+        subtitle="Registra una cuenta y asigna su rol operativo"
+        scrollable
+      >
+        <View>
+          <FormInput
+            control={crearForm.control}
+            name="nombre"
+            label="Nombre"
+            placeholder="Ej. María"
+            autoCapitalize="words"
+          />
+          <FormInput
+            control={crearForm.control}
+            name="apellido"
+            label="Apellido"
+            placeholder="Ej. González"
+            autoCapitalize="words"
+          />
+          <FormInput
+            control={crearForm.control}
+            name="email"
+            label="Correo electrónico"
+            placeholder="usuario@panqueo.com"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <FormInput
+            control={crearForm.control}
+            name="telefono"
+            label="Teléfono"
+            placeholder="Ej. 0414-1234567"
+            keyboardType="phone-pad"
+          />
+          <FormInput
+            control={crearForm.control}
+            name="password"
+            label="Contraseña inicial (mín. 12 caracteres)"
+            placeholder="Mínimo 12 caracteres"
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <Text style={styles.sheetRoleLabel}>Rol asignado</Text>
+          <View style={styles.sheetPillsRow}>
+            {ROLES.map((rol) => {
+              const activo = rolNuevo === rol;
+              return (
+                <TouchableOpacity
+                  key={rol}
+                  disabled={creando}
+                  onPress={() => crearForm.setValue('rol', rol)}
+                  style={[styles.pill, activo && styles.pillActiva]}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: activo }}
+                >
+                  <Text style={[styles.pillText, activo && styles.pillTextActiva]}>
+                    {ETIQUETAS_ROL[rol]}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+
+          <View style={styles.sheetActions}>
+            <Button
+              title="Cancelar"
+              variant="outline"
+              onPress={() => setShowCrearSheet(false)}
+              disabled={creando}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Crear usuario"
+              variant="primary"
+              onPress={handleCrearUsuario}
+              loading={creando}
+              disabled={creando}
+              style={{ flex: 1 }}
+            />
+          </View>
+        </View>
+      </Sheet>
     </ScreenWrapper>
   );
 };
@@ -348,6 +512,21 @@ const createStyles = (colors: ThemeColors, _isDark: boolean) =>
     content: { padding: spacing.gutter, paddingBottom: 100, gap: spacing.sm },
     headerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     headerTextWrap: { flex: 1 },
+    newUserBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 6,
+      minHeight: 44,
+      paddingHorizontal: 12,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.primaryContainer,
+    },
+    newUserBtnText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 12.5,
+    },
     backBtn: {
       width: 44,
       height: 44,
@@ -437,4 +616,20 @@ const createStyles = (colors: ThemeColors, _isDark: boolean) =>
       backgroundColor: colors.primaryContainer,
     },
     estadoBtnText: { ...typography.buttonText, fontSize: 13 },
+    sheetRoleLabel: {
+      ...typography.labelBold,
+      color: colors.onSurface,
+      marginBottom: 8,
+    },
+    sheetPillsRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: spacing.base,
+      marginBottom: spacing.md,
+    },
+    sheetActions: {
+      flexDirection: 'row',
+      gap: 10,
+      marginTop: spacing.sm,
+    },
   });

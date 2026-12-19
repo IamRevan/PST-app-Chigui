@@ -9,7 +9,13 @@ import {
   type IngredienteUpdateInput,
   type LoteCreateInput,
 } from '@panqueo/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import {
   Search,
   Plus,
@@ -18,6 +24,8 @@ import {
   Eye,
   Clock,
   CheckCircle2,
+  History,
+  X,
 } from 'lucide-react';
 import { apiFetch, ApiError, fechaLocalYMD } from '../lib/api';
 import type { AlertasResponse, Ingrediente, MovimientoInventario } from '../lib/types';
@@ -33,6 +41,25 @@ import { EmptyState, ErrorState, LoadingCards, StatusBadge, type BadgeTone } fro
 import { type ExportTablePayload } from '../lib/export';
 
 type InventoryFilter = 'all' | 'low' | 'out' | 'expiring';
+type InventoryTab = 'stock' | 'movimientos';
+
+interface MovimientosPaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+}
+
+type MovimientoWithIngrediente = MovimientoInventario & {
+  id_ingrediente?: number;
+  Ingrediente?: { nombre_ing?: string; unidad_medida?: string } | null;
+};
+
+interface MovimientosPageData {
+  movimientos: MovimientoWithIngrediente[];
+  pagination: MovimientosPaginationMeta;
+}
 
 const MOV_META: Record<string, { label: string; tone: BadgeTone }> = {
   compra: { label: 'Compra', tone: 'ok' },
@@ -48,10 +75,17 @@ export function InventoryPage() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<InventoryTab>('stock');
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<InventoryFilter>('all');
   const [selectedIngId, setSelectedIngId] = useState<number | null>(null);
   const [adjustInputs, setAdjustInputs] = useState<Record<number, string>>({});
+
+  // Movimientos / Bitácora filters
+  const [movFechaDesde, setMovFechaDesde] = useState('');
+  const [movFechaHasta, setMovFechaHasta] = useState('');
+  const [movTipo, setMovTipo] = useState('');
+  const [movIngredienteId, setMovIngredienteId] = useState('');
 
   // Modals
   const [lotModalOpen, setLotModalOpen] = useState(false);
@@ -123,6 +157,50 @@ export function InventoryPage() {
     },
   });
 
+  const movimientosQuery = useInfiniteQuery<
+    MovimientosPageData,
+    Error,
+    InfiniteData<MovimientosPageData, number>,
+    readonly [
+      'inventario-movimientos',
+      { movFechaDesde: string; movFechaHasta: string; movTipo: string; movIngredienteId: string },
+    ],
+    number
+  >({
+    queryKey: [
+      'inventario-movimientos',
+      { movFechaDesde, movFechaHasta, movTipo, movIngredienteId },
+    ],
+    enabled: activeTab === 'movimientos',
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({
+        page: String(pageParam),
+        limit: '20',
+      });
+      if (movFechaDesde) params.set('fecha_desde', movFechaDesde);
+      if (movFechaHasta) params.set('fecha_hasta', movFechaHasta);
+      if (movTipo) params.set('tipo', movTipo);
+      if (movIngredienteId) params.set('id_ingrediente', movIngredienteId);
+      const res = await apiFetch<{
+        movimientos?: MovimientoWithIngrediente[];
+        pagination?: MovimientosPaginationMeta;
+      }>(`/inventario/movimientos?${params.toString()}`);
+      const movimientos = res.data?.movimientos ?? [];
+      const total = res.data?.pagination?.total ?? movimientos.length;
+      const limit = res.data?.pagination?.limit ?? 20;
+      const page = res.data?.pagination?.page ?? pageParam;
+      const totalPages = res.data?.pagination?.totalPages ?? Math.max(1, Math.ceil(total / limit));
+      const hasMore = res.data?.pagination?.hasMore ?? page < totalPages;
+      return {
+        movimientos,
+        pagination: { page, limit, total, totalPages, hasMore },
+      };
+    },
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasMore ? lastPage.pagination.page + 1 : undefined,
+  });
+
   const adjustMutation = useMutation({
     mutationFn: async ({ idLote, nuevaCantidad }: { idLote: number; nuevaCantidad: number }) => {
       return apiFetch<{ anomalia?: { mensaje?: string } }>('/inventario/ajuste', {
@@ -145,6 +223,7 @@ export function InventoryPage() {
       void queryClient.invalidateQueries({ queryKey: ['ingrediente-detalle', selectedIngId] });
       void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       void queryClient.invalidateQueries({ queryKey: ['alertas'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventario-movimientos'] });
     },
     onError: (err) => {
       showToast(err instanceof ApiError ? err.message : 'Error al ajustar el lote', 'error');
@@ -178,6 +257,7 @@ export function InventoryPage() {
       });
       void queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
       void queryClient.invalidateQueries({ queryKey: ['alertas'] });
+      void queryClient.invalidateQueries({ queryKey: ['inventario-movimientos'] });
       if (selectedIngId) {
         void queryClient.invalidateQueries({ queryKey: ['ingrediente-detalle', selectedIngId] });
       }
@@ -314,6 +394,13 @@ export function InventoryPage() {
   const detailLotes = detailIng?.LoteIngredientes ?? [];
   const detailMovs = detailQuery.data?.movimientos ?? [];
 
+  const allMovimientos = useMemo(
+    () => movimientosQuery.data?.pages.flatMap((page) => page.movimientos) ?? [],
+    [movimientosQuery.data],
+  );
+  const totalMovimientos =
+    movimientosQuery.data?.pages[0]?.pagination.total ?? allMovimientos.length;
+
   const buildInventoryExportPayload = (): ExportTablePayload => ({
     title: 'Inventario de Ingredientes',
     subtitle: `Filtro: ${filter} · ${filteredItems.length} ingrediente(s)`,
@@ -347,6 +434,44 @@ export function InventoryPage() {
 
   return (
     <div className="space-y-4 pq-enter">
+      {/* Tabs Stock vs Movimientos / Bitácora */}
+      <div
+        className="inline-flex rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] p-1"
+        role="tablist"
+        aria-label="Secciones de inventario"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'stock'}
+          onClick={() => setActiveTab('stock')}
+          className={`h-9 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+            activeTab === 'stock'
+              ? 'bg-[#ffc107] text-[#261a00]'
+              : 'text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)]'
+          }`}
+        >
+          <Boxes className="w-3.5 h-3.5" aria-hidden="true" />
+          Ingredientes y Stock
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'movimientos'}
+          onClick={() => setActiveTab('movimientos')}
+          className={`h-9 px-4 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition ${
+            activeTab === 'movimientos'
+              ? 'bg-[#ffc107] text-[#261a00]'
+              : 'text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)]'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" aria-hidden="true" />
+          Movimientos / Bitácora
+        </button>
+      </div>
+
+      {activeTab === 'stock' ? (
+        <>
       {/* Toolbar */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1">
@@ -507,6 +632,210 @@ export function InventoryPage() {
               </div>
             );
           })}
+        </div>
+      )}
+        </>
+      ) : (
+        /* Movimientos / Bitácora */
+        <div className="space-y-4">
+          {/* Filtros de movimientos */}
+          <div className="pq-card rounded-2xl p-4 flex flex-wrap items-end gap-3">
+            <div>
+              <label
+                htmlFor="mov-fecha-desde"
+                className="block text-[11px] font-bold uppercase text-[var(--pq-on-surface-muted)] mb-1"
+              >
+                Desde
+              </label>
+              <input
+                id="mov-fecha-desde"
+                type="date"
+                value={movFechaDesde}
+                onChange={(e) => setMovFechaDesde(e.target.value)}
+                className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="mov-fecha-hasta"
+                className="block text-[11px] font-bold uppercase text-[var(--pq-on-surface-muted)] mb-1"
+              >
+                Hasta
+              </label>
+              <input
+                id="mov-fecha-hasta"
+                type="date"
+                value={movFechaHasta}
+                onChange={(e) => setMovFechaHasta(e.target.value)}
+                className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="mov-tipo"
+                className="block text-[11px] font-bold uppercase text-[var(--pq-on-surface-muted)] mb-1"
+              >
+                Tipo
+              </label>
+              <select
+                id="mov-tipo"
+                value={movTipo}
+                onChange={(e) => setMovTipo(e.target.value)}
+                className="h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs"
+              >
+                <option value="">Todos los tipos</option>
+                <option value="compra">Compra</option>
+                <option value="consumo_pedido">Consumo pedido</option>
+                <option value="ajuste_manual">Ajuste manual</option>
+                <option value="reversa_cancelacion">Reversa cancelación</option>
+                <option value="merma_produccion">Merma producción</option>
+              </select>
+            </div>
+            <div>
+              <label
+                htmlFor="mov-ing"
+                className="block text-[11px] font-bold uppercase text-[var(--pq-on-surface-muted)] mb-1"
+              >
+                Ingrediente
+              </label>
+              <select
+                id="mov-ing"
+                value={movIngredienteId}
+                onChange={(e) => setMovIngredienteId(e.target.value)}
+                className="h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] px-3 text-xs max-w-[200px]"
+              >
+                <option value="">Todos</option>
+                {(ingredientesQuery.data ?? []).map((ing) => (
+                  <option key={ing.id_ingrediente} value={ing.id_ingrediente}>
+                    {ing.nombre_ing}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {(movFechaDesde || movFechaHasta || movTipo || movIngredienteId) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMovFechaDesde('');
+                  setMovFechaHasta('');
+                  setMovTipo('');
+                  setMovIngredienteId('');
+                }}
+                className="h-9 px-3 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] text-xs font-semibold text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)] inline-flex items-center gap-1 transition"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                Limpiar
+              </button>
+            )}
+            {!movimientosQuery.isLoading && !movimientosQuery.isError && (
+              <span className="pq-num text-xs text-[var(--pq-on-surface-muted)] sm:ml-auto self-center">
+                Mostrando {allMovimientos.length} de {totalMovimientos}
+              </span>
+            )}
+          </div>
+
+          {/* Lista de movimientos */}
+          {movimientosQuery.isLoading ? (
+            <LoadingCards count={4} />
+          ) : movimientosQuery.isError ? (
+            <ErrorState
+              message="No se pudo cargar la bitácora de movimientos."
+              onRetry={() => void movimientosQuery.refetch()}
+            />
+          ) : allMovimientos.length === 0 ? (
+            <EmptyState
+              icon={History}
+              title="Sin movimientos en este rango"
+              message="No se encontraron movimientos de inventario con los filtros seleccionados."
+            />
+          ) : (
+            <>
+              <div className="pq-card rounded-2xl overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="pq-num w-full text-xs">
+                    <thead className="bg-[var(--pq-surface-1)] border-b border-[var(--pq-border)] text-[var(--pq-on-surface-muted)]">
+                      <tr>
+                        <th className="px-4 py-2.5 text-left">Fecha</th>
+                        <th className="px-4 py-2.5 text-left">Ingrediente</th>
+                        <th className="px-4 py-2.5 text-left">Tipo</th>
+                        <th className="px-4 py-2.5 text-right">Delta</th>
+                        <th className="px-4 py-2.5 text-right">Stock Final</th>
+                        <th className="px-4 py-2.5 text-left">Motivo / Usuario</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--pq-border)]">
+                      {allMovimientos.map((m, idx) => {
+                        const meta = MOV_META[m.tipo] ?? {
+                          label: m.tipo,
+                          tone: 'info' as BadgeTone,
+                        };
+                        const delta = parseFloat(String(m.cantidad_delta || 0));
+                        const fecha = String(m.created_at || m.createdAt || '')
+                          .slice(0, 16)
+                          .replace('T', ' ');
+                        const ingName = m.Ingrediente?.nombre_ing || (m.id_ingrediente ? `Ingrediente #${m.id_ingrediente}` : '—');
+                        const unidad = m.Ingrediente?.unidad_medida || '';
+                        const usr = m.Usuario
+                          ? `${m.Usuario.nombre || ''} ${m.Usuario.apellido || ''}`.trim()
+                          : '';
+                        return (
+                          <tr key={m.id_movimiento ?? idx} className="hover:bg-[var(--pq-surface-1)]/60">
+                            <td className="px-4 py-2.5 whitespace-nowrap text-[var(--pq-on-surface-muted)]">
+                              {fecha || '—'}
+                            </td>
+                            <td className="px-4 py-2.5 font-semibold text-[var(--pq-on-surface)]">
+                              {ingName}
+                            </td>
+                            <td className="px-4 py-2.5 whitespace-nowrap">
+                              <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
+                            </td>
+                            <td
+                              className={`px-4 py-2.5 text-right font-bold whitespace-nowrap ${
+                                delta >= 0
+                                  ? 'text-[var(--pq-success-text)]'
+                                  : 'text-[var(--pq-danger-text)]'
+                              }`}
+                            >
+                              {delta > 0 ? '+' : ''}
+                              {delta} {unidad}
+                            </td>
+                            <td className="px-4 py-2.5 text-right whitespace-nowrap text-[var(--pq-on-surface)]">
+                              {m.stock_resultante != null
+                                ? `${parseFloat(String(m.stock_resultante))} ${unidad}`
+                                : '—'}
+                            </td>
+                            <td className="px-4 py-2.5 text-[var(--pq-on-surface-muted)] max-w-xs truncate">
+                              {m.motivo || '—'}
+                              {usr ? ` · ${usr}` : ''}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Paginación infinita */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-1">
+                <span className="pq-num text-xs text-[var(--pq-on-surface-muted)]">
+                  Mostrando {allMovimientos.length} de {totalMovimientos}
+                </span>
+                {movimientosQuery.hasNextPage && (
+                  <button
+                    type="button"
+                    disabled={movimientosQuery.isFetchingNextPage}
+                    onClick={() => void movimientosQuery.fetchNextPage()}
+                    className="h-10 px-5 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] hover:border-[#ffc107] hover:text-[var(--pq-accent-text)] text-xs font-bold transition disabled:opacity-60"
+                  >
+                    {movimientosQuery.isFetchingNextPage
+                      ? 'Cargando...'
+                      : 'Cargar más movimientos'}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
         </div>
       )}
 

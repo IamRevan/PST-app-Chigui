@@ -1,9 +1,44 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    VitePWA({
+      registerType: 'autoUpdate',
+      manifest: {
+        name: 'PanQueo — Gestión de Repostería',
+        short_name: 'PanQueo',
+        description: 'Gestión de pedidos, inventario FEFO y finanzas para repostería.',
+        lang: 'es',
+        start_url: '/',
+        display: 'standalone',
+        theme_color: '#ffc107',
+        background_color: '#fcf9f8',
+        icons: [
+          {
+            src: '/PANQUEO%20ICONO.png',
+            sizes: '192x192',
+            type: 'image/png',
+          },
+          {
+            src: '/PANQUEO%20ICONO.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any maskable',
+          },
+        ],
+      },
+      workbox: {
+        navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/api\//],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
+    }),
+  ],
   optimizeDeps: {
     include: ['@panqueo/shared'],
   },

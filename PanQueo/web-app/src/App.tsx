@@ -10,6 +10,7 @@ import { Layout } from './components/Layout';
 const LoginPage = lazy(() => import('./pages/LoginPage').then((m) => ({ default: m.LoginPage })));
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
 const OrdersPage = lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
+const AgendaPage = lazy(() => import('./pages/AgendaPage').then((m) => ({ default: m.AgendaPage })));
 const InventoryPage = lazy(() => import('./pages/InventoryPage').then((m) => ({ default: m.InventoryPage })));
 const ClientsPage = lazy(() => import('./pages/ClientsPage').then((m) => ({ default: m.ClientsPage })));
 const ProductsPage = lazy(() => import('./pages/ProductsPage').then((m) => ({ default: m.ProductsPage })));
@@ -70,6 +71,7 @@ function AuthenticatedShell() {
             <Routes>
               <Route path="/" element={<DashboardPage />} />
               <Route path="/pedidos" element={<OrdersPage />} />
+              <Route path="/agenda" element={<AgendaPage />} />
               <Route path="/inventario" element={<InventoryPage />} />
               <Route path="/clientes" element={<ClientsPage />} />
               <Route path="/productos" element={<ProductsPage />} />

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard,
   ClipboardList,
+  CalendarDays,
   Users,
   Boxes,
   CakeSlice,
@@ -19,6 +20,7 @@ import {
   Menu,
   X,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AlertasResponse } from '../lib/types';
@@ -27,6 +29,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { TasaModal } from './TasaModal';
+import { CommandPalette } from './CommandPalette';
 
 interface NavItem {
   path: string;
@@ -39,6 +42,7 @@ interface NavItem {
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Dashboard',
   '/pedidos': 'Pedidos',
+  '/agenda': 'Agenda de Producción',
   '/inventario': 'Inventario y Lotes',
   '/clientes': 'Clientes',
   '/productos': 'Productos',
@@ -63,6 +67,18 @@ export function Layout({ children }: LayoutProps) {
   const { mode, rateUsd, rateEur, tasaBase, setTasaBase, cycleMode, fmtRate } = useCurrency();
   const [tasaModalOpen, setTasaModalOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const { data: healthOk } = useQuery({
     queryKey: ['api-health'],
@@ -93,6 +109,7 @@ export function Layout({ children }: LayoutProps) {
       items: [
         { path: '/', label: 'Dashboard', icon: LayoutDashboard, visible: true },
         { path: '/pedidos', label: 'Pedidos', icon: ClipboardList, visible: true },
+        { path: '/agenda', label: 'Agenda', icon: CalendarDays, visible: true },
         { path: '/clientes', label: 'Clientes', icon: Users, visible: true },
       ],
     },
@@ -237,6 +254,22 @@ export function Layout({ children }: LayoutProps) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {/* Global Search Pill (Ctrl+K) */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              data-testid="command-palette-trigger"
+              aria-label="Abrir búsqueda rápida (Ctrl+K)"
+              title="Búsqueda rápida (Ctrl+K)"
+              className="h-9 px-2.5 sm:px-3 rounded-full border border-[var(--pq-border)] bg-[var(--pq-surface-1)] flex items-center gap-2 text-xs font-semibold text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)] hover:border-[var(--pq-border-strong)] transition"
+            >
+              <Search className="w-3.5 h-3.5 text-[var(--pq-accent-text)] shrink-0" aria-hidden="true" />
+              <span className="hidden md:inline">Buscar</span>
+              <kbd className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded bg-[var(--pq-surface-2)] text-[10px] font-bold text-[var(--pq-on-surface-muted)]">
+                Ctrl+K
+              </kbd>
+            </button>
+
             {/* BCV Pill Interactiva */}
             <div className="flex items-center rounded-full border border-[var(--pq-border)] bg-[var(--pq-surface-1)] p-0.5 text-xs">
               <button
@@ -427,6 +460,7 @@ export function Layout({ children }: LayoutProps) {
       )}
 
       <TasaModal open={tasaModalOpen} onClose={() => setTasaModalOpen(false)} />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
 }

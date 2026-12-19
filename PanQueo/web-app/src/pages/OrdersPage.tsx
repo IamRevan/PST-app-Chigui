@@ -8,7 +8,13 @@ import {
   type PagoPedidoInput,
   type PedidoCreateInput,
 } from '@panqueo/shared';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query';
 import {
   Search,
   Plus,
@@ -24,7 +30,9 @@ import {
   XCircle,
   CreditCard,
   Share2,
+  FileText,
   Minus,
+  X,
 } from 'lucide-react';
 import { apiFetch, ApiError, fechaLocalYMD } from '../lib/api';
 import type { Cliente, PagoPedido, Pedido, Receta } from '../lib/types';
@@ -37,9 +45,26 @@ import { FieldError } from '../components/ui/FieldError';
 import { Modal } from '../components/ui/Modal';
 import { formatOriginalCurrency, MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge, type BadgeTone } from '../components/ui/StateViews';
-import { formatDualAmount, type ExportTablePayload } from '../lib/export';
+import {
+  exportPedidoReceiptPdf,
+  formatDualAmount,
+  type ExportTablePayload,
+} from '../lib/export';
 
 type OrderFilter = 'all' | 'pending' | 'production' | 'done';
+
+interface PaginationMeta {
+  page: number;
+  limit: number;
+  total: number;
+  totalPages: number;
+  hasMore: boolean;
+}
+
+interface PedidosPageData {
+  pedidos: Pedido[];
+  pagination: PaginationMeta;
+}
 
 const STEPPER_STATES = [
   { key: 'Por Preparar', icon: Clock },
@@ -64,7 +89,10 @@ export function OrdersPage() {
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<OrderFilter>('all');
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
+  const [exportingReceipt, setExportingReceipt] = useState(false);
 
   // Cancel panel inside Drawer
   const [cancelPanelOpen, setCancelPanelOpen] = useState(false);
@@ -113,12 +141,40 @@ export function OrdersPage() {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
-  const pedidosQuery = useQuery({
-    queryKey: ['pedidos', 'list'],
-    queryFn: async () => {
-      const res = await apiFetch<{ pedidos?: Pedido[] }>('/pedidos?limit=200');
-      return res.data?.pedidos ?? [];
+  const pedidosQuery = useInfiniteQuery<
+    PedidosPageData,
+    Error,
+    InfiniteData<PedidosPageData, number>,
+    readonly ['pedidos', 'list', { fechaDesde: string; fechaHasta: string }],
+    number
+  >({
+    queryKey: ['pedidos', 'list', { fechaDesde, fechaHasta }],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({
+        page: String(pageParam),
+        limit: '20',
+      });
+      if (fechaDesde) params.set('fecha_desde', fechaDesde);
+      if (fechaHasta) params.set('fecha_hasta', fechaHasta);
+      const res = await apiFetch<{
+        pedidos?: Pedido[];
+        total?: number;
+        pagination?: PaginationMeta;
+      }>(`/pedidos?${params.toString()}`);
+      const pedidos = res.data?.pedidos ?? [];
+      const total = res.data?.pagination?.total ?? res.data?.total ?? pedidos.length;
+      const limit = res.data?.pagination?.limit ?? 20;
+      const page = res.data?.pagination?.page ?? pageParam;
+      const totalPages = res.data?.pagination?.totalPages ?? Math.max(1, Math.ceil(total / limit));
+      const hasMore = res.data?.pagination?.hasMore ?? page < totalPages;
+      return {
+        pedidos,
+        pagination: { page, limit, total, totalPages, hasMore },
+      };
     },
+    getNextPageParam: (lastPage) =>
+      lastPage.pagination.hasMore ? lastPage.pagination.page + 1 : undefined,
   });
 
   const orderDetailQuery = useQuery({
@@ -188,7 +244,9 @@ export function OrdersPage() {
       await queryClient.cancelQueries({ queryKey: ['pedidos'] });
       await queryClient.cancelQueries({ queryKey: ['pedido-detalle', id] });
 
-      const previousLists = queryClient.getQueriesData<Pedido[]>({ queryKey: ['pedidos'] });
+      const previousLists = queryClient.getQueriesData<InfiniteData<PedidosPageData>>({
+        queryKey: ['pedidos'],
+      });
       const previousDetail = queryClient.getQueryData<{
         pedido: Pedido;
         pagos: PagoPedido[];
@@ -209,8 +267,18 @@ export function OrdersPage() {
           : {}),
       });
 
-      queryClient.setQueriesData<Pedido[]>({ queryKey: ['pedidos'] }, (old) =>
-        Array.isArray(old) ? old.map((o) => (o.id_pedido === id ? patchOrder(o) : o)) : old,
+      queryClient.setQueriesData<InfiniteData<PedidosPageData>>(
+        { queryKey: ['pedidos'] },
+        (old) => {
+          if (!old || !Array.isArray(old.pages)) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page) => ({
+              ...page,
+              pedidos: page.pedidos.map((o) => (o.id_pedido === id ? patchOrder(o) : o)),
+            })),
+          };
+        },
       );
 
       if (previousDetail?.pedido) {
@@ -372,8 +440,15 @@ export function OrdersPage() {
     },
   });
 
+  const loadedOrders = useMemo(
+    () => pedidosQuery.data?.pages.flatMap((page) => page.pedidos) ?? [],
+    [pedidosQuery.data],
+  );
+
+  const totalOrders = pedidosQuery.data?.pages[0]?.pagination.total ?? loadedOrders.length;
+
   const filteredOrders = useMemo(() => {
-    let list = (pedidosQuery.data ?? []).filter((o) => o.estado_entrega !== 'Entregado');
+    let list = loadedOrders.filter((o) => o.estado_entrega !== 'Entregado');
     if (filter === 'pending') list = list.filter((o) => o.estado_entrega === 'Por Preparar');
     if (filter === 'production') list = list.filter((o) => o.estado_entrega === 'En Cocina');
     if (filter === 'done') list = list.filter((o) => o.estado_entrega === 'Listo');
@@ -392,7 +467,7 @@ export function OrdersPage() {
       });
     }
     return list;
-  }, [pedidosQuery.data, filter, search]);
+  }, [loadedOrders, filter, search]);
 
   const canAdvanceState = (actual: string, next: string): boolean => {
     if (esAdminODev) return true;
@@ -484,6 +559,18 @@ export function OrdersPage() {
     } else if (navigator.clipboard?.writeText) {
       void navigator.clipboard.writeText(text);
       showToast('Recibo copiado al portapapeles', 'success');
+    }
+  };
+
+  const handleExportReceiptPdf = async (o: Pedido, pagos: PagoPedido[]) => {
+    setExportingReceipt(true);
+    try {
+      await exportPedidoReceiptPdf(o, pagos, tasaTrabajo);
+      showToast(`Recibo PDF del pedido #${o.id_pedido} generado`, 'success');
+    } catch {
+      showToast('No se pudo generar el recibo PDF', 'error');
+    } finally {
+      setExportingReceipt(false);
     }
   };
 
@@ -608,6 +695,58 @@ export function OrdersPage() {
         </div>
       </div>
 
+      {/* Date Range Filters */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="orders-fecha-desde"
+            className="text-xs font-bold text-[var(--pq-on-surface-muted)]"
+          >
+            Desde
+          </label>
+          <input
+            id="orders-fecha-desde"
+            type="date"
+            value={fechaDesde}
+            onChange={(e) => setFechaDesde(e.target.value)}
+            className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] px-3 text-xs"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="orders-fecha-hasta"
+            className="text-xs font-bold text-[var(--pq-on-surface-muted)]"
+          >
+            Hasta
+          </label>
+          <input
+            id="orders-fecha-hasta"
+            type="date"
+            value={fechaHasta}
+            onChange={(e) => setFechaHasta(e.target.value)}
+            className="pq-num h-9 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] px-3 text-xs"
+          />
+        </div>
+        {(fechaDesde || fechaHasta) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFechaDesde('');
+              setFechaHasta('');
+            }}
+            className="h-9 px-3 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] text-xs font-semibold text-[var(--pq-on-surface-muted)] hover:text-[var(--pq-on-surface)] inline-flex items-center gap-1 transition"
+          >
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
+            Limpiar fechas
+          </button>
+        )}
+        {!pedidosQuery.isLoading && !pedidosQuery.isError && (
+          <span className="pq-num text-xs text-[var(--pq-on-surface-muted)] sm:ml-auto">
+            Mostrando {loadedOrders.length} de {totalOrders}
+          </span>
+        )}
+      </div>
+
       {/* Cards Grid */}
       {pedidosQuery.isLoading ? (
         <LoadingCards count={6} />
@@ -680,6 +819,25 @@ export function OrdersPage() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Paginación infinita */}
+      {!pedidosQuery.isLoading && !pedidosQuery.isError && loadedOrders.length > 0 && (
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2">
+          <span className="pq-num text-xs text-[var(--pq-on-surface-muted)]">
+            Mostrando {loadedOrders.length} de {totalOrders}
+          </span>
+          {pedidosQuery.hasNextPage && (
+            <button
+              type="button"
+              disabled={pedidosQuery.isFetchingNextPage}
+              onClick={() => void pedidosQuery.fetchNextPage()}
+              className="h-10 px-5 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface)] hover:border-[#ffc107] hover:text-[var(--pq-accent-text)] text-xs font-bold transition disabled:opacity-60"
+            >
+              {pedidosQuery.isFetchingNextPage ? 'Cargando...' : 'Cargar más pedidos'}
+            </button>
+          )}
         </div>
       )}
 
@@ -1020,6 +1178,16 @@ export function OrdersPage() {
               >
                 <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
                 Recibo WhatsApp
+              </button>
+
+              <button
+                type="button"
+                disabled={exportingReceipt}
+                onClick={() => void handleExportReceiptPdf(detail, detailPagos)}
+                className="h-10 px-4 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] font-bold text-xs inline-flex items-center gap-1.5 hover:border-[#ffc107] hover:text-[var(--pq-accent-text)] disabled:opacity-60 transition"
+              >
+                <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                {exportingReceipt ? 'Generando PDF...' : 'Recibo PDF'}
               </button>
 
               {esAdminODev &&

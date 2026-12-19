@@ -351,4 +351,100 @@ describe('PedidoController Unit Tests', () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
   });
+
+  describe('listar (filtros y paginación real)', () => {
+    it('aplica fecha_desde/fecha_hasta (fecha_entrega), estado_entrega, estado_pago, id_cliente, q y retorna pagination', async () => {
+      const now = new Date('2026-12-18T12:00:00.000Z');
+      prisma.pedidos.findMany.mockResolvedValue([
+        {
+          id_pedido: 15,
+          id_cliente: 4,
+          id_receta: 2,
+          fecha_pedido: new Date('2026-12-10T00:00:00.000Z'),
+          fecha_entrega: new Date('2026-12-18T00:00:00.000Z'),
+          costo_total: makeDecimal(60),
+          monto_abonado: makeDecimal(30),
+          estado_pago: 'Abonado',
+          estado_entrega: 'En_Cocina',
+          es_delivery: false,
+          direccion_delivery: null,
+          observaciones: 'Torta sin nueces',
+          created_at: now,
+          updated_at: now,
+          clientes: { nombre: 'Ana', apellido: 'Perez', cedula: 'V-123' },
+        },
+      ]);
+      prisma.pedidos.count.mockResolvedValue(25);
+
+      await PedidoController.listar(
+        {
+          query: {
+            fecha_desde: '2026-12-15',
+            fecha_hasta: '2026-12-20',
+            estado_entrega: 'En Cocina',
+            estado_pago: 'Abonado',
+            id_cliente: '4',
+            q: '#15',
+            page: '2',
+            limit: '10',
+          },
+        },
+        res,
+      );
+
+      expect(prisma.pedidos.findMany).toHaveBeenCalledWith({
+        where: {
+          estado_entrega: 'En_Cocina',
+          estado_pago: 'Abonado',
+          id_cliente: 4,
+          fecha_entrega: {
+            gte: new Date('2026-12-15T00:00:00.000Z'),
+            lte: new Date('2026-12-20T00:00:00.000Z'),
+          },
+          OR: expect.arrayContaining([
+            { clientes: { nombre: { contains: '#15', mode: 'insensitive' } } },
+            { id_pedido: 15 },
+          ]),
+        },
+        include: {
+          clientes: { select: { nombre: true, apellido: true, cedula: true } },
+        },
+        take: 10,
+        skip: 10,
+        orderBy: [{ fecha_pedido: 'desc' }, { id_pedido: 'desc' }],
+      });
+
+      const expectedPagination = {
+        page: 2,
+        limit: 10,
+        total: 25,
+        totalPages: 3,
+        hasMore: true,
+      };
+      expect(res.json).toHaveBeenCalledWith({
+        status: 'success',
+        data: {
+          pedidos: [
+            expect.objectContaining({
+              id_pedido: 15,
+              estado_entrega: 'En Cocina',
+              fecha_entrega: '2026-12-18',
+            }),
+          ],
+          total: 25,
+          pagination: expectedPagination,
+        },
+        pagination: expectedPagination,
+      });
+    });
+
+    it('retorna 400 FECHA_INVALIDA si fecha_desde o fecha_hasta no es válida', async () => {
+      await PedidoController.listar({ query: { fecha_desde: 'no-es-fecha' } }, res);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ status: 'error', code: 'FECHA_INVALIDA' }),
+      );
+      expect(prisma.pedidos.findMany).not.toHaveBeenCalled();
+    });
+  });
 });

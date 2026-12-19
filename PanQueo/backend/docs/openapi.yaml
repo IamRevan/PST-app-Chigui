@@ -129,6 +129,52 @@ components:
           type: string
         message:
           type: string
+    PaginationMeta:
+      type: object
+      required: [page, limit, total, totalPages, hasMore]
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 200
+        total:
+          type: integer
+          minimum: 0
+        totalPages:
+          type: integer
+          minimum: 0
+        hasMore:
+          type: boolean
+    UsuarioAdminCreateInput:
+      type: object
+      required: [nombre, apellido, email, telefono, password]
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+        apellido:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        telefono:
+          type: string
+          minLength: 1
+        password:
+          type: string
+          minLength: 12
+          maxLength: 72
+        rol:
+          type: string
+          enum: [admin, desarrollador, cocinero, vendedor]
+          default: vendedor
+        activo:
+          type: boolean
+          default: true
     UsuarioAdmin:
       type: object
       properties:
@@ -824,9 +870,56 @@ paths:
     get:
       tags: [Inventario]
       summary: Listar movimientos históricos de inventario
+      description: Soporta filtros por rango de fechas (`fecha_desde`/`fecha_hasta` sobre `created_at` inclusivo), `tipo`, `id_ingrediente` y paginación real.
+      parameters:
+        - name: fecha_desde
+          in: query
+          description: Fecha inicial inclusiva (YYYY-MM-DD o ISO) sobre `created_at`
+          schema:
+            type: string
+            format: date
+        - name: fecha_hasta
+          in: query
+          description: Fecha final inclusiva (YYYY-MM-DD o ISO) sobre `created_at`
+          schema:
+            type: string
+            format: date
+        - name: tipo
+          in: query
+          description: Tipo de movimiento (p. ej. ajuste, consumo, compra, reversa)
+          schema:
+            type: string
+        - name: id_ingrediente
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/LimitParam'
       responses:
         '200':
-          description: Lista de movimientos
+          description: Lista paginada de movimientos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      movimientos:
+                        type: array
+                        items:
+                          type: object
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /inventario/alertas:
     get:
@@ -926,16 +1019,68 @@ paths:
     get:
       tags: [Pedidos]
       summary: Listar pedidos
+      description: Soporta filtros por rango de fechas (`fecha_desde`/`fecha_hasta` sobre `fecha_entrega` inclusivo), estado de entrega/pago, cliente, búsqueda libre `q` y paginación real.
       parameters:
-        - name: estado
+        - name: fecha_desde
           in: query
+          description: Fecha inicial inclusiva (YYYY-MM-DD) filtrada sobre `fecha_entrega`
+          schema:
+            type: string
+            format: date
+        - name: fecha_hasta
+          in: query
+          description: Fecha final inclusiva (YYYY-MM-DD) filtrada sobre `fecha_entrega`
+          schema:
+            type: string
+            format: date
+        - name: estado_entrega
+          in: query
+          schema:
+            type: string
+            enum: ['Por Preparar', 'En Cocina', Listo, Entregado, Cancelado]
+        - name: estado_pago
+          in: query
+          schema:
+            type: string
+            enum: [Pendiente, Abonado, Pagado]
+        - name: id_cliente
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: q
+          in: query
+          description: Búsqueda por nombre/apellido/cédula de cliente, observaciones, dirección o número de pedido
           schema:
             type: string
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/LimitParam'
       responses:
         '200':
-          description: Lista de pedidos
+          description: Lista paginada de pedidos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  data:
+                    type: object
+                    properties:
+                      pedidos:
+                        type: array
+                        items:
+                          type: object
+                      total:
+                        type: integer
+                      pagination:
+                        $ref: '#/components/schemas/PaginationMeta'
+                  pagination:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
     post:
       tags: [Pedidos]
       summary: Crear un nuevo pedido
@@ -1328,6 +1473,44 @@ paths:
                       $ref: '#/components/schemas/UsuarioAdmin'
         '403':
           $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [Usuarios]
+      summary: Crear un nuevo usuario verificado desde administración (admin, desarrollador)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsuarioAdminCreateInput'
+      responses:
+        '201':
+          description: Usuario creado correctamente
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: success
+                  message:
+                    type: string
+                    example: Usuario creado correctamente.
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        $ref: '#/components/schemas/UsuarioAdmin'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: El correo electrónico ya está registrado (`EMAIL_YA_REGISTRADO`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 
   /admin/usuarios/{id}/rol:
     patch:

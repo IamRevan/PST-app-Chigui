@@ -597,34 +597,101 @@ export const alertas = async (_req: Request, res: Response): Promise<void> => {
   }
 };
 
+const buildPagination = (page: number, limit: number, total: number) => {
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  return {
+    page,
+    limit,
+    total,
+    totalPages,
+    hasMore: page < totalPages,
+  };
+};
+
+const parseFechaRango = (valor: unknown, finDelDia: boolean): Date | null => {
+  if (valor === undefined || valor === null) return null;
+  const str = String(valor).trim();
+  if (!str) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const suffix = finDelDia ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+    const d = new Date(`${str}${suffix}`);
+    return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== str ? null : d;
+  }
+  const d = new Date(str);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
 export const listarMovimientos = async (req: Request, res: Response): Promise<void> => {
   try {
     const rawId = req.query?.id_ingrediente;
+    const rawTipo = req.query?.tipo;
+    const rawFechaDesde = req.query?.fecha_desde;
+    const rawFechaHasta = req.query?.fecha_hasta;
+
+    const pageNum = Math.max(1, parseInt(String(req.query?.page ?? 1), 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(String(req.query?.limit ?? 20), 10) || 20));
+
     const where: Prisma.movimientos_inventarioWhereInput = {};
-    if (rawId !== undefined && rawId !== '') {
-      const idIng = parseId(rawId);
+    if (rawId !== undefined && String(rawId).trim() !== '') {
+      const idIng = parseId(String(rawId).trim());
       if (idIng === null) {
-        res.json({ status: 'success', data: { movimientos: [] } });
+        const pagination = buildPagination(pageNum, limitNum, 0);
+        res.json({ status: 'success', data: { movimientos: [], pagination }, pagination });
         return;
       }
       where.id_ingrediente = idIng;
     }
 
-    const limitNum = Math.min(200, Math.max(1, parseInt(String(req.query?.limit ?? 50), 10) || 50));
+    if (rawTipo !== undefined && String(rawTipo).trim() !== '') {
+      where.tipo = String(rawTipo).trim();
+    }
 
-    const movimientos = await prisma.movimientos_inventario.findMany({
-      where,
-      include: {
-        ingredientes: {
-          select: { nombre_ing: true, unidad_medida: true },
+    const createdAtFilter: Prisma.DateTimeFilter = {};
+    if (rawFechaDesde !== undefined && String(rawFechaDesde).trim() !== '') {
+      const desde = parseFechaRango(rawFechaDesde, false);
+      if (!desde) {
+        res.status(400).json({
+          status: 'error',
+          code: 'FECHA_INVALIDA',
+          message: 'El parámetro fecha_desde debe tener formato válido (YYYY-MM-DD)',
+        });
+        return;
+      }
+      createdAtFilter.gte = desde;
+    }
+    if (rawFechaHasta !== undefined && String(rawFechaHasta).trim() !== '') {
+      const hasta = parseFechaRango(rawFechaHasta, true);
+      if (!hasta) {
+        res.status(400).json({
+          status: 'error',
+          code: 'FECHA_INVALIDA',
+          message: 'El parámetro fecha_hasta debe tener formato válido (YYYY-MM-DD)',
+        });
+        return;
+      }
+      createdAtFilter.lte = hasta;
+    }
+    if (createdAtFilter.gte || createdAtFilter.lte) {
+      where.created_at = createdAtFilter;
+    }
+
+    const [movimientos, total] = await Promise.all([
+      prisma.movimientos_inventario.findMany({
+        where,
+        include: {
+          ingredientes: {
+            select: { nombre_ing: true, unidad_medida: true },
+          },
+          usuarios: {
+            select: { nombre: true, apellido: true },
+          },
         },
-        usuarios: {
-          select: { nombre: true, apellido: true },
-        },
-      },
-      orderBy: [{ created_at: 'desc' }, { id_movimiento: 'desc' }],
-      take: limitNum,
-    });
+        orderBy: [{ created_at: 'desc' }, { id_movimiento: 'desc' }],
+        take: limitNum,
+        skip: (pageNum - 1) * limitNum,
+      }),
+      prisma.movimientos_inventario.count({ where }),
+    ]);
 
     const data = movimientos.map(({ ingredientes, usuarios, ...rest }) => ({
       ...rest,
@@ -634,7 +701,13 @@ export const listarMovimientos = async (req: Request, res: Response): Promise<vo
       Usuario: usuarios ?? null,
     }));
 
-    res.json({ status: 'success', data: { movimientos: data } });
+    const pagination = buildPagination(pageNum, limitNum, total);
+
+    res.json({
+      status: 'success',
+      data: { movimientos: data, pagination },
+      pagination,
+    });
   } catch {
     res.status(500).json({ status: 'error', message: 'Error al listar movimientos de inventario' });
   }

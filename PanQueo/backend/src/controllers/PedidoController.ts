@@ -202,12 +202,30 @@ const serializarPago = (pago: {
   };
 };
 
+const buildPagination = (page: number, limit: number, total: number) => {
+  const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+  return {
+    page,
+    limit,
+    total,
+    totalPages,
+    hasMore: page < totalPages,
+  };
+};
+
 export const listar = async (req: Request, res: Response): Promise<void> => {
   try {
-    const estadoEntrega = req.query?.estado_entrega ? String(req.query.estado_entrega) : '';
-    const estadoPago = req.query?.estado_pago ? String(req.query.estado_pago) : '';
+    const estadoEntrega = req.query?.estado_entrega ? String(req.query.estado_entrega).trim() : '';
+    const estadoPago = req.query?.estado_pago ? String(req.query.estado_pago).trim() : '';
+    const rawIdCliente = req.query?.id_cliente;
+    const rawFechaDesde = req.query?.fecha_desde;
+    const rawFechaHasta = req.query?.fecha_hasta;
+    const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
     const page = req.query?.page ?? 1;
     const limit = req.query?.limit ?? 20;
+
+    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, parseInt(String(limit), 10) || 20));
 
     const where: Prisma.pedidosWhereInput = {};
     if (estadoEntrega) {
@@ -218,8 +236,64 @@ export const listar = async (req: Request, res: Response): Promise<void> => {
       where.estado_pago = estadoPago as enum_pedidos_estado_pago;
     }
 
-    const pageNum = Math.max(1, parseInt(String(page), 10) || 1);
-    const limitNum = Math.min(200, Math.max(1, parseInt(String(limit), 10) || 20));
+    if (rawIdCliente !== undefined && String(rawIdCliente).trim() !== '') {
+      const idCliente = parseId(String(rawIdCliente).trim());
+      if (idCliente === null) {
+        const pagination = buildPagination(pageNum, limitNum, 0);
+        res.json({
+          status: 'success',
+          data: { pedidos: [], total: 0, pagination },
+          pagination,
+        });
+        return;
+      }
+      where.id_cliente = idCliente;
+    }
+
+    // Rango de fechas inclusivo sobre fecha_entrega (YYYY-MM-DD).
+    const fechaFilter: Prisma.DateTimeFilter = {};
+    if (rawFechaDesde !== undefined && String(rawFechaDesde).trim() !== '') {
+      const desdeISO = normalizarFechaISO(rawFechaDesde);
+      if (!desdeISO) {
+        res.status(400).json({
+          status: 'error',
+          code: 'FECHA_INVALIDA',
+          message: 'El parámetro fecha_desde debe tener formato válido (YYYY-MM-DD)',
+        });
+        return;
+      }
+      fechaFilter.gte = toDateOnly(desdeISO);
+    }
+    if (rawFechaHasta !== undefined && String(rawFechaHasta).trim() !== '') {
+      const hastaISO = normalizarFechaISO(rawFechaHasta);
+      if (!hastaISO) {
+        res.status(400).json({
+          status: 'error',
+          code: 'FECHA_INVALIDA',
+          message: 'El parámetro fecha_hasta debe tener formato válido (YYYY-MM-DD)',
+        });
+        return;
+      }
+      fechaFilter.lte = toDateOnly(hastaISO);
+    }
+    if (fechaFilter.gte || fechaFilter.lte) {
+      where.fecha_entrega = fechaFilter;
+    }
+
+    if (q) {
+      const qOr: Prisma.pedidosWhereInput[] = [
+        { clientes: { nombre: { contains: q, mode: 'insensitive' } } },
+        { clientes: { apellido: { contains: q, mode: 'insensitive' } } },
+        { clientes: { cedula: { contains: q, mode: 'insensitive' } } },
+        { observaciones: { contains: q, mode: 'insensitive' } },
+        { direccion_delivery: { contains: q, mode: 'insensitive' } },
+      ];
+      const qId = parseId(q.replace(/^#/, ''));
+      if (qId !== null) {
+        qOr.push({ id_pedido: qId });
+      }
+      where.OR = qOr;
+    }
 
     const [pedidos, total] = await Promise.all([
       prisma.pedidos.findMany({
@@ -236,12 +310,16 @@ export const listar = async (req: Request, res: Response): Promise<void> => {
       prisma.pedidos.count({ where }),
     ]);
 
+    const pagination = buildPagination(pageNum, limitNum, total);
+
     res.json({
       status: 'success',
       data: {
         pedidos: pedidos.map(serializarPedido),
         total,
+        pagination,
       },
+      pagination,
     });
   } catch {
     res.status(500).json({ status: 'error', message: 'Error al listar pedidos' });

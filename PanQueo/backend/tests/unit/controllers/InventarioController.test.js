@@ -15,6 +15,7 @@ jest.mock('../../../src/config/prisma', () => {
     },
     movimientos_inventario: {
       findMany: jest.fn(),
+      count: jest.fn(),
       create: jest.fn(),
     },
   };
@@ -351,7 +352,7 @@ describe('InventarioController - ingredientes, lotes, movimientos y alertas', ()
     });
   });
 
-  test('listarMovimientos retorna movimientos con Ingrediente y Usuario', async () => {
+  test('listarMovimientos retorna movimientos con Ingrediente, Usuario y pagination', async () => {
     const now = new Date('2026-05-01T12:00:00.000Z');
     prisma.movimientos_inventario.findMany.mockResolvedValue([
       {
@@ -370,6 +371,7 @@ describe('InventarioController - ingredientes, lotes, movimientos y alertas', ()
         usuarios: { nombre: 'Ana', apellido: 'Admin' },
       },
     ]);
+    prisma.movimientos_inventario.count.mockResolvedValue(1);
     req.query = { id_ingrediente: '1', limit: '10' };
 
     await InventarioController.listarMovimientos(req, res);
@@ -382,7 +384,18 @@ describe('InventarioController - ingredientes, lotes, movimientos y alertas', ()
       },
       orderBy: [{ created_at: 'desc' }, { id_movimiento: 'desc' }],
       take: 10,
+      skip: 0,
     });
+    expect(prisma.movimientos_inventario.count).toHaveBeenCalledWith({
+      where: { id_ingrediente: 1 },
+    });
+    const expectedPagination = {
+      page: 1,
+      limit: 10,
+      total: 1,
+      totalPages: 1,
+      hasMore: false,
+    };
     expect(res.json).toHaveBeenCalledWith({
       status: 'success',
       data: {
@@ -396,8 +409,61 @@ describe('InventarioController - ingredientes, lotes, movimientos y alertas', ()
             Usuario: { nombre: 'Ana', apellido: 'Admin' },
           }),
         ],
+        pagination: expectedPagination,
       },
+      pagination: expectedPagination,
     });
+  });
+
+  test('listarMovimientos soporta fecha_desde, fecha_hasta, tipo, page y limit (default 20, max 200)', async () => {
+    prisma.movimientos_inventario.findMany.mockResolvedValue([]);
+    prisma.movimientos_inventario.count.mockResolvedValue(45);
+    req.query = {
+      fecha_desde: '2026-05-01',
+      fecha_hasta: '2026-05-31',
+      tipo: 'consumo',
+      page: '2',
+    };
+
+    await InventarioController.listarMovimientos(req, res);
+
+    expect(prisma.movimientos_inventario.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          tipo: 'consumo',
+          created_at: {
+            gte: new Date('2026-05-01T00:00:00.000Z'),
+            lte: new Date('2026-05-31T23:59:59.999Z'),
+          },
+        },
+        take: 20,
+        skip: 20,
+      })
+    );
+    const expectedPagination = {
+      page: 2,
+      limit: 20,
+      total: 45,
+      totalPages: 3,
+      hasMore: true,
+    };
+    expect(res.json).toHaveBeenCalledWith({
+      status: 'success',
+      data: { movimientos: [], pagination: expectedPagination },
+      pagination: expectedPagination,
+    });
+  });
+
+  test('listarMovimientos retorna 400 FECHA_INVALIDA ante fecha malformada', async () => {
+    req.query = { fecha_hasta: '2026-99-99' };
+
+    await InventarioController.listarMovimientos(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'error', code: 'FECHA_INVALIDA' })
+    );
+    expect(prisma.movimientos_inventario.findMany).not.toHaveBeenCalled();
   });
 
   test('crearIngrediente y actualizarIngrediente validan y persisten con timestamps', async () => {
