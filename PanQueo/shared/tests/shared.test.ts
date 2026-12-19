@@ -21,6 +21,10 @@ import {
   loteCreateSchema,
   loginSchema,
   perfilUpdateSchema,
+  solicitarRecuperacionSchema,
+  restablecerPasswordSchema,
+  usuarioCreateSchema,
+  usuarioUpdateSchema,
 } from '../dist/index.js';
 
 describe('@panqueo/shared constants', () => {
@@ -122,5 +126,63 @@ describe('@panqueo/shared zod schemas', () => {
       telefono: '04141234567',
     });
     assert.equal(perfil.success, false);
+  });
+
+  it('validates solicitarRecuperacionSchema and restablecerPasswordSchema', () => {
+    const rec = solicitarRecuperacionSchema.parse({ email: '  USER@PanQueo.test  ' });
+    assert.equal(rec.email, 'user@panqueo.test');
+    assert.equal(solicitarRecuperacionSchema.safeParse({ email: '' }).success, false);
+    assert.equal(solicitarRecuperacionSchema.safeParse({ email: 'no-es-correo' }).success, false);
+
+    const resetOk = restablecerPasswordSchema.parse({
+      token: '  abc123token  ',
+      password: 'UnaPasswordSegura2026',
+    });
+    assert.equal(resetOk.token, 'abc123token');
+    assert.equal(
+      restablecerPasswordSchema.safeParse({ token: '', password: 'UnaPasswordSegura2026' }).success,
+      false,
+    );
+    assert.equal(
+      restablecerPasswordSchema.safeParse({ token: 'abc', password: 'corta' }).success,
+      false,
+    );
+    assert.equal(
+      restablecerPasswordSchema.safeParse({ token: 'abc', password: 'x'.repeat(73) }).success,
+      false,
+    );
+  });
+
+  it('validates usuarioCreateSchema and usuarioUpdateSchema', () => {
+    const created = usuarioCreateSchema.parse({
+      nombre: '  Luis ',
+      apellido: ' Perez ',
+      email: ' LUIS@PanQueo.test ',
+      telefono: ' 04121234567 ',
+      password: 'PasswordSegura123',
+      rol: 'cocinero',
+      activo: true,
+    });
+    assert.equal(created.nombre, 'Luis');
+    assert.equal(created.email, 'luis@panqueo.test');
+    assert.equal(created.rol, 'cocinero');
+    assert.equal(created.activo, true);
+
+    assert.equal(
+      usuarioCreateSchema.safeParse({
+        nombre: 'Luis',
+        apellido: 'Perez',
+        email: 'luis@panqueo.test',
+        telefono: '04121234567',
+        password: 'PasswordSegura123',
+        rol: 'superadmin',
+      }).success,
+      false,
+    );
+
+    const updated = usuarioUpdateSchema.parse({ rol: 'vendedor', activo: false });
+    assert.deepEqual(updated, { rol: 'vendedor', activo: false });
+    assert.equal(usuarioUpdateSchema.safeParse({ activo: 'si' }).success, false);
+    assert.equal(usuarioUpdateSchema.safeParse({ password: '123' }).success, false);
   });
 });

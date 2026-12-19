@@ -70,4 +70,12 @@ export {
   type CambiarPasswordInput,
   cambiarEmailSchema,
   type CambiarEmailInput,
+  solicitarRecuperacionSchema,
+  type SolicitarRecuperacionInput,
+  restablecerPasswordSchema,
+  type RestablecerPasswordInput,
+  usuarioCreateSchema,
+  type UsuarioCreateInput,
+  usuarioUpdateSchema,
+  type UsuarioUpdateInput,
 } from '@panqueo/shared';

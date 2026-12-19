@@ -9,9 +9,17 @@ import {
   TouchableOpacity,
   Image,
 } from 'react-native';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  solicitarRecuperacionSchema,
+  restablecerPasswordSchema,
+  type SolicitarRecuperacionInput,
+  type RestablecerPasswordInput,
+} from '@panqueo/shared';
 import { CheckCircle2, MailCheck } from 'lucide-react-native';
 import { ScreenWrapper } from '../../components/navigation/ScreenWrapper';
-import { Button, Input, ErrorMessage, Icon } from '../../components/ui';
+import { Button, Input, ErrorMessage, Icon, FormInput } from '../../components/ui';
 import { fonts, typography, spacing, borderRadius, shadows } from '../../lib/theme';
 import { useTheme } from '../../lib/theme/ThemeContext';
 import apiClient from '../../lib/api/client';
@@ -28,25 +36,27 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
 
   const [step, setStep] = useState<ResetStep>('request');
-  const [email, setEmail] = useState<string>('');
-  const [token, setToken] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
 
-  const solicitar = async () => {
-    if (!email.trim()) {
-      setError('Ingresa tu correo electrónico.');
-      return;
-    }
+  const requestForm = useForm<SolicitarRecuperacionInput>({
+    resolver: zodResolver(solicitarRecuperacionSchema),
+    defaultValues: { email: '' },
+  });
 
+  const resetForm = useForm<RestablecerPasswordInput>({
+    resolver: zodResolver(restablecerPasswordSchema),
+    defaultValues: { token: '', password: '' },
+  });
+
+  const solicitar = async (values: SolicitarRecuperacionInput) => {
     setLoading(true);
     setError(null);
     try {
       const response = await apiClient.post('/api/auth/solicitar-recuperacion', {
-        email: email.trim(),
+        email: values.email.trim(),
       });
       setMessage(
         response.data?.message ||
@@ -60,20 +70,8 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
     }
   };
 
-  const restablecer = async () => {
-    if (!token.trim()) {
-      setError('Ingresa el token o código que recibiste.');
-      return;
-    }
-    if (password.length < 12) {
-      setError('La contraseña debe tener al menos 12 caracteres.');
-      return;
-    }
-    if (password.length > 72) {
-      setError('La contraseña no puede superar los 72 caracteres.');
-      return;
-    }
-    if (password !== confirmPassword) {
+  const restablecer = async (values: RestablecerPasswordInput) => {
+    if (values.password !== confirmPassword) {
       setError('Las contraseñas no coinciden.');
       return;
     }
@@ -82,8 +80,8 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
     setError(null);
     try {
       const response = await apiClient.post('/api/auth/restablecer-password', {
-        token: token.trim(),
-        password,
+        token: values.token.trim(),
+        password: values.password,
       });
       setMessage(response.data?.message || 'Contraseña actualizada. Inicia sesión.');
       setStep('done');
@@ -124,18 +122,18 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
                   </Text>
                 </View>
                 <ErrorMessage message={error} />
-                <Input
+                <FormInput
+                  control={resetForm.control}
+                  name="token"
                   label="Token de recuperación"
-                  value={token}
-                  onChangeText={setToken}
                   placeholder="Token de recuperación"
                   autoComplete="one-time-code"
                   autoCorrect={false}
                 />
-                <Input
+                <FormInput
+                  control={resetForm.control}
+                  name="password"
                   label="Nueva contraseña"
-                  value={password}
-                  onChangeText={setPassword}
                   placeholder="Nueva contraseña (mín. 12)"
                   secureTextEntry
                   autoComplete="new-password"
@@ -149,9 +147,13 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
                   secureTextEntry
                   autoComplete="new-password"
                   textContentType="newPassword"
-                  onSubmitEditing={restablecer}
+                  onSubmitEditing={resetForm.handleSubmit(restablecer)}
                 />
-                <Button title="Guardar contraseña" onPress={restablecer} loading={loading} />
+                <Button
+                  title="Guardar contraseña"
+                  onPress={resetForm.handleSubmit(restablecer)}
+                  loading={loading || resetForm.formState.isSubmitting}
+                />
                 <TouchableOpacity
                   onPress={() => navigation?.navigate('Login')}
                   style={styles.linkTouch}
@@ -199,20 +201,20 @@ export const ResetPasswordScreen = ({ navigation }: ResetPasswordScreenProps) =>
                   </Text>
                 </View>
                 <ErrorMessage message={error} />
-                <Input
+                <FormInput
+                  control={requestForm.control}
+                  name="email"
                   label="Correo electrónico"
-                  value={email}
-                  onChangeText={setEmail}
                   placeholder="tucorreo@ejemplo.com"
                   keyboardType="email-address"
                   autoComplete="email"
                   textContentType="emailAddress"
-                  onSubmitEditing={solicitar}
+                  onSubmitEditing={requestForm.handleSubmit(solicitar)}
                 />
                 <Button
                   title="Enviar enlace"
-                  onPress={solicitar}
-                  loading={loading}
+                  onPress={requestForm.handleSubmit(solicitar)}
+                  loading={loading || requestForm.formState.isSubmitting}
                   style={styles.button}
                 />
                 <TouchableOpacity

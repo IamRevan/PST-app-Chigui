@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
@@ -54,12 +55,8 @@ interface StockShortage {
   requerido: number;
 }
 
-interface OrdersPageProps {
-  initialOrderId?: number | null;
-  onClearInitialOrder?: () => void;
-}
-
-export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: OrdersPageProps) {
+export function OrdersPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { esAdminODev, hasRole, puedeCobrarPedido } = useAuth();
   const { fmtBs, tasaTrabajo, monedaTrabajo } = useCurrency();
   const { showToast } = useToast();
@@ -67,7 +64,7 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<OrderFilter>('all');
-  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(initialOrderId);
+  const [selectedOrderId, setSelectedOrderId] = useState<number | null>(null);
 
   // Cancel panel inside Drawer
   const [cancelPanelOpen, setCancelPanelOpen] = useState(false);
@@ -104,12 +101,17 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
   const watchedPayState = orderForm.watch('estado_pago');
 
   useEffect(() => {
-    if (initialOrderId) {
+    const rawPedido = searchParams.get('pedido');
+    if (!rawPedido) return;
+    const parsedId = Number(rawPedido);
+    if (Number.isInteger(parsedId) && parsedId > 0) {
       setCancelPanelOpen(false);
-      setSelectedOrderId(initialOrderId);
-      onClearInitialOrder?.();
+      setSelectedOrderId(parsedId);
     }
-  }, [initialOrderId, onClearInitialOrder]);
+    const next = new URLSearchParams(searchParams);
+    next.delete('pedido');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const pedidosQuery = useQuery({
     queryKey: ['pedidos', 'list'],
@@ -182,12 +184,60 @@ export function OrdersPage({ initialOrderId = null, onClearInitialOrder }: Order
         body: JSON.stringify(payload),
       });
     },
+    onMutate: async ({ id, payload }) => {
+      await queryClient.cancelQueries({ queryKey: ['pedidos'] });
+      await queryClient.cancelQueries({ queryKey: ['pedido-detalle', id] });
+
+      const previousLists = queryClient.getQueriesData<Pedido[]>({ queryKey: ['pedidos'] });
+      const previousDetail = queryClient.getQueryData<{
+        pedido: Pedido;
+        pagos: PagoPedido[];
+        totalAbonado?: number;
+        saldoPendiente?: number;
+      }>(['pedido-detalle', id]);
+
+      const patchOrder = (order: Pedido): Pedido => ({
+        ...order,
+        ...(typeof payload.estado_entrega === 'string'
+          ? { estado_entrega: payload.estado_entrega }
+          : {}),
+        ...(typeof payload.estado_pago === 'string'
+          ? { estado_pago: payload.estado_pago }
+          : {}),
+        ...(payload.monto_abonado !== undefined
+          ? { monto_abonado: payload.monto_abonado as number | string }
+          : {}),
+      });
+
+      queryClient.setQueriesData<Pedido[]>({ queryKey: ['pedidos'] }, (old) =>
+        Array.isArray(old) ? old.map((o) => (o.id_pedido === id ? patchOrder(o) : o)) : old,
+      );
+
+      if (previousDetail?.pedido) {
+        queryClient.setQueryData(['pedido-detalle', id], {
+          ...previousDetail,
+          pedido: patchOrder(previousDetail.pedido),
+        });
+      }
+
+      return { previousLists, previousDetail, id };
+    },
     onSuccess: () => {
       showToast('Pedido actualizado correctamente', 'success');
-      invalidateOrders();
     },
-    onError: (err) => {
+    onError: (err, _vars, context) => {
+      if (context) {
+        for (const [key, data] of context.previousLists) {
+          queryClient.setQueryData(key, data);
+        }
+        if (context.previousDetail !== undefined) {
+          queryClient.setQueryData(['pedido-detalle', context.id], context.previousDetail);
+        }
+      }
       showToast(err instanceof ApiError ? err.message : 'Error al actualizar pedido', 'error');
+    },
+    onSettled: () => {
+      invalidateOrders();
     },
   });
 

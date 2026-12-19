@@ -5,6 +5,7 @@ import {
   ESTADOS_PAGO,
   MONEDAS_LOTE,
   MONEDAS_PAGO,
+  ROLES,
 } from './constants';
 
 const optionalNullableString = z.string().trim().nullish();
@@ -463,3 +464,61 @@ export const cambiarEmailSchema = z.object({
     .email('Ingresa un correo electrónico válido.'),
 });
 export type CambiarEmailInput = z.infer<typeof cambiarEmailSchema>;
+
+export const solicitarRecuperacionSchema = z.object({
+  email: z
+    .string({ error: 'Ingresa tu correo electrónico.' })
+    .trim()
+    .toLowerCase()
+    .min(1, 'Ingresa tu correo electrónico.')
+    .email('Ingresa un correo electrónico válido.'),
+});
+export type SolicitarRecuperacionInput = z.infer<typeof solicitarRecuperacionSchema>;
+
+export const restablecerPasswordSchema = z.object({
+  token: z
+    .string({ error: 'El enlace no es válido o falta la nueva contraseña.' })
+    .trim()
+    .min(1, 'El enlace no es válido o falta la nueva contraseña.'),
+  password: z
+    .string({ error: 'La contraseña es obligatoria.' })
+    .min(12, 'La contraseña debe tener al menos 12 caracteres.')
+    .max(72, 'La contraseña no puede superar los 72 caracteres.'),
+});
+export type RestablecerPasswordInput = z.infer<typeof restablecerPasswordSchema>;
+
+// ==================== USUARIOS (ADMIN) ====================
+export const usuarioCreateSchema = z.object({
+  nombre: z
+    .string({ error: 'El nombre es obligatorio' })
+    .trim()
+    .min(1, 'El nombre es obligatorio'),
+  apellido: z
+    .string({ error: 'El apellido es obligatorio' })
+    .trim()
+    .min(1, 'El apellido es obligatorio'),
+  email: z
+    .string({ error: 'El correo electrónico es obligatorio' })
+    .trim()
+    .toLowerCase()
+    .min(1, 'El correo electrónico es obligatorio')
+    .email('Ingresa un correo electrónico válido.'),
+  telefono: z
+    .string({ error: 'El teléfono es obligatorio' })
+    .trim()
+    .min(1, 'El teléfono es obligatorio'),
+  password: z
+    .string({ error: 'La contraseña es obligatoria.' })
+    .min(12, 'La contraseña debe tener al menos 12 caracteres.')
+    .max(72, 'La contraseña no puede superar los 72 caracteres.'),
+  rol: z
+    .enum(ROLES, { error: `El rol debe ser uno de: ${ROLES.join(', ')}.` })
+    .optional(),
+  activo: z
+    .boolean({ error: 'El campo "activo" debe ser true o false.' })
+    .optional(),
+});
+export type UsuarioCreateInput = z.infer<typeof usuarioCreateSchema>;
+
+export const usuarioUpdateSchema = usuarioCreateSchema.partial();
+export type UsuarioUpdateInput = z.infer<typeof usuarioUpdateSchema>;

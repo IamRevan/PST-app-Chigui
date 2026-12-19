@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard,
@@ -20,7 +21,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { AlertasResponse, AppTab } from '../lib/types';
+import type { AlertasResponse } from '../lib/types';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -28,34 +29,35 @@ import { useCurrency } from '../context/CurrencyContext';
 import { TasaModal } from './TasaModal';
 
 interface NavItem {
-  id: AppTab;
+  path: string;
   label: string;
   icon: LucideIcon;
   visible: boolean;
   badge?: number;
 }
 
-const TAB_TITLES: Record<AppTab, string> = {
-  dashboard: 'Dashboard',
-  orders: 'Pedidos',
-  inventory: 'Inventario y Lotes',
-  clients: 'Clientes',
-  productos: 'Productos',
-  compras: 'Listas de Compra',
-  reportes: 'Reportes',
-  calculadora: 'Calculadora de Precios',
-  notificaciones: 'Centro de Alertas',
-  profile: 'Perfil y Tasa BCV',
-  usuarios: 'Usuarios y Roles',
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'Dashboard',
+  '/pedidos': 'Pedidos',
+  '/inventario': 'Inventario y Lotes',
+  '/clientes': 'Clientes',
+  '/productos': 'Productos',
+  '/compras': 'Listas de Compra',
+  '/reportes': 'Reportes',
+  '/calculadora': 'Calculadora de Precios',
+  '/notificaciones': 'Centro de Alertas',
+  '/perfil': 'Perfil y Tasa BCV',
+  '/usuarios': 'Usuarios y Roles',
 };
 
 interface LayoutProps {
-  activeTab: AppTab;
-  onSelectTab: (tab: AppTab) => void;
   children: React.ReactNode;
 }
 
-export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
+export function Layout({ children }: LayoutProps) {
+  const location = useLocation();
+  const routerNavigate = useNavigate();
+  const activePath = location.pathname;
   const { user, logout, esAdminODev, puedeGestionarCatalogo } = useAuth();
   const { isDark, toggleTheme } = useTheme();
   const { mode, rateUsd, rateEur, tasaBase, setTasaBase, cycleMode, fmtRate } = useCurrency();
@@ -89,27 +91,27 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
     {
       title: 'Operación',
       items: [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, visible: true },
-        { id: 'orders', label: 'Pedidos', icon: ClipboardList, visible: true },
-        { id: 'clients', label: 'Clientes', icon: Users, visible: true },
+        { path: '/', label: 'Dashboard', icon: LayoutDashboard, visible: true },
+        { path: '/pedidos', label: 'Pedidos', icon: ClipboardList, visible: true },
+        { path: '/clientes', label: 'Clientes', icon: Users, visible: true },
       ],
     },
     {
       title: 'Almacén',
       items: [
-        { id: 'inventory', label: 'Inventario y Lotes', icon: Boxes, visible: true },
-        { id: 'productos', label: 'Productos', icon: CakeSlice, visible: true },
-        { id: 'compras', label: 'Listas de Compra', icon: ShoppingCart, visible: puedeGestionarCatalogo },
+        { path: '/inventario', label: 'Inventario y Lotes', icon: Boxes, visible: true },
+        { path: '/productos', label: 'Productos', icon: CakeSlice, visible: true },
+        { path: '/compras', label: 'Listas de Compra', icon: ShoppingCart, visible: puedeGestionarCatalogo },
       ],
     },
     {
       title: 'Gestión',
       items: [
-        { id: 'reportes', label: 'Reportes', icon: BarChart3, visible: puedeGestionarCatalogo },
-        { id: 'calculadora', label: 'Calculadora', icon: Calculator, visible: true },
-        { id: 'notificaciones', label: 'Alertas', icon: Bell, visible: true, badge: alertCount },
-        { id: 'profile', label: 'Perfil y Tasa BCV', icon: UserCog, visible: true },
-        { id: 'usuarios', label: 'Usuarios y Roles', icon: ShieldCheck, visible: esAdminODev },
+        { path: '/reportes', label: 'Reportes', icon: BarChart3, visible: puedeGestionarCatalogo },
+        { path: '/calculadora', label: 'Calculadora', icon: Calculator, visible: true },
+        { path: '/notificaciones', label: 'Alertas', icon: Bell, visible: true, badge: alertCount },
+        { path: '/perfil', label: 'Perfil y Tasa BCV', icon: UserCog, visible: true },
+        { path: '/usuarios', label: 'Usuarios y Roles', icon: ShieldCheck, visible: esAdminODev },
       ],
     },
   ];
@@ -117,9 +119,9 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
   const modeLabel = mode === 'dual' ? 'DUAL' : mode === 'usd' ? 'USD' : 'Bs.';
   const alertLabel = alertCount > 99 ? '99+' : String(alertCount);
 
-  const navigate = (tab: AppTab) => {
+  const navigate = (path: string) => {
     setMoreOpen(false);
-    onSelectTab(tab);
+    routerNavigate(path);
   };
 
   return (
@@ -159,12 +161,12 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                 <ul className="space-y-1">
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
-                    const active = activeTab === item.id;
+                    const active = activePath === item.path;
                     return (
-                      <li key={item.id}>
-                        <button
-                          type="button"
-                          onClick={() => navigate(item.id)}
+                      <li key={item.path}>
+                        <Link
+                          to={item.path}
+                          onClick={() => setMoreOpen(false)}
                           aria-current={active ? 'page' : undefined}
                           className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition ${
                             active
@@ -185,7 +187,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                               {item.badge > 99 ? '99+' : item.badge}
                             </span>
                           )}
-                        </button>
+                        </Link>
                       </li>
                     );
                   })}
@@ -230,7 +232,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
               className="w-8 h-8 rounded-lg lg:hidden object-contain"
             />
             <h1 className="font-display font-bold text-base sm:text-lg text-[var(--pq-on-surface)] truncate">
-              {TAB_TITLES[activeTab]}
+              {ROUTE_TITLES[activePath] ?? 'Dashboard'}
             </h1>
           </div>
 
@@ -299,7 +301,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             {/* Bell -> Alertas */}
             <button
               type="button"
-              onClick={() => navigate('notificaciones')}
+              onClick={() => navigate('/notificaciones')}
               data-testid="alerts-bell"
               aria-label={
                 alertCount > 0
@@ -307,7 +309,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                   : 'Centro de alertas: sin alertas'
               }
               className={`relative w-9 h-9 rounded-full border flex items-center justify-center transition ${
-                activeTab === 'notificaciones'
+                activePath === '/notificaciones'
                   ? 'border-[#ffc107] bg-[#ffc107] text-[#261a00]'
                   : 'border-[var(--pq-border)] bg-[var(--pq-surface-1)] text-[var(--pq-on-surface)] hover:border-[var(--pq-border-strong)]'
               }`}
@@ -333,19 +335,20 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
       >
         {(
           [
-            { id: 'dashboard', label: 'Inicio', icon: LayoutDashboard },
-            { id: 'orders', label: 'Pedidos', icon: ClipboardList },
-            { id: 'inventory', label: 'Inventario', icon: Boxes },
-            { id: 'clients', label: 'Clientes', icon: Users },
-          ] as { id: AppTab; label: string; icon: LucideIcon }[]
+            { path: '/', label: 'Inicio', icon: LayoutDashboard },
+            { path: '/pedidos', label: 'Pedidos', icon: ClipboardList },
+            { path: '/inventario', label: 'Inventario', icon: Boxes },
+            { path: '/clientes', label: 'Clientes', icon: Users },
+          ] as { path: string; label: string; icon: LucideIcon }[]
         ).map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.id;
+          const active = activePath === item.path;
           return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigate(item.id)}
+            <Link
+              key={item.path}
+              to={item.path}
+              onClick={() => setMoreOpen(false)}
+              aria-current={active ? 'page' : undefined}
               className={`flex flex-col items-center gap-0.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold transition ${
                 active
                   ? 'bg-[#ffc107] text-[#261a00]'
@@ -354,7 +357,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             >
               <Icon className="w-4 h-4" aria-hidden="true" />
               <span>{item.label}</span>
-            </button>
+            </Link>
           );
         })}
         <button
@@ -390,14 +393,14 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
             <div className="grid grid-cols-2 gap-2.5">
               {groups
                 .flatMap((g) => g.items)
-                .filter((i) => i.visible && !['dashboard', 'orders', 'inventory', 'clients'].includes(i.id))
+                .filter((i) => i.visible && !['/', '/pedidos', '/inventario', '/clientes'].includes(i.path))
                 .map((item) => {
                   const Icon = item.icon;
                   return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => navigate(item.id)}
+                    <Link
+                      key={item.path}
+                      to={item.path}
+                      onClick={() => setMoreOpen(false)}
                       className="flex items-center gap-2.5 p-3 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] text-left text-xs font-semibold"
                     >
                       <Icon className="w-4 h-4 text-[var(--pq-accent-text)] shrink-0" aria-hidden="true" />
@@ -407,7 +410,7 @@ export function Layout({ activeTab, onSelectTab, children }: LayoutProps) {
                           {item.badge}
                         </span>
                       )}
-                    </button>
+                    </Link>
                   );
                 })}
             </div>

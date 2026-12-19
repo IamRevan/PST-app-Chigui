@@ -3,7 +3,7 @@ import { useData } from "./useData";
 import apiClient from "../api/client";
 import { ENDPOINTS } from "../api/endpoints";
 import type { EntityId } from "../api/endpoints";
-import { invalidatePanQueoQueries } from "../queryClient";
+import { invalidatePanQueoQueries, queryClient } from "../queryClient";
 
 export const PEDIDOS_INVALIDATION_PREFIXES = [
   "pedidos",
@@ -60,11 +60,56 @@ export interface PedidoActionVariables {
   payload: any;
 }
 
+const patchPedidoData = (
+  old: any,
+  pedidoId: EntityId,
+  patch: Record<string, any>,
+): any => {
+  const targetId = Number(pedidoId);
+  if (Array.isArray(old)) {
+    return old.map((item) =>
+      Number(item?.id_pedido) === targetId ? { ...item, ...patch } : item,
+    );
+  }
+  if (old && typeof old === "object") {
+    if (Array.isArray(old.pedidos)) {
+      return {
+        ...old,
+        pedidos: old.pedidos.map((item: any) =>
+          Number(item?.id_pedido) === targetId ? { ...item, ...patch } : item,
+        ),
+      };
+    }
+    if (Number(old.id_pedido) === targetId) {
+      return { ...old, ...patch };
+    }
+  }
+  return old;
+};
+
 export const useCambiarEstadoPedidoMutation = () => {
   return useMutation({
     mutationFn: ({ pedidoId, payload }: PedidoActionVariables) =>
       apiClient.patch(ENDPOINTS.PEDIDO_ESTADO(pedidoId), payload),
-    onSuccess: async () => {
+    onMutate: async ({ pedidoId, payload }) => {
+      await queryClient.cancelQueries({ queryKey: ["pedidos"] });
+      const previousQueries = queryClient.getQueriesData({
+        queryKey: ["pedidos"],
+      });
+      if (payload && typeof payload === "object") {
+        queryClient.setQueriesData({ queryKey: ["pedidos"] }, (old) =>
+          patchPedidoData(old, pedidoId, payload),
+        );
+      }
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      if (!context?.previousQueries) return;
+      for (const [key, data] of context.previousQueries) {
+        queryClient.setQueryData(key, data);
+      }
+    },
+    onSettled: async () => {
       await invalidatePanQueoQueries(PEDIDOS_INVALIDATION_PREFIXES);
     },
   });

@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { loginSchema, type LoginInput } from '@panqueo/shared';
+import {
+  loginSchema,
+  restablecerPasswordSchema,
+  solicitarRecuperacionSchema,
+  type LoginInput,
+  type RestablecerPasswordInput,
+  type SolicitarRecuperacionInput,
+} from '@panqueo/shared';
 import {
   Eye,
   EyeOff,
@@ -23,6 +31,7 @@ const REMEMBER_EMAIL_KEY = 'pq_remember_email';
 type AuthView = 'login' | 'forgot-request' | 'forgot-sent' | 'forgot-reset' | 'forgot-done';
 
 export function LoginPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const { login, verifyMfa, cancelMfa, pendingMfaToken, authNotice, clearAuthNotice } = useAuth();
   const savedEmail = (() => {
     try {
@@ -41,13 +50,8 @@ export function LoginPage() {
   const [info, setInfo] = useState<string | null>(null);
   const [needsVerification, setNeedsVerification] = useState(false);
   const [mfaSubmitting, setMfaSubmitting] = useState(false);
-
-  // Estado del flujo de recuperación de contraseña
-  const [recoveryEmail, setRecoveryEmail] = useState(savedEmail);
-  const [resetToken, setResetToken] = useState('');
-  const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [recoverySubmitting, setRecoverySubmitting] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
 
   const {
     register,
@@ -59,21 +63,34 @@ export function LoginPage() {
     defaultValues: { email: savedEmail, password: '' },
   });
 
+  const recoveryForm = useForm<SolicitarRecuperacionInput>({
+    resolver: zodResolver(solicitarRecuperacionSchema),
+    defaultValues: { email: savedEmail },
+  });
+
+  const resetForm = useForm<RestablecerPasswordInput>({
+    resolver: zodResolver(restablecerPasswordSchema),
+    defaultValues: { token: '', password: '' },
+  });
+
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const resetParam = params.get('reset');
-    const verifyParam = params.get('verify');
+    const resetParam = searchParams.get('reset');
+    const verifyParam = searchParams.get('verify');
 
     if (resetParam) {
-      setResetToken(resetParam);
+      resetForm.setValue('token', resetParam);
       setView('forgot-reset');
       setError(null);
-      window.history.replaceState({}, '', window.location.pathname);
+      const next = new URLSearchParams(searchParams);
+      next.delete('reset');
+      setSearchParams(next, { replace: true });
       return;
     }
 
     if (verifyParam) {
-      window.history.replaceState({}, '', window.location.pathname);
+      const next = new URLSearchParams(searchParams);
+      next.delete('verify');
+      setSearchParams(next, { replace: true });
       (async () => {
         try {
           const res = await apiFetch('/auth/verificar-email', {
@@ -91,7 +108,7 @@ export function LoginPage() {
         }
       })();
     }
-  }, []);
+  }, [searchParams, setSearchParams, resetForm]);
 
   const persistRememberedEmail = (email: string) => {
     try {
@@ -153,20 +170,13 @@ export function LoginPage() {
     }
   };
 
-  const handleRequestRecovery = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const email = recoveryEmail.trim();
-    if (!email) {
-      setError('Ingresa tu correo electrónico.');
-      return;
-    }
+  const handleRequestRecovery = recoveryForm.handleSubmit(async (data) => {
     setError(null);
     setInfo(null);
-    setRecoverySubmitting(true);
     try {
       const res = await apiFetch('/auth/solicitar-recuperacion', {
         method: 'POST',
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email: data.email }),
         skipAuthRedirect: true,
       });
       setInfo(
@@ -178,55 +188,38 @@ export function LoginPage() {
       setError(
         err instanceof ApiError ? err.message : 'No se pudo enviar la solicitud de recuperación.',
       );
-    } finally {
-      setRecoverySubmitting(false);
     }
-  };
+  });
 
-  const handleResetPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!resetToken.trim()) {
-      setError('Ingresa el token o código que recibiste.');
+  const handleResetPassword = resetForm.handleSubmit(async (data) => {
+    if (data.password !== confirmPassword) {
+      setConfirmError('Las contraseñas no coinciden.');
       return;
     }
-    if (newPassword.length < 12) {
-      setError('La contraseña debe tener al menos 12 caracteres.');
-      return;
-    }
-    if (newPassword.length > 72) {
-      setError('La contraseña no puede superar los 72 caracteres.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Las contraseñas no coinciden.');
-      return;
-    }
+    setConfirmError(null);
     setError(null);
     setInfo(null);
-    setRecoverySubmitting(true);
     try {
       const res = await apiFetch('/auth/restablecer-password', {
         method: 'POST',
-        body: JSON.stringify({ token: resetToken.trim(), password: newPassword }),
+        body: JSON.stringify({ token: data.token, password: data.password }),
         skipAuthRedirect: true,
       });
       setInfo(res.message || 'Contraseña actualizada correctamente. Ya puedes iniciar sesión.');
-      setNewPassword('');
       setConfirmPassword('');
-      setResetToken('');
+      resetForm.reset({ token: '', password: '' });
       setView('forgot-done');
     } catch (err) {
       setError(
         err instanceof ApiError ? err.message : 'No se pudo restablecer la contraseña.',
       );
-    } finally {
-      setRecoverySubmitting(false);
     }
-  };
+  });
 
   const backToLogin = () => {
     setError(null);
     setInfo(null);
+    setConfirmError(null);
     setView('login');
   };
 
@@ -423,7 +416,7 @@ export function LoginPage() {
                 type="button"
                 onClick={() => {
                   const typedEmail = getValues('email').trim();
-                  if (typedEmail) setRecoveryEmail(typedEmail);
+                  if (typedEmail) recoveryForm.setValue('email', typedEmail);
                   setError(null);
                   setInfo(null);
                   setView('forgot-request');
@@ -470,20 +463,21 @@ export function LoginPage() {
                   id="recovery-email"
                   type="email"
                   autoComplete="email"
-                  required
-                  value={recoveryEmail}
-                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  aria-invalid={Boolean(recoveryForm.formState.errors.email)}
+                  aria-describedby={recoveryForm.formState.errors.email ? 'recovery-email-err' : undefined}
+                  {...recoveryForm.register('email')}
                   placeholder="admin@panqueo.com"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
                 />
               </div>
+              <FieldError id="recovery-email-err" message={recoveryForm.formState.errors.email?.message} />
             </div>
             <button
               type="submit"
-              disabled={recoverySubmitting}
+              disabled={recoveryForm.formState.isSubmitting}
               className="w-full h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm shadow-sm hover:brightness-95 disabled:opacity-60 transition"
             >
-              {recoverySubmitting ? 'Enviando solicitud...' : 'Enviar enlace de recuperación'}
+              {recoveryForm.formState.isSubmitting ? 'Enviando solicitud...' : 'Enviar enlace de recuperación'}
             </button>
             <div className="flex items-center justify-between gap-2 pt-1">
               <button
@@ -550,13 +544,14 @@ export function LoginPage() {
                 <input
                   id="reset-token"
                   type="text"
-                  required
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
+                  aria-invalid={Boolean(resetForm.formState.errors.token)}
+                  aria-describedby={resetForm.formState.errors.token ? 'reset-token-err' : undefined}
+                  {...resetForm.register('token')}
                   placeholder="Pega aquí el token recibido"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
                 />
               </div>
+              <FieldError id="reset-token-err" message={resetForm.formState.errors.token?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="reset-password">
@@ -571,9 +566,9 @@ export function LoginPage() {
                   id="reset-password"
                   type={showNewPassword ? 'text' : 'password'}
                   autoComplete="new-password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  aria-invalid={Boolean(resetForm.formState.errors.password)}
+                  aria-describedby={resetForm.formState.errors.password ? 'reset-password-err' : undefined}
+                  {...resetForm.register('password')}
                   placeholder="••••••••••••"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-10 text-sm text-[var(--pq-on-surface)]"
                 />
@@ -590,6 +585,7 @@ export function LoginPage() {
                   )}
                 </button>
               </div>
+              <FieldError id="reset-password-err" message={resetForm.formState.errors.password?.message} />
             </div>
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--pq-on-surface-muted)] mb-1.5" htmlFor="reset-confirm">
@@ -605,12 +601,18 @@ export function LoginPage() {
                   type={showNewPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   required
+                  aria-invalid={Boolean(confirmError)}
+                  aria-describedby={confirmError ? 'reset-confirm-err' : undefined}
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (confirmError) setConfirmError(null);
+                  }}
                   placeholder="••••••••••••"
                   className="w-full h-11 rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] pl-10 pr-3.5 text-sm text-[var(--pq-on-surface)]"
                 />
               </div>
+              <FieldError id="reset-confirm-err" message={confirmError ?? undefined} />
             </div>
             <div className="flex gap-2">
               <button
@@ -623,10 +625,10 @@ export function LoginPage() {
               </button>
               <button
                 type="submit"
-                disabled={recoverySubmitting}
+                disabled={resetForm.formState.isSubmitting}
                 className="flex-1 h-11 rounded-xl bg-[#ffc107] text-[#261a00] font-display font-bold text-sm hover:brightness-95 disabled:opacity-60 transition"
               >
-                {recoverySubmitting ? 'Guardando...' : 'Restablecer contraseña'}
+                {resetForm.formState.isSubmitting ? 'Guardando...' : 'Restablecer contraseña'}
               </button>
             </div>
           </form>

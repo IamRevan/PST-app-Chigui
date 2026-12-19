@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -8,6 +8,13 @@ import {
   TextInput,
   TouchableOpacity,
 } from "react-native";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useReducedMotion } from "react-native-reanimated";
+import {
+  getSiguienteEstadoEntrega,
+  puedeTransicionarEstadoEntrega,
+} from "@panqueo/shared";
 import {
   Plus,
   Search,
@@ -17,10 +24,18 @@ import {
   Calendar,
   ArrowRight,
   ReceiptText,
+  ChevronRight,
 } from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
-import { Badge, Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
+import {
+  Badge,
+  Icon,
+  PressableScale,
+  FadeInView,
+  SkeletonBox,
+  useToast,
+} from "../../components/ui";
 import {
   fonts,
   typography,
@@ -30,7 +45,11 @@ import {
   tabularNums,
 } from "../../lib/theme";
 import { useTheme } from "../../lib/theme/ThemeContext";
-import { usePedidos } from "../../lib/hooks/usePedidos";
+import { useAuth } from "../../auth/AuthContext";
+import {
+  usePedidos,
+  useCambiarEstadoPedidoMutation,
+} from "../../lib/hooks/usePedidos";
 import { useCurrency } from "../../lib/currency";
 
 type ThemeColors = ReturnType<typeof useTheme>["colors"];
@@ -87,12 +106,36 @@ const PAY_BADGE_VARIANT_MAP: Record<string, BadgeVariant> = {
 export const OrdersScreen = ({ navigation }: ScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+  const { user } = useAuth();
+  const { showToast } = useToast();
+  const reduceMotion = useReducedMotion();
+  const swipeRefs = useRef<Record<number, SwipeableMethods | null>>({});
 
   const [activeFilter, setActiveFilter] = useState<OrderFilter>("Todos");
   const [search, setSearch] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const { data: rawOrders, loading, refetch } = usePedidos();
+  const cambiarEstado = useCambiarEstadoPedidoMutation();
   const { format } = useCurrency();
+
+  const handleAdvanceOrder = useCallback(
+    async (order: OrderItem, nextState: string) => {
+      swipeRefs.current[order.id_pedido]?.close();
+      try {
+        await cambiarEstado.mutateAsync({
+          pedidoId: order.id_pedido,
+          payload: { estado_entrega: nextState },
+        });
+        showToast(`Pedido #${order.id_pedido} → ${nextState}`, "success");
+      } catch (err: any) {
+        showToast(
+          err?.message || "No se pudo actualizar el estado del pedido.",
+          "error",
+        );
+      }
+    },
+    [cambiarEstado, showToast],
+  );
 
   const orders: OrderItem[] = Array.isArray(rawOrders)
     ? rawOrders
@@ -235,69 +278,129 @@ export const OrdersScreen = ({ navigation }: ScreenProps) => {
             const fechaEntrega = order.fecha_entrega
               ? String(order.fecha_entrega).slice(0, 10)
               : "Por definir";
+            const nextState = getSiguienteEstadoEntrega(order.estado_entrega);
+            const canAdvance = Boolean(
+              nextState &&
+                puedeTransicionarEstadoEntrega(
+                  user?.rol,
+                  order.estado_entrega,
+                  nextState,
+                ),
+            );
 
-            return (
-              <FadeInView key={order.id_pedido} delay={Math.min(120, idx * 25)}>
-                <PressableScale
-                  style={styles.orderCard}
-                  onPress={() =>
-                    navigation.navigate("DetallePedido", {
-                      pedidoId: order.id_pedido,
-                    })
-                  }
-                  accessibilityRole="button"
-                  accessibilityLabel={`Ver detalle del pedido ${order.id_pedido}`}
-                >
-                  <View style={styles.orderTop}>
-                    <View style={styles.orderTopLeft}>
-                      <Text style={styles.orderId}>#{order.id_pedido}</Text>
-                      <Badge label={order.estado_entrega} variant={badgeVariant} dot />
-                      {order.es_delivery ? (
-                        <View style={styles.deliveryIconWrap}>
-                          <Icon
-                            icon={Truck}
-                            size={16}
-                            color={colors.primary}
-                          />
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text style={styles.orderTotal}>
-                      {format(order.costo_total || 0)}
-                    </Text>
-                  </View>
-
-                  <View style={styles.orderDetails}>
-                    <View style={styles.detailRow}>
-                      <View style={styles.detailIconLabel}>
+            const cardContent = (
+              <PressableScale
+                style={styles.orderCard}
+                onPress={() =>
+                  navigation.navigate("DetallePedido", {
+                    pedidoId: order.id_pedido,
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`Ver detalle del pedido ${order.id_pedido}`}
+              >
+                <View style={styles.orderTop}>
+                  <View style={styles.orderTopLeft}>
+                    <Text style={styles.orderId}>#{order.id_pedido}</Text>
+                    <Badge label={order.estado_entrega} variant={badgeVariant} dot />
+                    {order.es_delivery ? (
+                      <View style={styles.deliveryIconWrap}>
                         <Icon
-                          icon={User}
-                          size={15}
+                          icon={Truck}
+                          size={16}
                           color={colors.primary}
                         />
-                        <Text style={styles.detailClient} numberOfLines={1}>
-                          {clientName}
-                        </Text>
                       </View>
-                    </View>
-                    <View style={styles.detailRowBetween}>
-                      <View style={styles.detailIconLabel}>
-                        <Icon
-                          icon={Calendar}
-                          size={14}
-                          color={colors.onSurfaceVariant}
-                        />
-                        <Text style={styles.detailDate}>{fechaEntrega}</Text>
-                      </View>
-                      <Badge label={payState} variant={payVariant} />
+                    ) : null}
+                  </View>
+                  <Text style={styles.orderTotal}>
+                    {format(order.costo_total || 0)}
+                  </Text>
+                </View>
+
+                <View style={styles.orderDetails}>
+                  <View style={styles.detailRow}>
+                    <View style={styles.detailIconLabel}>
+                      <Icon
+                        icon={User}
+                        size={15}
+                        color={colors.primary}
+                      />
+                      <Text style={styles.detailClient} numberOfLines={1}>
+                        {clientName}
+                      </Text>
                     </View>
                   </View>
+                  <View style={styles.detailRowBetween}>
+                    <View style={styles.detailIconLabel}>
+                      <Icon
+                        icon={Calendar}
+                        size={14}
+                        color={colors.onSurfaceVariant}
+                      />
+                      <Text style={styles.detailDate}>{fechaEntrega}</Text>
+                    </View>
+                    <Badge label={payState} variant={payVariant} />
+                  </View>
+                </View>
 
+                <View style={styles.cardFooterRow}>
                   <View style={styles.viewDetailBar}>
                     <Text style={styles.viewDetailText}>Ver Detalle y Pagos</Text>
                     <Icon icon={ArrowRight} size={16} color={colors.primary} />
                   </View>
-                </PressableScale>
+                  {canAdvance && nextState ? (
+                    <TouchableOpacity
+                      style={styles.advanceBtn}
+                      onPress={() => handleAdvanceOrder(order, nextState)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Avanzar pedido ${order.id_pedido} a ${nextState}`}
+                    >
+                      <Text style={styles.advanceBtnText} numberOfLines={1}>
+                        {nextState}
+                      </Text>
+                      <Icon
+                        icon={ChevronRight}
+                        size={15}
+                        color={colors.onPrimaryContainer}
+                      />
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              </PressableScale>
+            );
+
+            return (
+              <FadeInView key={order.id_pedido} delay={Math.min(120, idx * 25)}>
+                {canAdvance && nextState ? (
+                  <ReanimatedSwipeable
+                    ref={(ref) => {
+                      swipeRefs.current[order.id_pedido] = ref;
+                    }}
+                    friction={reduceMotion ? 1 : 2}
+                    overshootRight={false}
+                    rightThreshold={60}
+                    renderRightActions={() => (
+                      <TouchableOpacity
+                        style={styles.swipeAdvanceAction}
+                        onPress={() => handleAdvanceOrder(order, nextState)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Avanzar a ${nextState}`}
+                      >
+                        <Icon
+                          icon={ChevronRight}
+                          size={20}
+                          color={colors.onPrimaryContainer}
+                        />
+                        <Text style={styles.swipeActionText}>{nextState}</Text>
+                      </TouchableOpacity>
+                    )}
+                  >
+                    {cardContent}
+                  </ReanimatedSwipeable>
+                ) : (
+                  cardContent
+                )}
               </FadeInView>
             );
           })}
@@ -492,12 +595,19 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       color: colors.onSurfaceVariant,
       fontSize: 12,
     },
+    cardFooterRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
     viewDetailBar: {
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 6,
       minHeight: 44,
+      paddingHorizontal: 10,
       borderRadius: borderRadius.lg,
       backgroundColor: colors.surfaceContainerLow,
       borderWidth: 1,
@@ -507,6 +617,38 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       ...typography.labelBold,
       color: colors.primary,
       fontSize: 13,
+    },
+    advanceBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      minHeight: 44,
+      paddingHorizontal: 12,
+      borderRadius: borderRadius.lg,
+      backgroundColor: colors.primaryContainer,
+    },
+    advanceBtnText: {
+      ...typography.labelBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 12.5,
+    },
+    swipeAdvanceAction: {
+      width: 112,
+      marginLeft: 8,
+      borderRadius: borderRadius.xl,
+      backgroundColor: colors.primaryContainer,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      paddingHorizontal: 8,
+    },
+    swipeActionText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interBold,
+      color: colors.onPrimaryContainer,
+      fontSize: 11.5,
+      textAlign: "center",
     },
     emptyCard: {
       alignItems: "center",

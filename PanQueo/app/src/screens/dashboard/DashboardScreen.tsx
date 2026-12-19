@@ -27,6 +27,7 @@ import {
   Package,
 } from "lucide-react-native";
 import { useFocusEffect } from "@react-navigation/native";
+import { BarChart } from "react-native-gifted-charts";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Badge, Icon, PressableScale, FadeInView, SkeletonBox } from "../../components/ui";
 import type { LucideIcon } from "../../components/ui";
@@ -183,6 +184,7 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
   const [showCalculadora, setShowCalculadora] = useState(false);
   const [showLoteModal, setShowLoteModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [chartWidth, setChartWidth] = useState(0);
 
   const ingredientes = Array.isArray(rawIngredientes)
     ? rawIngredientes
@@ -469,43 +471,88 @@ export const DashboardScreen = ({ navigation }: ScreenProps) => {
           ))}
         </FadeInView>
 
-        {/* Gráfico visual limpio de barras horizontales de distribución de pedidos */}
+        {/* Gráfico real de barras de distribución de pedidos e ingresos */}
         <FadeInView delay={90} style={styles.surfaceCard}>
           <View style={styles.cardHead}>
             <View style={{ flex: 1 }}>
               <Text style={styles.cardTitle}>Distribución de pedidos</Text>
-              <Text style={styles.cardSub}>Volumen actual en cocina y despacho</Text>
+              <Text style={styles.cardSub}>Volumen e ingresos por estado actual</Text>
             </View>
             <View style={styles.totalPill}>
               <Text style={styles.totalPillText}>{chartData.total} total</Text>
             </View>
           </View>
 
-          <View style={styles.barsList}>
-            {chartData.items.map((item) => (
-              <View key={item.estado} style={styles.barRow}>
-                <View style={styles.barRowTop}>
-                  <View style={styles.barLabelWrap}>
-                    <View style={[styles.barDot, { backgroundColor: item.color }]} />
-                    <Text style={styles.barLabel}>{item.estado}</Text>
+          {chartData.total === 0 ? (
+            <View style={styles.emptyBox}>
+              <Icon icon={BarChart3} size={28} color={colors.outline} />
+              <Text style={styles.emptyBoxTitle}>Sin datos de pedidos</Text>
+              <Text style={styles.emptyBoxDesc}>
+                Crea un pedido para visualizar la distribución e ingresos.
+              </Text>
+            </View>
+          ) : (
+            <View
+              style={styles.chartWrap}
+              onLayout={(e) => {
+                const w = Math.floor(e.nativeEvent.layout.width);
+                if (w > 0 && w !== chartWidth) setChartWidth(w);
+              }}
+            >
+              <BarChart
+                data={chartData.items.map((item) => ({
+                  value: item.cantidad,
+                  label:
+                    item.estado === "Por Preparar"
+                      ? "Preparar"
+                      : item.estado === "En Cocina"
+                        ? "Cocina"
+                        : item.estado,
+                  frontColor: item.color,
+                  topLabelComponent: () => (
+                    <Text style={[styles.chartTopVal, { color: item.textColor }]}>
+                      {item.cantidad}
+                    </Text>
+                  ),
+                }))}
+                width={Math.max(180, (chartWidth || 280) - 36)}
+                height={138}
+                barWidth={30}
+                spacing={Math.max(14, Math.floor(((chartWidth || 280) - 180) / 4))}
+                barBorderRadius={8}
+                barBorderBottomLeftRadius={2}
+                barBorderBottomRightRadius={2}
+                noOfSections={3}
+                maxValue={Math.max(3, ...chartData.items.map((i) => i.cantidad))}
+                yAxisThickness={0}
+                xAxisThickness={1}
+                xAxisColor={colors.borderWarm}
+                rulesColor={colors.borderWarm}
+                rulesType="dashed"
+                yAxisTextStyle={styles.chartAxisText}
+                xAxisLabelTextStyle={styles.chartXAxisText}
+                isAnimated={false}
+                disableScroll
+                hideOrigin
+              />
+
+              <View style={styles.chartLegendGrid}>
+                {chartData.items.map((item) => (
+                  <View key={item.estado} style={styles.chartLegendItem}>
+                    <View style={styles.barLabelWrap}>
+                      <View style={[styles.barDot, { backgroundColor: item.color }]} />
+                      <Text style={styles.chartLegendLabel} numberOfLines={1}>
+                        {item.estado}
+                      </Text>
+                    </View>
+                    <Text style={[styles.chartLegendMeta, { color: item.textColor }]}>
+                      {item.cantidad} · {format(item.monto)}
+                    </Text>
                   </View>
-                  <Text style={[styles.barCount, { color: item.textColor }]}>
-                    {item.cantidad}
-                  </Text>
-                </View>
-                <View style={styles.barTrack}>
-                  {item.pct > 0 ? (
-                    <View
-                      style={[
-                        styles.barFill,
-                        { width: `${item.pct}%` as `${number}%`, backgroundColor: item.color },
-                      ]}
-                    />
-                  ) : null}
-                </View>
+                ))}
               </View>
-            ))}
-          </View>
+            </View>
+          )}
         </FadeInView>
 
         {/* Sección Producción Activa */}
@@ -900,6 +947,58 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       ...tabularNums,
       fontFamily: fonts.interSemiBold,
       color: colors.onSurfaceVariant,
+      fontSize: 11,
+    },
+    chartWrap: {
+      marginTop: 4,
+      gap: 12,
+      overflow: "hidden",
+    },
+    chartTopVal: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      fontSize: 11,
+      marginBottom: 4,
+    },
+    chartAxisText: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 10.5,
+    },
+    chartXAxisText: {
+      ...typography.metadata,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurfaceVariant,
+      fontSize: 10.5,
+    },
+    chartLegendGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      paddingTop: 4,
+      borderTopWidth: 1,
+      borderTopColor: colors.borderWarm,
+    },
+    chartLegendItem: {
+      width: "48%",
+      flexGrow: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 6,
+    },
+    chartLegendLabel: {
+      ...typography.metadata,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurface,
+      fontSize: 11.5,
+    },
+    chartLegendMeta: {
+      ...typography.metadata,
+      ...tabularNums,
+      fontFamily: fonts.interSemiBold,
       fontSize: 11,
     },
     barsList: { gap: 10, marginTop: 2 },

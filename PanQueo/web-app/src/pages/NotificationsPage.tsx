@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Clock, PackageOpen, CheckCircle2, ArrowRight } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import type { AlertasResponse, AppTab } from '../lib/types';
+import type { AlertasResponse } from '../lib/types';
 import { EmptyState, ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
 
 type NotifFilter = 'all' | 'expiring' | 'low';
 
-export function NotificationsPage({ onNavigate }: { onNavigate: (tab: AppTab) => void }) {
+export function NotificationsPage() {
+  const navigate = useNavigate();
   const [filter, setFilter] = useState<NotifFilter>('all');
 
   const alertasQuery = useQuery({
@@ -116,7 +118,7 @@ export function NotificationsPage({ onNavigate }: { onNavigate: (tab: AppTab) =>
               <button
                 key={`v-${a.id_lote}`}
                 type="button"
-                onClick={() => onNavigate('inventory')}
+                onClick={() => navigate('/inventario')}
                 className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-3"
               >
                 <div className="flex items-start gap-3">
@@ -157,7 +159,7 @@ export function NotificationsPage({ onNavigate }: { onNavigate: (tab: AppTab) =>
               <button
                 key={`b-${item.id_ingrediente}`}
                 type="button"
-                onClick={() => onNavigate('inventory')}
+                onClick={() => navigate('/inventario')}
                 className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-3"
               >
                 <div className="flex items-start gap-3">

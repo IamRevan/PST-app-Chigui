@@ -9,6 +9,7 @@ import {
 } from "react-native";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
+import { BarChart, PieChart } from "react-native-gifted-charts";
 import {
   ArrowLeft,
   Factory,
@@ -230,6 +231,7 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
   const [agendaDias, setAgendaDias] = useState<number>(7);
   const [refreshing, setRefreshing] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [chartWidth, setChartWidth] = useState(0);
 
   const { user } = useAuth();
   const rolUsuario = String(user?.rol || "").toLowerCase();
@@ -324,7 +326,49 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
   );
   const maxProd = Math.max(1, ...recetasProd.map((r) => toNum(r[1])));
 
+  const shortLabel = (raw: string, max = 9) => {
+    const clean = String(raw || "").trim();
+    return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+  };
+
+  const piePalette = [
+    colors.primaryContainer,
+    colors.primary,
+    colors.tertiary,
+    colors.enCocina,
+    colors.secondary,
+    colors.error,
+  ];
+  const pieMetodosData = porMetodoCierre
+    .map((m, idx) => ({
+      value: Math.max(0, toNum(m.total_usd)),
+      color: piePalette[idx % piePalette.length],
+      label: `${m.metodo_pago || "Método"} (${m.moneda || "USD"})`,
+    }))
+    .filter((d) => d.value > 0);
+  const pieMetodosTotal = pieMetodosData.reduce((s, d) => s + d.value, 0);
+
   const lotesVencidos = Array.isArray(mermas.lotes) ? mermas.lotes : [];
+  const topMermasBarData = lotesVencidos
+    .slice()
+    .sort((a, b) => toNum(b.cantidad_actual) - toNum(a.cantidad_actual))
+    .slice(0, 6)
+    .map((l) => {
+      const val = Math.max(0, toNum(l.cantidad_actual));
+      const label = shortLabel(
+        l.Ingrediente?.nombre_ing || `Lote ${l.id_lote}`,
+        8,
+      );
+      return {
+        value: val,
+        label,
+        frontColor: colors.error,
+        topLabelComponent: () => (
+          <Text style={[styles.chartTopVal, { color: colors.error }]}>{val}</Text>
+        ),
+      };
+    });
+  const maxMermaVal = Math.max(1, ...topMermasBarData.map((d) => d.value));
   const registrosTraz = Array.isArray(trazabilidad.registros) ? trazabilidad.registros : [];
 
   const totalAbonadoNum = toNum(balance.totalAbonado);
@@ -639,6 +683,51 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 </View>
               ) : (
                 <View style={styles.barsList}>
+                  <View
+                    style={styles.chartWrap}
+                    onLayout={(e) => {
+                      const w = Math.floor(e.nativeEvent.layout.width);
+                      if (w > 0 && w !== chartWidth) setChartWidth(w);
+                    }}
+                  >
+                    <BarChart
+                      data={recetasProd.slice(0, 6).map(([nombre, cantidad], idx) => {
+                        const val = toNum(cantidad);
+                        return {
+                          value: val,
+                          label: shortLabel(nombre, 8),
+                          frontColor:
+                            idx % 2 === 0
+                              ? colors.primaryContainer
+                              : colors.primary,
+                          topLabelComponent: () => (
+                            <Text style={[styles.chartTopVal, { color: colors.primary }]}>
+                              {val}
+                            </Text>
+                          ),
+                        };
+                      })}
+                      width={Math.max(180, (chartWidth || 280) - 36)}
+                      height={148}
+                      barWidth={26}
+                      spacing={18}
+                      barBorderRadius={8}
+                      barBorderBottomLeftRadius={2}
+                      barBorderBottomRightRadius={2}
+                      noOfSections={3}
+                      maxValue={Math.max(3, maxProd)}
+                      yAxisThickness={0}
+                      xAxisThickness={1}
+                      xAxisColor={colors.borderWarm}
+                      rulesColor={colors.borderWarm}
+                      rulesType="dashed"
+                      yAxisTextStyle={styles.chartAxisText}
+                      xAxisLabelTextStyle={styles.chartXAxisText}
+                      isAnimated={false}
+                      hideOrigin
+                    />
+                  </View>
+
                   {recetasProd.map(([nombre, cantidad]) => {
                     const cantNum = toNum(cantidad);
                     const pct = Math.max(6, Math.round((cantNum / maxProd) * 100));
@@ -890,42 +979,89 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
                 <Text style={styles.emptyText}>No se han registrado pagos el día de hoy.</Text>
               </View>
             ) : (
-              porMetodoCierre.map((m, idx) => {
-                const usdVal = toNum(m.total_usd);
-                const pct = Math.max(6, Math.round((usdVal / maxMetodoUsd) * 100));
-                return (
-                  <View
-                    key={`${m.metodo_pago}_${m.moneda}_${idx}`}
-                    style={styles.cierreMethodCard}
-                  >
-                    <View style={styles.cierreTopRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.cierreMethodName}>
-                          {m.metodo_pago || "Método"} · {m.moneda || "USD"}
-                        </Text>
-                        <Text style={styles.cierreMethodMeta}>
-                          {m.cantidad ?? 0} {m.cantidad === 1 ? "pago" : "pagos"}
-                        </Text>
-                      </View>
-                      <View style={styles.cierreMethodRight}>
-                        <Text style={styles.cierreMethodOrig}>
-                          {formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD")}
-                        </Text>
-                        {m.moneda && m.moneda !== "USD" ? (
-                          <Text style={styles.cierreMethodUsd}>
-                            ≈ ${usdVal.toFixed(2)}
-                          </Text>
-                        ) : null}
-                      </View>
-                    </View>
-                    <View style={styles.barTrack}>
-                      <View
-                        style={[styles.barFill, { width: `${pct}%` as `${number}%` }]}
+              <>
+                {pieMetodosData.length > 0 && (
+                  <View style={styles.surfaceCard}>
+                    <Text style={styles.cardSectionTitle}>Distribución por método de pago</Text>
+                    <View style={styles.donutWrap}>
+                      <PieChart
+                        data={pieMetodosData}
+                        donut
+                        radius={68}
+                        innerRadius={44}
+                        innerCircleColor={colors.surfaceContainerLowest}
+                        centerLabelComponent={() => (
+                          <View style={styles.donutCenter}>
+                            <Text style={styles.donutCenterVal}>
+                              ${pieMetodosTotal.toFixed(2)}
+                            </Text>
+                            <Text style={styles.donutCenterSub}>Total USD</Text>
+                          </View>
+                        )}
                       />
+                      <View style={styles.donutLegend}>
+                        {pieMetodosData.map((d) => {
+                          const pct =
+                            pieMetodosTotal > 0
+                              ? Math.round((d.value / pieMetodosTotal) * 100)
+                              : 0;
+                          return (
+                            <View key={d.label} style={styles.donutLegendRow}>
+                              <View
+                                style={[
+                                  styles.donutDot,
+                                  { backgroundColor: d.color },
+                                ]}
+                              />
+                              <Text style={styles.donutLegendLabel} numberOfLines={1}>
+                                {d.label}
+                              </Text>
+                              <Text style={styles.donutLegendPct}>{pct}%</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
                     </View>
                   </View>
-                );
-              })
+                )}
+
+                {porMetodoCierre.map((m, idx) => {
+                  const usdVal = toNum(m.total_usd);
+                  const pct = Math.max(6, Math.round((usdVal / maxMetodoUsd) * 100));
+                  return (
+                    <View
+                      key={`${m.metodo_pago}_${m.moneda}_${idx}`}
+                      style={styles.cierreMethodCard}
+                    >
+                      <View style={styles.cierreTopRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.cierreMethodName}>
+                            {m.metodo_pago || "Método"} · {m.moneda || "USD"}
+                          </Text>
+                          <Text style={styles.cierreMethodMeta}>
+                            {m.cantidad ?? 0} {m.cantidad === 1 ? "pago" : "pagos"}
+                          </Text>
+                        </View>
+                        <View style={styles.cierreMethodRight}>
+                          <Text style={styles.cierreMethodOrig}>
+                            {formatMontoMoneda(m.total_original ?? m.total_usd, m.moneda || "USD")}
+                          </Text>
+                          {m.moneda && m.moneda !== "USD" ? (
+                            <Text style={styles.cierreMethodUsd}>
+                              ≈ ${usdVal.toFixed(2)}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      <View style={styles.barTrack}>
+                        <View
+                          style={[styles.barFill, { width: `${pct}%` as `${number}%` }]}
+                        />
+                      </View>
+                    </View>
+                  );
+                })}
+              </>
             )}
 
             <Text style={styles.sectionTitle}>Pagos del día ({pagosCierre.length})</Text>
@@ -995,6 +1131,41 @@ export const ReportesScreen = ({ navigation, route }: ScreenProps) => {
               </Text>
               <Text style={styles.valueAtRiskSub}>Según precio de compra de los lotes</Text>
             </View>
+
+            {!loadingMermas && topMermasBarData.length > 0 && (
+              <View style={styles.surfaceCard}>
+                <Text style={styles.cardSectionTitle}>Mermas por insumo / lote</Text>
+                <View
+                  style={styles.chartWrap}
+                  onLayout={(e) => {
+                    const w = Math.floor(e.nativeEvent.layout.width);
+                    if (w > 0 && w !== chartWidth) setChartWidth(w);
+                  }}
+                >
+                  <BarChart
+                    data={topMermasBarData}
+                    width={Math.max(180, (chartWidth || 280) - 36)}
+                    height={140}
+                    barWidth={26}
+                    spacing={18}
+                    barBorderRadius={8}
+                    barBorderBottomLeftRadius={2}
+                    barBorderBottomRightRadius={2}
+                    noOfSections={3}
+                    maxValue={Math.max(3, maxMermaVal)}
+                    yAxisThickness={0}
+                    xAxisThickness={1}
+                    xAxisColor={colors.borderWarm}
+                    rulesColor={colors.borderWarm}
+                    rulesType="dashed"
+                    yAxisTextStyle={styles.chartAxisText}
+                    xAxisLabelTextStyle={styles.chartXAxisText}
+                    isAnimated={false}
+                    hideOrigin
+                  />
+                </View>
+              </View>
+            )}
 
             <Text style={styles.sectionTitle}>Detalle de lotes vencidos (FEFO)</Text>
             {loadingMermas ? (
@@ -1411,6 +1582,79 @@ const createStyles = (colors: ThemeColors, isDark: boolean) =>
       textAlign: "center",
     },
     barsList: { gap: 10 },
+    chartWrap: {
+      marginVertical: 4,
+      overflow: "hidden",
+    },
+    chartTopVal: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      fontSize: 10.5,
+      marginBottom: 4,
+    },
+    chartAxisText: {
+      ...typography.metadata,
+      ...tabularNums,
+      color: colors.onSurfaceVariant,
+      fontSize: 10.5,
+    },
+    chartXAxisText: {
+      ...typography.metadata,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurfaceVariant,
+      fontSize: 10,
+    },
+    donutWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: spacing.md,
+      flexWrap: "wrap",
+    },
+    donutCenter: {
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    donutCenterVal: {
+      ...typography.labelBold,
+      ...tabularNums,
+      color: colors.onSurface,
+      fontSize: 13,
+    },
+    donutCenterSub: {
+      ...typography.metadata,
+      color: colors.onSurfaceVariant,
+      fontSize: 9.5,
+    },
+    donutLegend: {
+      flex: 1,
+      minWidth: 120,
+      gap: 6,
+    },
+    donutLegendRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    donutDot: {
+      width: 9,
+      height: 9,
+      borderRadius: 5,
+    },
+    donutLegendLabel: {
+      ...typography.metadata,
+      fontFamily: fonts.interMedium,
+      color: colors.onSurface,
+      fontSize: 11.5,
+      flex: 1,
+    },
+    donutLegendPct: {
+      ...typography.labelCaption,
+      ...tabularNums,
+      fontFamily: fonts.interBold,
+      color: colors.primary,
+      fontSize: 11,
+    },
     barRow: { gap: 5 },
     barRowTop: {
       flexDirection: "row",

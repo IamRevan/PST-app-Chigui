@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -6,7 +6,10 @@ import {
   ScrollView,
   TouchableOpacity,
 } from "react-native";
-import { ArrowLeft, Plus, ShoppingCart, Check } from "lucide-react-native";
+import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
+import type { SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
+import { useReducedMotion } from "react-native-reanimated";
+import { ArrowLeft, Plus, ShoppingCart, Check, Trash2, RotateCcw } from "lucide-react-native";
 import { ScreenWrapper } from "../../components/navigation/ScreenWrapper";
 import { Button, Input, Icon, Sheet, useToast } from "../../components/ui";
 import {
@@ -52,6 +55,8 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const { showToast } = useToast();
+  const reduceMotion = useReducedMotion();
+  const swipeRefs = useRef<Record<number, SwipeableMethods | null>>({});
 
   const { data: listas, loading, refetch } = useListasCompras("Borrador");
   const { format } = useCurrency();
@@ -85,6 +90,7 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
   }, [loading, listaActiva, localItems.length]);
 
   const toggleItem = (id: number) => {
+    swipeRefs.current[id]?.close();
     setLocalItems((prev) =>
       prev.map((item) => {
         if (item.id_detalle_lista === id) {
@@ -101,6 +107,12 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
         return item;
       }),
     );
+  };
+
+  const removeItem = (id: number) => {
+    swipeRefs.current[id]?.close();
+    setLocalItems((prev) => prev.filter((item) => item.id_detalle_lista !== id));
+    showToast("Ítem eliminado de la lista.", "info");
   };
 
   const addItem = () => {
@@ -297,43 +309,104 @@ export const ListaComprasScreen = ({ navigation }: ListaComprasScreenProps) => {
         <View style={styles.list}>
           {localItems.map((item) => {
             const done = item.status === "Comprado";
+            const itemName = item.Ingrediente?.nombre_ing || `Ingrediente #${item.id_ingrediente}`;
             return (
-              <TouchableOpacity
+              <ReanimatedSwipeable
                 key={item.id_detalle_lista}
-                style={[styles.itemCard, done && styles.itemCardDone]}
-                onPress={() => toggleItem(item.id_detalle_lista)}
-                activeOpacity={0.75}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: done }}
-                accessibilityLabel={`Marcar ${item.Ingrediente?.nombre_ing || "insumo"}`}
+                ref={(ref) => {
+                  swipeRefs.current[item.id_detalle_lista] = ref;
+                }}
+                friction={reduceMotion ? 1 : 2}
+                overshootLeft={false}
+                overshootRight={false}
+                leftThreshold={56}
+                rightThreshold={56}
+                renderLeftActions={() => (
+                  <TouchableOpacity
+                    style={[
+                      styles.swipeAction,
+                      done ? styles.swipeActionUndo : styles.swipeActionDone,
+                    ]}
+                    onPress={() => toggleItem(item.id_detalle_lista)}
+                    accessibilityRole="button"
+                    accessibilityLabel={done ? `Marcar ${itemName} como pendiente` : `Marcar ${itemName} como comprado`}
+                  >
+                    <Icon
+                      icon={done ? RotateCcw : Check}
+                      size={18}
+                      color={done ? colors.onPrimaryContainer : colors.onTertiaryContainer}
+                    />
+                    <Text
+                      style={[
+                        styles.swipeActionText,
+                        { color: done ? colors.onPrimaryContainer : colors.onTertiaryContainer },
+                      ]}
+                    >
+                      {done ? "Pendiente" : "Comprado"}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                renderRightActions={() => (
+                  <TouchableOpacity
+                    style={[styles.swipeAction, styles.swipeActionDelete]}
+                    onPress={() => removeItem(item.id_detalle_lista)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Eliminar ${itemName} de la lista`}
+                  >
+                    <Icon icon={Trash2} size={18} color={colors.onErrorContainer} />
+                    <Text style={[styles.swipeActionText, { color: colors.onErrorContainer }]}>
+                      Eliminar
+                    </Text>
+                  </TouchableOpacity>
+                )}
               >
-                <View style={styles.itemLeft}>
-                  <View style={styles.checkboxTouch}>
-                    <View style={[styles.checkbox, done && styles.checkboxDone]}>
-                      {done && (
-                        <Icon
-                          icon={Check}
-                          size={16}
-                          color={colors.onTertiaryContainer}
-                        />
-                      )}
+                <TouchableOpacity
+                  style={[styles.itemCard, done && styles.itemCardDone]}
+                  onPress={() => toggleItem(item.id_detalle_lista)}
+                  activeOpacity={0.75}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: done }}
+                  accessibilityLabel={`Marcar ${itemName}`}
+                >
+                  <View style={styles.itemLeft}>
+                    <View style={styles.checkboxTouch}>
+                      <View style={[styles.checkbox, done && styles.checkboxDone]}>
+                        {done && (
+                          <Icon
+                            icon={Check}
+                            size={16}
+                            color={colors.onTertiaryContainer}
+                          />
+                        )}
+                      </View>
+                    </View>
+                    <View style={styles.itemInfo}>
+                      <Text style={[styles.itemName, done && styles.itemNameDone]}>
+                        {itemName}
+                      </Text>
+                      <Text style={styles.itemMeta}>
+                        {item.cantidad_sugerida} {item.Ingrediente?.unidad_medida || ""} · {format(item.precio_estimado_unitario)}
+                      </Text>
                     </View>
                   </View>
-                  <View style={styles.itemInfo}>
-                    <Text style={[styles.itemName, done && styles.itemNameDone]}>
-                      {item.Ingrediente?.nombre_ing || `Ingrediente #${item.id_ingrediente}`}
-                    </Text>
-                    <Text style={styles.itemMeta}>
-                      {item.cantidad_sugerida} {item.Ingrediente?.unidad_medida || ""} · {format(item.precio_estimado_unitario)}
-                    </Text>
+                  <View style={styles.itemRight}>
+                    <View style={[styles.statusBadge, done ? styles.badgeOk : styles.badgeWarn]}>
+                      <Text style={[styles.statusBadgeText, { color: done ? colors.metricText4 : colors.metricText1 }]}>
+                        {done ? "Comprado" : "Pendiente"}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      style={styles.deleteBtn}
+                      onPress={() => removeItem(item.id_detalle_lista)}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Eliminar ${itemName}`}
+                    >
+                      <Icon icon={Trash2} size={16} color={colors.error} />
+                    </TouchableOpacity>
                   </View>
-                </View>
-                <View style={[styles.statusBadge, done ? styles.badgeOk : styles.badgeWarn]}>
-                  <Text style={[styles.statusBadgeText, { color: done ? colors.metricText4 : colors.metricText1 }]}>
-                    {done ? "Comprado" : "Pendiente"}
-                  </Text>
-                </View>
-              </TouchableOpacity>
+                </TouchableOpacity>
+              </ReanimatedSwipeable>
             );
           })}
         </View>
@@ -542,6 +615,44 @@ const createStyles = (colors: ThemeColors, _isDark: boolean) =>
       ...tabularNums,
       color: colors.onSurfaceVariant,
       fontSize: 12,
+    },
+    itemRight: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+    },
+    deleteBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: borderRadius.md,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    swipeAction: {
+      width: 96,
+      borderRadius: borderRadius.xl,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 4,
+      paddingHorizontal: 8,
+    },
+    swipeActionDone: {
+      marginRight: 8,
+      backgroundColor: colors.tertiaryContainer,
+    },
+    swipeActionUndo: {
+      marginRight: 8,
+      backgroundColor: colors.primaryContainer,
+    },
+    swipeActionDelete: {
+      marginLeft: 8,
+      backgroundColor: colors.errorContainer,
+    },
+    swipeActionText: {
+      ...typography.labelCaption,
+      fontFamily: fonts.interBold,
+      fontSize: 11,
+      textAlign: "center",
     },
     statusBadge: {
       paddingHorizontal: 8,

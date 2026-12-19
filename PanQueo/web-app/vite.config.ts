@@ -11,6 +11,15 @@ export default defineConfig({
     commonjsOptions: {
       include: [/shared/, /node_modules/],
     },
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
+          recharts: ['recharts'],
+          lucide: ['lucide-react'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

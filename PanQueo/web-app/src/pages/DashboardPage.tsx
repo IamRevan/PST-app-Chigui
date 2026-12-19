@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   ResponsiveContainer,
@@ -22,18 +23,14 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { apiFetch, fechaLocalYMD } from '../lib/api';
-import type { AlertasResponse, AppTab, Pedido } from '../lib/types';
+import type { AlertasResponse, Pedido } from '../lib/types';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { MoneyDisplay } from '../components/ui/MoneyDisplay';
 import { ErrorState, LoadingCards, StatusBadge } from '../components/ui/StateViews';
 
-interface DashboardPageProps {
-  onNavigate: (tab: AppTab) => void;
-  onOpenOrder?: (orderId: number) => void;
-}
-
-export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
+export function DashboardPage() {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const { isDark } = useTheme();
 
@@ -129,7 +126,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => onNavigate('orders')}
+            onClick={() => navigate('/pedidos')}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#ffc107] text-[#261a00] px-4 py-2 text-xs font-bold shadow-sm hover:brightness-95 transition"
           >
             <ChefHat className="w-4 h-4" aria-hidden="true" />
@@ -142,7 +139,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Indicadores principales">
         <button
           type="button"
-          onClick={() => onNavigate('orders')}
+          onClick={() => navigate('/pedidos')}
           className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -163,7 +160,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
 
         <button
           type="button"
-          onClick={() => onNavigate('notificaciones')}
+          onClick={() => navigate('/notificaciones')}
           className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -184,7 +181,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
 
         <button
           type="button"
-          onClick={() => onNavigate('orders')}
+          onClick={() => navigate('/pedidos')}
           className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -203,7 +200,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
 
         <button
           type="button"
-          onClick={() => onNavigate('orders')}
+          onClick={() => navigate('/pedidos')}
           className="pq-card pq-card-interactive rounded-2xl p-4 text-left flex flex-col gap-2"
         >
           <div className="flex items-center justify-between gap-2">
@@ -286,7 +283,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
               </h3>
               <button
                 type="button"
-                onClick={() => onNavigate('orders')}
+                onClick={() => navigate('/pedidos')}
                 className="text-xs font-bold text-[var(--pq-accent-text)] inline-flex items-center gap-1 hover:underline"
               >
                 Ver todos <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -320,9 +317,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
                     <button
                       key={o.id_pedido}
                       type="button"
-                      onClick={() =>
-                        onOpenOrder ? onOpenOrder(o.id_pedido) : onNavigate('orders')
-                      }
+                      onClick={() => navigate(`/pedidos?pedido=${o.id_pedido}`)}
                       className="w-full rounded-xl border border-[var(--pq-border)] bg-[var(--pq-surface-1)] hover:border-[var(--pq-border-strong)] p-3.5 flex items-center justify-between gap-3 text-left transition"
                     >
                       <div className="min-w-0">
@@ -356,7 +351,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
               </h3>
               <button
                 type="button"
-                onClick={() => onNavigate('notificaciones')}
+                onClick={() => navigate('/notificaciones')}
                 className="text-xs font-bold text-[var(--pq-accent-text)] inline-flex items-center gap-1 hover:underline"
               >
                 Centro de alertas <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -385,7 +380,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
                     <button
                       key={`venc-${a.id_lote}`}
                       type="button"
-                      onClick={() => onNavigate('inventory')}
+                      onClick={() => navigate('/inventario')}
                       className="w-full rounded-xl border border-[var(--pq-danger-text)]/25 bg-[var(--pq-error-container)]/35 p-3 flex items-center gap-3 text-left hover:brightness-95 transition"
                     >
                       <Clock className="w-4 h-4 text-[var(--pq-danger-text)] shrink-0" aria-hidden="true" />
@@ -408,7 +403,7 @@ export function DashboardPage({ onNavigate, onOpenOrder }: DashboardPageProps) {
                   <button
                     key={`low-${item.id_ingrediente}`}
                     type="button"
-                    onClick={() => onNavigate('inventory')}
+                    onClick={() => navigate('/inventario')}
                     className="w-full rounded-xl border border-[#ffc107]/35 bg-[var(--pq-warn-bg)]/45 p-3 flex items-center gap-3 text-left hover:brightness-95 transition"
                   >
                     <PackageOpen className="w-4 h-4 text-[var(--pq-warn-text)] shrink-0" aria-hidden="true" />
